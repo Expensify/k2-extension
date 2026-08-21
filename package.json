@@ -8,7 +8,7 @@
     "build": "npm run build:chrome",
     "build:chrome": "webpack --progress --config webpack.prod.js --env platform=chrome",
     "build:firefox": "webpack --progress --config webpack.prod.js --env platform=firefox",
-    "package": "cd dist && zip -r -X ../dist.zip *",
+    "package": "rm -f dist.zip && cd dist && zip -r -X ../dist.zip *",
     "test:publishers": "node --test tools/__tests__/*.test.js",
     "lint": "eslint . --max-warnings=0",
     "lintfix": "eslint . --fix",

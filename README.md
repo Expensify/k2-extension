@@ -68,26 +68,23 @@ Sometimes it is necessary to install and enable the public version of the extens
 # Publishing
 **Note:** Publishing KSv2 requires ring3 access. If you are not in ring 3 or below, tag your issue with the `ring3` label to assign a deployer.
 
-To publish a new version of this extension, **wait for the version
-number to be bumped automatically**, then pull `main` and follow these
-steps:
+Publishing starts automatically after the version workflow creates a release tag:
 
-## Chrome
-1. Run `npm run build` to output the minified code in the `/dist` directory
-1. Run `npm run package` which will generate a `dist.zip` file
-1. Go to the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/developer/dashboard)
-1. Sign in with the account `apps@expensify.com`. The password/2FA is in the [ring3 vault in Password1](https://expensify.1password.com/vaults/all/allitems/qgxjpcxrhffbpazolqqoxrhxqm).
-1. Click on the **K2 for Github** app.
-1. Click on the **Package** tab.
-1. Click on **Upload New Package**, then choose the `dist.zip` file that was created earlier.
-1. Click on **Upload**
-1. Back on the **Package** tab, verify that the new version number is shown for the _Draft Package_.
-1. Back in **Store Listing** page, click **Submit for review**.
-1. Make sure `Publish "K2 for GitHub" automatically after it has passed review` is checked, then hit **Submit for review**.
-1. Done!
+1. `Build release artifacts` checks that the tag matches `package.json` and points to a commit on `main`.
+1. The build job installs dependencies once and creates separate Chrome/Edge and Firefox packages with release metadata and SHA-256 checksums.
+1. `Publish release artifacts` runs from the trusted workflow and publisher code on `main`, verifies the immutable artifact, tag, commit, and checksums, then submits it to each store.
+1. Approve the protected `chrome-web-store`, `edge-add-ons`, and `firefox-add-ons` environments when prompted.
+1. If a store submission fails, rerun only its failed job after correcting the environment configuration.
 
-## Firefox
-https://stackoverflow.com/c/expensify/questions/7043/7044#7044
+The publish jobs do not install dependencies or execute code from the release artifact. Chrome uses GitHub OIDC and Google Workload Identity Federation to impersonate the service account linked to the Chrome Web Store publisher. Edge and Firefox do not support federated publishing, so their API credentials remain scoped to their protected environments.
+
+Protect the semantic-version tag pattern so only `os-botify[bot]` can create release tags. Both workflows reject tags created by other actors, but the repository ruleset remains the first authorization boundary.
+
+Required environment configuration:
+
+- `chrome-web-store`: `GCP_WORKLOAD_IDENTITY_PROVIDER`, `CHROME_SERVICE_ACCOUNT`, `CHROME_EXTENSION_ID`, and `CHROME_PUBLISHER_ID`.
+- `edge-add-ons`: `EDGE_API_KEY`, `EDGE_CLIENT_ID`, and `EDGE_PRODUCT_ID` from the Edge Publish API v1.1 dashboard.
+- `firefox-add-ons`: `FIREFOX_ADDON_ID`, `FIREFOX_API_KEY`, and `FIREFOX_API_SECRET` from AMO.
 
 Finally, send an email to all@expensify.com with the update instructions.
 
