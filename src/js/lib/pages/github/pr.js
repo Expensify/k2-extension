@@ -89,19 +89,25 @@ const refreshSidebar = function () {
     }
 };
 
-const refreshHold = function () {
+/**
+ * Whether the PR has [HOLD or [WIP in its title
+ * @returns {Boolean}
+ */
+const isPrHeld = function () {
     const prTitle = $('[data-component="PH_Title"] .markdown-title, h1 .markdown-title')
         .first()
-        .text();
+        .text()
+        .toLowerCase();
+    return prTitle.indexOf('[hold') > -1 || prTitle.indexOf('[wip') > -1;
+};
 
+const refreshHold = function () {
+    const isHeld = isPrHeld();
     const isNewMergeUI = $(MERGE_BUTTONS_SELECTOR).length;
 
     // Classic merge experience
     if (!isNewMergeUI) {
-        if (
-            prTitle.toLowerCase().indexOf('[hold') > -1 ||
-            prTitle.toLowerCase().indexOf('[wip') > -1
-        ) {
+        if (isHeld) {
             $('.branch-action') // Entire PR merge section
                 .removeClass('branch-action-state-clean')
                 .addClass('branch-action-state-dirty');
@@ -128,7 +134,7 @@ const refreshHold = function () {
         return;
     }
 
-    if (prTitle.toLowerCase().indexOf('[hold') > -1 || prTitle.toLowerCase().indexOf('[wip') > -1) {
+    if (isHeld) {
         // "Merging status" section, which says whether the branch has conflicts
         const mergeStatusSection =
             'div[data-testid="mergebox-border-container"] > section[aria-label="Conflicts"]';
