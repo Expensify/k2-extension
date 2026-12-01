@@ -9,9 +9,14 @@ import * as commitCheckStatuses from '../../commitCheckStatuses';
 import * as prFavicon from '../../prFavicon';
 
 // "Merge pull request" buttons and the merge method dropdowns next to them. GitHub shows them in the merge
-// box and in the "Recommended action" row at the top of the conversation.
-const MERGE_BUTTONS_SELECTOR =
-    'button[data-dd-action-name="pull_requests.merge.open"], button[data-dd-action-name="pull_requests.merge.open_method"]';
+// box and in the "Recommended action" row at the top of the conversation. Also the "Confirm merge" and
+// "Enable auto-merge" buttons shown after clicking "Merge pull request".
+const MERGE_BUTTONS_SELECTOR = [
+    'button[data-dd-action-name="pull_requests.merge.open"]',
+    'button[data-dd-action-name="pull_requests.merge.open_method"]',
+    'button[data-dd-action-name="pull_requests.merge.confirm_merge"]',
+    'button[data-dd-action-name="pull_requests.merge.enable_auto_merge"]',
+].join(', ');
 
 /**
  * Replaces all `- [ ]` with `- [x]` in textareas with specific names
