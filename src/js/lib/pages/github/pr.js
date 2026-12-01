@@ -99,9 +99,11 @@ const isPrHeld = function () {
         '[data-component="PH_Title"] [class*="markdownTitle"], h1 [class*="markdownTitle"], [data-component="PH_Title"] .markdown-title, h1 .markdown-title',
     )
         .first()
-        .text()
-        .toLowerCase();
-    return prTitle.indexOf('[hold') > -1 || prTitle.indexOf('[wip') > -1;
+        .text();
+
+    // The page title also starts with the PR title, so the check still works if GitHub changes its markup again
+    const titles = `${prTitle} ${document.title}`.toLowerCase();
+    return titles.indexOf('[hold') > -1 || titles.indexOf('[wip') > -1;
 };
 
 const refreshHold = function () {
