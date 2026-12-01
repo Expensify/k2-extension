@@ -1,19 +1,24 @@
 {
     "manifest_version": 3,
     "name": "K2 for GitHub",
-    "version": "1.5.74",
+    "version": "1.6.13",
     "description": "Manage your Kernel Scheduling from directly inside GitHub",
     "icons": {
         "16": "icon16.png",
         "48": "icon48.png",
         "128": "icon128.png"
     },
-    "permissions": ["webNavigation", "storage", "tabs", "identity"],
+    "permissions": ["webNavigation", "storage", "identity"],
     "host_permissions": ["*://api.github.com/*", "*://github.com/*", "https://ksv2.exfy.io/*"],
     "content_scripts": [
         {
             "matches": ["*://*.github.com/*"],
             "css": ["content.css"],
+            "js": ["navigation.js"],
+            "run_at": "document_start"
+        },
+        {
+            "matches": ["*://*.github.com/*"],
             "js": ["content.js"]
         }
     ],
