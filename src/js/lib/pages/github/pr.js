@@ -94,7 +94,10 @@ const refreshSidebar = function () {
  * @returns {Boolean}
  */
 const isPrHeld = function () {
-    const prTitle = $('[data-component="PH_Title"] .markdown-title, h1 .markdown-title')
+    // GitHub renders the title in a span with a hashed "markdownTitle__" class, or with "markdown-title" in older layouts
+    const prTitle = $(
+        '[data-component="PH_Title"] [class*="markdownTitle"], h1 [class*="markdownTitle"], [data-component="PH_Title"] .markdown-title, h1 .markdown-title',
+    )
         .first()
         .text()
         .toLowerCase();
