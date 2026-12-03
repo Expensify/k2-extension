@@ -21,6 +21,9 @@ const propTypes = {
     /** Whether the item is in the Done section, where items can't be added, nested, or reordered */
     isInDoneSection: PropTypes.bool,
 
+    /** Whether this item moves with the item being dragged, as it or one of its sub-items */
+    isInDraggedBlock: PropTypes.bool,
+
     /** Whether the AI chat companion is running, so a chat can be linked to this task */
     canLinkChats: PropTypes.bool,
 
@@ -52,6 +55,7 @@ const propTypes = {
 
 const defaultProps = {
     isInDoneSection: false,
+    isInDraggedBlock: false,
     canLinkChats: false,
     previousID: null,
     nextID: null,
@@ -211,7 +215,7 @@ function TodoItem(props) {
 
     return (
         <li
-            className={`k2-todo-item${item.done ? ' done' : ''}${isHeading ? ' heading' : ''}${dropPosition ? ` drop-${dropPosition}` : ''}`}
+            className={`k2-todo-item${item.done ? ' done' : ''}${isHeading ? ' heading' : ''}${props.isInDraggedBlock ? ' dragging' : ''}${dropPosition ? ` drop-${dropPosition}` : ''}`}
             data-indent={item.indent || 0}
             onDragOver={onDragOver}
             onDragLeave={() => setDropPosition(null)}
@@ -223,7 +227,21 @@ function TodoItem(props) {
                 title={props.isInDoneSection ? undefined : 'Drag to reorder'}
                 onDragStart={event => {
                     event.dataTransfer.setData('text/plain', item.id);
-                    event.dataTransfer.setDragImage(event.currentTarget.parentNode, 10, 10);
+
+                    // The image under the cursor shows the item with its sub-items, since they all move together.
+                    // The browser takes its picture right away, so the copy can be removed on the next tick.
+                    const row = event.currentTarget.parentNode;
+                    const image = document.createElement('ul');
+                    image.className = 'k2-todo-items k2-todo-drag-image';
+                    image.style.width = `${row.offsetWidth}px`;
+                    let blockRow = row;
+                    do {
+                        image.appendChild(blockRow.cloneNode(true));
+                        blockRow = blockRow.nextElementSibling;
+                    } while (blockRow && Number(blockRow.dataset.indent) > (item.indent || 0));
+                    row.closest('.k2-todo').appendChild(image);
+                    event.dataTransfer.setDragImage(image, 10, 10);
+                    setTimeout(() => image.remove());
                     props.onDrag(item.id);
                 }}
                 onDragEnd={() => props.onDrag(null)}

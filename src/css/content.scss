@@ -1281,6 +1281,15 @@ body:not(.k2-page-active) .k2-dashboard-host {
         padding: 0;
     }
 
+    // Built off screen for a moment, as the picture the browser shows under the cursor while dragging
+    .k2-todo-drag-image {
+        background: var(--bgColor-default, #fff);
+        border-radius: 6px;
+        left: -10000px;
+        position: absolute;
+        top: 0;
+    }
+
     .k2-todo-item {
         align-items: flex-start;
         border-radius: 6px;
@@ -1312,6 +1321,11 @@ body:not(.k2-page-active) .k2-dashboard-host {
         &.done .k2-todo-text {
             color: var(--fgColor-muted, #656d76);
             text-decoration: line-through;
+        }
+
+        // The item being dragged and its sub-items, which move with it
+        &.dragging {
+            opacity: 0.4;
         }
 
         &.drop-before {

@@ -125,6 +125,11 @@ function TodoPanel(props) {
         ),
     ];
     const lastToDoID = doneStart ? items[doneStart - 1].id : null;
+    const draggingIndex = draggingID ? _.findIndex(items, {id: draggingID}) : -1;
+    const draggedIDs =
+        draggingIndex === -1
+            ? []
+            : _.pluck(items.slice(draggingIndex, TodoList.getBlockEnd(items, draggingIndex)), 'id');
     const renderItem = item => {
         const index = _.indexOf(rows, item);
         const isInDoneSection = index >= doneStart;
@@ -139,6 +144,7 @@ function TodoPanel(props) {
                 focusRequest={focusRequest}
                 onRequestFocus={(id, isAtStart) => setFocusRequest(id ? {id, isAtStart} : null)}
                 draggingID={draggingID}
+                isInDraggedBlock={_.contains(draggedIDs, item.id)}
                 onDrag={setDraggingID}
                 onNotice={showNotice}
                 canLinkChats={companionStatus === Todo.COMPANION_STATUS.ONLINE}
