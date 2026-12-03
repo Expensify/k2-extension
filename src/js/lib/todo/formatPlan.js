@@ -29,29 +29,6 @@ function getItemPriority(item, gitHubPriorities) {
     return (cached && cached.priority) || null;
 }
 
-/**
- * The items in today's plan: everything not checked off before today. Items checked off on an earlier day
- * drop out with their sub-items.
- *
- * @param {Object[]} items
- * @param {String} today YYYY-MM-DD
- * @returns {Object[]}
- */
-function getPlanItems(items, today) {
-    const planItems = [];
-    let index = 0;
-    while (index < items.length) {
-        const item = items[index];
-        if (item.done && item.doneAt !== today) {
-            index = TodoList.getBlockEnd(items, index);
-        } else {
-            planItems.push(item);
-            index++;
-        }
-    }
-    return planItems;
-}
-
 // Typographic characters with a plain ASCII look-alike
 const ASCII_LOOKALIKES = {
     '\u2018': "'",
@@ -120,8 +97,9 @@ function convertItemHTML(html, isMarkdown) {
 }
 
 /**
- * Formats today's plan as a 10am update for Chronos. Top-level items are numbered in priority order, sub-items
- * are indented under them, and checked items are marked [x].
+ * Formats today's plan as a 10am update for Chronos: what is done so far, under the names of the groups it belongs
+ * to, then what is left in priority order. Top-level items left to do are numbered. NewDot collapses leading
+ * spaces, so the number of dashes shows how deep a sub-item is.
  *
  * @param {Object[]} items
  * @param {Object} gitHubPriorities
@@ -130,20 +108,45 @@ function convertItemHTML(html, isMarkdown) {
  * @returns {String}
  */
 function formatPlan(items, gitHubPriorities, today, isMarkdown) {
-    let number = 0;
-    const lines = _.map(getPlanItems(items, today), item => {
+    const plan = TodoList.dropEarlierDone(items, today);
+    const doneStart = TodoList.getDoneStart(plan);
+    const describe = item => {
         const priority = getItemPriority(item, gitHubPriorities);
-        const text = `${item.done ? '[x] ' : ''}${convertItemHTML(item.html, isMarkdown).trim()}${priority ? ` (${priority})` : ''}`;
-        if (!item.indent) {
-            number++;
-            return `${number}. ${text}`;
+        return `${item.done ? '[x] ' : ''}${convertItemHTML(item.html, isMarkdown).trim()}${priority ? ` (${priority})` : ''}`;
+    };
+
+    let groupName = null;
+    const doneLines = _.flatten(
+        _.map(plan.slice(doneStart), item => {
+            const line = `${'-'.repeat(item.indent + 1)} ${describe(item)}`;
+            if (!item.doneParentID) {
+                groupName = item.indent ? groupName : null;
+                return [line];
+            }
+            const parent = _.findWhere(plan, {id: item.doneParentID});
+            const name = convertItemHTML(
+                parent ? parent.html : item.doneParentHTML,
+                isMarkdown,
+            ).trim();
+            const lines = name === groupName ? [line] : [`- ${name}`, line];
+            groupName = name;
+            return lines;
+        }),
+    );
+
+    let number = 0;
+    const todoLines = _.map(plan.slice(0, doneStart), item => {
+        if (item.indent) {
+            return `${'-'.repeat(item.indent)} ${describe(item)}`;
         }
-        // NewDot collapses leading spaces, so the number of dashes shows how deep a sub-item is
-        return isMarkdown
-            ? `${'    '.repeat(item.indent)}- ${text}`
-            : `${'-'.repeat(item.indent)} ${text}`;
+        number++;
+        return `${number}. ${describe(item)}`;
     });
-    return ['10am', ...lines].join(isMarkdown ? '\n' : '<br />');
+
+    const lines = doneLines.length
+        ? ['10am', 'Done:', ...doneLines, 'To do:', ...todoLines]
+        : ['10am', ...todoLines];
+    return lines.join(isMarkdown ? '\n' : '<br />');
 }
 
-export {PRIORITIES, formatPlan, getItemPriority, getPlanItems, getPriorityFromLabels};
+export {PRIORITIES, formatPlan, getItemPriority, getPriorityFromLabels};

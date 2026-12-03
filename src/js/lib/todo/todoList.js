@@ -5,7 +5,11 @@ import _ from 'underscore';
  * closest earlier item with a smaller indent, so an item and the items after it with a larger indent form
  * a block that moves together.
  *
- * Item: {id, html, done, doneAt, indent, chats, auto, priority}
+ * Checked items move to the Done section at the end of the array, in the order they were finished. A sub-item
+ * checked before its parent keeps the parent's ID in `doneParentID`, so it shows under its parent's name there
+ * and goes back under that parent if it is unchecked.
+ *
+ * Item: {id, html, done, doneAt, indent, chats, auto, priority, doneParentID, doneParentHTML}
  * Chat: {session, client, cwd, time, state, stateAt, statusAt}
  */
 
@@ -70,10 +74,201 @@ function cloneItems(items) {
  */
 function getBlockEnd(items, index) {
     let end = index + 1;
-    while (end < items.length && items[end].indent > items[index].indent) {
+    // A finished sub-item shown under its parent's name starts its own block in the Done section
+    while (
+        end < items.length &&
+        items[end].indent > items[index].indent &&
+        !items[end].doneParentID
+    ) {
         end++;
     }
     return end;
+}
+
+/**
+ * The index of the item's parent, or -1 for a top-level item or a finished sub-item shown under its parent's name
+ *
+ * @param {Object[]} items
+ * @param {Number} index
+ * @returns {Number}
+ */
+function getParentIndex(items, index) {
+    if (items[index].doneParentID) {
+        return -1;
+    }
+    for (let parent = index - 1; parent >= 0; parent--) {
+        if (items[parent].indent < items[index].indent) {
+            return parent;
+        }
+    }
+    return -1;
+}
+
+/**
+ * Whether the item or one of its parents is checked
+ *
+ * @param {Object[]} items
+ * @param {Number} index
+ * @returns {Boolean}
+ */
+function isInCheckedBlock(items, index) {
+    for (let current = index; current !== -1; current = getParentIndex(items, current)) {
+        if (items[current].done) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Where the Done section starts: the index of the first of the checked blocks at the end of the list
+ *
+ * @param {Object[]} items
+ * @returns {Number}
+ */
+function getDoneStart(items) {
+    let start = items.length;
+    while (start > 0 && isInCheckedBlock(items, start - 1)) {
+        start--;
+    }
+    return start;
+}
+
+/**
+ * Splits the Done section into its blocks
+ *
+ * @param {Object[]} doneItems
+ * @returns {Object[][]}
+ */
+function getBlocks(doneItems) {
+    const blocks = [];
+    for (let index = 0; index < doneItems.length; index = getBlockEnd(doneItems, index)) {
+        blocks.push(doneItems.slice(index, getBlockEnd(doneItems, index)));
+    }
+    return blocks;
+}
+
+/**
+ * Moves a checked item, with its sub-items, into the Done section. A sub-item joins the other finished sub-items
+ * of its parent. A parent goes where its first finished sub-item is, followed by its finished sub-items in the
+ * order they were finished and then its unfinished ones.
+ *
+ * @param {Object[]} items
+ * @param {Number} index
+ * @returns {Object[]}
+ */
+function moveToDone(items, index) {
+    const parentIndex = getParentIndex(items, index);
+    const end = getBlockEnd(items, index);
+    const [head, ...subItems] = items.slice(index, end);
+    const doneHead =
+        parentIndex === -1
+            ? head
+            : {
+                  ...head,
+                  doneParentID: items[parentIndex].id,
+                  doneParentHTML: items[parentIndex].html,
+              };
+
+    // Measured without the item, which would otherwise count as done already when it is just above the Done section
+    const rest = [...items.slice(0, index), ...items.slice(end)];
+    const doneStart = getDoneStart(rest);
+    const blocks = getBlocks(rest.slice(doneStart));
+    const isFinishedSubItem = block => block[0].doneParentID === head.id;
+    const otherBlocks = _.reject(blocks, isFinishedSubItem);
+    const firstFinishedSubItem = _.findIndex(blocks, isFinishedSubItem);
+    const lastWithSameParent = _.findLastIndex(
+        otherBlocks,
+        block => !!doneHead.doneParentID && block[0].doneParentID === doneHead.doneParentID,
+    );
+    let position = otherBlocks.length;
+    if (firstFinishedSubItem !== -1) {
+        position = firstFinishedSubItem;
+    } else if (lastWithSameParent !== -1) {
+        position = lastWithSameParent + 1;
+    }
+
+    const group = [
+        doneHead,
+        ..._.map(_.flatten(_.filter(blocks, isFinishedSubItem), true), item =>
+            _.omit(item, 'doneParentID', 'doneParentHTML'),
+        ),
+        ...subItems,
+    ];
+    return [
+        ...rest.slice(0, doneStart),
+        ..._.flatten(otherBlocks.slice(0, position), true),
+        ...group,
+        ..._.flatten(otherBlocks.slice(position), true),
+    ];
+}
+
+/**
+ * Moves every checked item that isn't in the Done section yet into it, such as checked items in a list from an
+ * older version of the extension or from the companion
+ *
+ * @param {Object[]} items
+ * @returns {Object[]}
+ */
+function settleDone(items) {
+    const next = cloneItems(items);
+    const doneStart = getDoneStart(next);
+    const index = _.findIndex(
+        next.slice(0, doneStart),
+        (item, position) => item.done && !isInCheckedBlock(next, getParentIndex(next, position)),
+    );
+    return index === -1 ? next : settleDone(moveToDone(next, index));
+}
+
+/**
+ * Takes the items checked off before today out of the Done section
+ *
+ * @param {Object[]} items
+ * @param {String} today
+ * @returns {Object[]}
+ */
+function dropEarlierDone(items, today) {
+    const doneStart = getDoneStart(items);
+    const blocks = _.reject(
+        getBlocks(items.slice(doneStart)),
+        block => block[0].done && block[0].doneAt !== today,
+    );
+    return cloneItems([...items.slice(0, doneStart), ..._.flatten(blocks, true)]);
+}
+
+/**
+ * Unchecks an item. In the Done section it goes back under its parent, after the parent's other sub-items, or to
+ * the top of the list when it has no parent left to go back to.
+ *
+ * @param {Object[]} items
+ * @param {Number} index
+ * @returns {Object[]}
+ */
+function uncheckItem(items, index) {
+    const parentIndex = getParentIndex(items, index);
+    const isUnderCheckedParent = parentIndex !== -1 && isInCheckedBlock(items, parentIndex);
+    if (index < getDoneStart(items) || isUnderCheckedParent) {
+        return _.map(items, (item, position) =>
+            position === index ? {...item, done: false, doneAt: null} : item,
+        );
+    }
+
+    const end = getBlockEnd(items, index);
+    const block = items.slice(index, end);
+    const rest = [...items.slice(0, index), ...items.slice(end)];
+    const parentPosition = block[0].doneParentID
+        ? _.findIndex(rest, {id: block[0].doneParentID})
+        : -1;
+    const canRejoinParent = parentPosition !== -1 && parentPosition < getDoneStart(rest);
+    const indent = canRejoinParent ? rest[parentPosition].indent + 1 : 0;
+    const shift = indent - block[0].indent;
+    const moved = _.map(block, (item, position) => ({
+        ...(position === 0 ? _.omit(item, 'doneParentID', 'doneParentHTML') : item),
+        ...(position === 0 ? {done: false, doneAt: null} : {}),
+        indent: Math.max(0, Math.min(MAX_INDENT, item.indent + shift)),
+    }));
+    const target = canRejoinParent ? getBlockEnd(rest, parentPosition) : 0;
+    return [...rest.slice(0, target), ...moved, ...rest.slice(target)];
 }
 
 /**
@@ -202,8 +397,8 @@ function insertItem(items, afterID, html, indent) {
 }
 
 /**
- * Applies edits to one item. Like Apple Notes, checking an item sinks it below its unchecked siblings, taking
- * its sub-items along, and unchecking it moves it back above the checked ones.
+ * Applies edits to one item. Checking it moves it, with its sub-items, to the Done section; unchecking it moves
+ * it back.
  *
  * @param {Object[]} items
  * @param {String} id
@@ -224,33 +419,18 @@ function updateItem(items, id, changes, today) {
     if (_.has(changes, 'priority')) {
         item.priority = changes.priority;
     }
-    if (_.has(changes, 'done') && !!changes.done !== item.done) {
-        item.done = !!changes.done;
-        item.doneAt = item.done ? today : null;
-        const indent = item.indent;
-        let start = index;
-        while (start > 0 && next[start - 1].indent >= indent) {
-            start--;
-        }
-        const block = next.splice(index, getBlockEnd(next, index) - index);
-        let end = index;
-        while (end < next.length && next[end].indent >= indent) {
-            end++;
-        }
-        let target = end;
-        if (!item.done) {
-            const firstChecked = _.findIndex(
-                next.slice(start, end),
-                sibling => sibling.indent === indent && sibling.done,
-            );
-            target = firstChecked === -1 ? end : start + firstChecked;
-        }
-        next.splice(target, 0, ...block);
-    }
     if (_.has(changes, 'indent')) {
         item.indent = Math.max(0, Math.min(MAX_INDENT, changes.indent));
     }
-    return next;
+    if (!_.has(changes, 'done') || !!changes.done === item.done) {
+        return next;
+    }
+    if (changes.done) {
+        item.done = true;
+        item.doneAt = today;
+        return settleDone(moveToDone(next, index));
+    }
+    return settleDone(uncheckItem(next, index));
 }
 
 /**
@@ -298,7 +478,7 @@ function shiftBlock(items, id, isUp) {
         }
         return previous < 0 ? cloneItems(items) : moveBlock(items, id, items[previous].id);
     }
-    if (end >= items.length) {
+    if (end >= getDoneStart(items)) {
         return cloneItems(items);
     }
     const afterNext = getBlockEnd(items, end);
@@ -477,9 +657,11 @@ export {
     applyCompanionEvent,
     addLink,
     deleteItem,
+    dropEarlierDone,
     escapeHTML,
     findItemWithLink,
     getBlockEnd,
+    getDoneStart,
     getGitHubShortName,
     getGitHubURL,
     getItemLinks,
@@ -489,6 +671,7 @@ export {
     sanitizeHTML,
     setChatState,
     setChatStatus,
+    settleDone,
     shiftBlock,
     updateItem,
 };

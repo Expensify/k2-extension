@@ -34,26 +34,69 @@ describe('editing', () => {
         expect(items[1].id).toBe(inserted.id);
     });
 
-    test('checking an item moves it and its sub-items to the bottom of its list', () => {
+    test('checked items move to the Done section under their group, in the order they were finished', () => {
         let items = [
-            item('A'),
-            item('A1', {indent: 1}),
-            item('A2', {indent: 1}),
-            item('B'),
-            item('C', {done: true}),
+            item('PR reviews'),
+            item('A', {indent: 1}),
+            item('B', {indent: 1}),
+            item('C', {indent: 1}),
+            item('Task'),
         ];
-        const order = () => _.pluck(items, 'html');
+        const order = () => _.map(items, ({html, done}) => `${done ? 'x ' : ''}${html}`);
 
+        items = TodoList.updateItem(items, 'B', {done: true}, TODAY);
+        items = TodoList.updateItem(items, 'Task', {done: true}, TODAY);
         items = TodoList.updateItem(items, 'A', {done: true}, TODAY);
-        expect(order()).toEqual(['B', 'C', 'A', 'A1', 'A2']);
+        expect(order()).toEqual(['PR reviews', 'C', 'x B', 'x A', 'x Task']);
+        expect(TodoList.getDoneStart(items)).toBe(2);
+        expect(_.pluck(items, 'doneParentID')).toEqual([
+            undefined,
+            undefined,
+            'PR reviews',
+            'PR reviews',
+            undefined,
+        ]);
         expect(items[2].doneAt).toBe(TODAY);
 
-        items = TodoList.updateItem(items, 'A1', {done: true}, TODAY);
-        expect(order()).toEqual(['B', 'C', 'A', 'A2', 'A1']);
-
+        // Unchecking a finished review puts it back at the end of its group
         items = TodoList.updateItem(items, 'A', {done: false}, TODAY);
-        expect(order()).toEqual(['B', 'A', 'A2', 'A1', 'C']);
-        expect(items[1].doneAt).toBeNull();
+        expect(order()).toEqual(['PR reviews', 'C', 'A', 'x B', 'x Task']);
+        expect(items[2].doneAt).toBeNull();
+        expect(items[2].doneParentID).toBeUndefined();
+
+        // Checking the group puts it where its first finished review is, with its reviews in finishing order
+        items = TodoList.updateItem(items, 'PR reviews', {done: true}, TODAY);
+        expect(order()).toEqual(['x PR reviews', 'x B', 'C', 'A', 'x Task']);
+        expect(TodoList.getDoneStart(items)).toBe(0);
+        expect(_.pluck(items, 'doneParentID')).toEqual([
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+        ]);
+
+        // An unchecked top-level item goes back to the top of the list, with its sub-items
+        items = TodoList.updateItem(items, 'Task', {done: false}, TODAY);
+        items = TodoList.updateItem(items, 'PR reviews', {done: false}, TODAY);
+        expect(order()).toEqual(['PR reviews', 'C', 'A', 'Task', 'x B']);
+    });
+
+    test('earlier lists are settled into the Done section, and days before today are cleared', () => {
+        let items = [
+            item('PR reviews'),
+            item('A', {indent: 1, done: true, doneAt: TODAY}),
+            item('B', {indent: 1}),
+            item('Old', {done: true, doneAt: '2026-12-02'}),
+            item('its note', {indent: 1}),
+            item('Task'),
+        ];
+
+        items = TodoList.settleDone(items);
+        expect(_.pluck(items, 'html')).toEqual(['PR reviews', 'B', 'Task', 'A', 'Old', 'its note']);
+
+        items = TodoList.dropEarlierDone(items, TODAY);
+        expect(_.pluck(items, 'html')).toEqual(['PR reviews', 'B', 'Task', 'A']);
     });
 });
 
@@ -107,6 +150,11 @@ describe('moving', () => {
 
         items = TodoList.moveBlock(items, 'P', 'c');
         items = TodoList.shiftBlock(items, 'Q', true);
+        expect(order()).toEqual(['Q', 'q', 'R', 'P', 'c']);
+
+        // Moving down never carries an item into the Done section
+        items = TodoList.updateItem(items, 'P', {done: true}, TODAY);
+        items = TodoList.shiftBlock(items, 'R', false);
         expect(order()).toEqual(['Q', 'q', 'R', 'P', 'c']);
     });
 });
@@ -211,8 +259,8 @@ describe('AI chat links', () => {
         expect(outline(items)).toEqual([
             ['Auth PR', 0, false],
             ['checking CI', 1, false],
-            ['my own note', 1, true],
             ['Next task', 0, false],
+            ['my own note', 1, true],
         ]);
     });
 

@@ -1171,10 +1171,6 @@ body:not(.k2-page-active) .k2-dashboard-host {
         gap: ($gutter * 2);
     }
 
-    .k2-todo-sent {
-        font-size: 12px;
-    }
-
     .k2-todo-body {
         padding: ($gutter * 2);
     }
@@ -1188,6 +1184,26 @@ body:not(.k2-page-active) .k2-dashboard-host {
     .k2-todo-preview {
         margin-bottom: ($gutter * 2);
 
+        .k2-todo-preview-help {
+            font-size: 12px;
+            margin: 0 0 $gutter;
+        }
+
+        .k2-todo-preview-actions {
+            align-items: center;
+            display: flex;
+            gap: $gutter;
+        }
+
+        .k2-todo-preview-status {
+            font-size: 12px;
+            margin-left: $gutter;
+
+            &.error {
+                color: var(--fgColor-danger, #d1242f);
+            }
+        }
+
         pre {
             background: var(--bgColor-muted, #f6f8fa);
             border: 1px solid var(--borderColor-default, #d0d7de);
@@ -1197,11 +1213,6 @@ body:not(.k2-page-active) .k2-dashboard-host {
             padding: ($gutter * 2);
             white-space: pre-wrap;
         }
-    }
-
-    .k2-todo-error {
-        margin-bottom: ($gutter * 2);
-        padding: ($gutter * 2);
     }
 
     .k2-todo-items {
@@ -1385,6 +1396,22 @@ body:not(.k2-page-active) .k2-dashboard-host {
     .k2-todo-add {
         margin-top: $gutter;
         width: 100%;
+    }
+
+    .k2-todo-done-heading {
+        border-top: 1px solid var(--borderColor-default, #d0d7de);
+        color: var(--fgColor-muted, #656d76);
+        font-size: 12px;
+        margin: ($gutter * 2) 0 $gutter;
+        padding-top: $gutter;
+        text-transform: uppercase;
+    }
+
+    // The name of the group a finished sub-item belongs to, shown in the Done section
+    .k2-todo-done-group {
+        color: var(--fgColor-muted, #656d76);
+        font-weight: 600;
+        padding: 2px 4px 0 50px;
     }
 
     .k2-todo-footer {

@@ -23,6 +23,14 @@ const defaultProps = {
 };
 
 const COMPANION_POLL_MS = 2000;
+
+/**
+ * @param {String} html
+ * @returns {String}
+ */
+function getPlainText(html) {
+    return new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html').body.textContent;
+}
 const COMPANION_SETUP_URL =
     'https://github.com/Expensify/k2-extension/blob/main/companion/README.md';
 
@@ -32,7 +40,7 @@ function TodoPanel(props) {
     const [focusRequest, setFocusRequest] = useState(null);
     const [draggingID, setDraggingID] = useState(null);
     const [notice, setNotice] = useState('');
-    const [sending, setSending] = useState({phase: 'idle'});
+    const [tenAM, setTenAM] = useState({isOpen: false, phase: 'idle'});
     const noticeTimer = useRef(null);
     const isShown = props.preferences.showTodo !== false;
 
@@ -44,6 +52,7 @@ function TodoPanel(props) {
             if (document.visibilityState !== 'visible') {
                 return;
             }
+            Todo.dropEarlierDone();
             Todo.pollCompanion().then(setIsCompanionOnline);
         };
         poll();
@@ -81,97 +90,139 @@ function TodoPanel(props) {
     }
 
     function send() {
-        setSending({phase: 'sending'});
-        Todo.send10am().then(result => {
-            if (result.success) {
-                setSending({phase: 'sent', url: result.url});
-                return;
-            }
-            const markdown = Todo.formatPlan(true);
-            navigator.clipboard.writeText(markdown).then(
-                () =>
-                    setSending({
-                        phase: 'failed',
-                        error: `${result.error} Your plan is copied as markdown, so you can paste it to Chronos instead.`,
-                    }),
-                () => setSending({phase: 'failed', error: result.error}),
-            );
-        });
+        setTenAM({isOpen: true, phase: 'sending'});
+        Todo.send10am().then(result =>
+            setTenAM(
+                result.success
+                    ? {isOpen: true, phase: 'sent', url: result.url}
+                    : {isOpen: true, phase: 'failed', error: result.error},
+            ),
+        );
     }
 
-    const planPreview = sending.phase === 'preview' ? Todo.formatPlan(true) : '';
+    function copy() {
+        navigator.clipboard.writeText(Todo.formatPlan(true)).then(
+            () => setTenAM({isOpen: true, phase: 'copied'}),
+            () => setTenAM({isOpen: true, phase: 'failed', error: 'Your browser blocked copying.'}),
+        );
+    }
+
+    const doneStart = TodoList.getDoneStart(items);
+    const lastToDoID = doneStart ? items[doneStart - 1].id : null;
+    const renderItem = (item, index) => (
+        <TodoItem
+            key={item.id}
+            item={item}
+            isInDoneSection={index >= doneStart}
+            previousID={index > 0 ? items[index - 1].id : null}
+            nextID={index < items.length - 1 ? items[index + 1].id : null}
+            gitHubPriorities={props.gitHubPriorities}
+            focusRequest={focusRequest}
+            onRequestFocus={(id, isAtStart) => setFocusRequest(id ? {id, isAtStart} : null)}
+            draggingID={draggingID}
+            onDrag={setDraggingID}
+            onNotice={showNotice}
+        />
+    );
+
+    // Finished sub-items whose parent isn't done yet show under their parent's name
+    let groupName = null;
+    const doneRows = _.flatten(
+        _.map(items.slice(doneStart), (item, offset) => {
+            const row = renderItem(item, doneStart + offset);
+            if (!item.doneParentID) {
+                groupName = item.indent ? groupName : null;
+                return [row];
+            }
+            const parent = _.findWhere(items, {id: item.doneParentID});
+            const name = getPlainText(parent ? parent.html : item.doneParentHTML);
+            const rows =
+                name === groupName
+                    ? [row]
+                    : [
+                          <li key={`group-${item.id}`} className="k2-todo-done-group">
+                              {name}
+                          </li>,
+                          row,
+                      ];
+            groupName = name;
+            return rows;
+        }),
+        true,
+    );
 
     return (
         <div className="panel k2-todo mb-3">
             <h3 className="panel-title panel-title-with-actions">
                 <span>To do</span>
-                <span className="k2-todo-actions">
-                    {sending.phase === 'sent' && (
-                        <span className="k2-todo-sent">
-                            Sent to Chronos.{' '}
-                            <a href={sending.url} target="_blank" rel="noreferrer noopener">
-                                View in NewDot
-                            </a>
-                        </span>
-                    )}
-                    <button
-                        type="button"
-                        className="btn btn-sm btn-primary"
-                        disabled={!items.length || sending.phase === 'sending'}
-                        onClick={() =>
-                            setSending({phase: sending.phase === 'preview' ? 'idle' : 'preview'})
-                        }
-                    >
-                        {sending.phase === 'sending' ? 'Sending…' : 'Send 10am'}
-                    </button>
-                </span>
+                <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={!items.length}
+                    aria-expanded={tenAM.isOpen}
+                    onClick={() => setTenAM({isOpen: !tenAM.isOpen, phase: 'idle'})}
+                >
+                    Preview 10am
+                </button>
             </h3>
 
             <div className="k2-todo-body">
                 <p className="k2-todo-prompt">
-                    Write and update your prioritized plan for the day here. When it&apos;s ready,
-                    send it to Chronos as your 10am.
+                    Write and update your prioritized plan for the day here, and work through it
+                    from the top. Checked items move to Done. When it&apos;s ready, preview it as
+                    your 10am.
                 </p>
 
-                {sending.phase === 'preview' && (
+                {tenAM.isOpen && (
                     <div className="k2-todo-preview">
-                        <pre>{planPreview}</pre>
-                        <button type="button" className="btn btn-sm btn-primary" onClick={send}>
-                            Send to Chronos
-                        </button>{' '}
-                        <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => setSending({phase: 'idle'})}
-                        >
-                            Cancel
-                        </button>
-                    </div>
-                )}
-                {sending.phase === 'failed' && (
-                    <div className="flash flash-error k2-todo-error">
-                        Couldn&apos;t send your 10am: {sending.error}
+                        <p className="k2-todo-preview-help">
+                            This is your 10am: what you&apos;ve done so far, then what&apos;s left
+                            in order. Send it to your Chronos chat on new.expensify.com, or copy it
+                            and send it yourself.
+                        </p>
+                        <pre>{Todo.formatPlan(true)}</pre>
+                        <div className="k2-todo-preview-actions">
+                            <button
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                disabled={tenAM.phase === 'sending' || tenAM.phase === 'sent'}
+                                onClick={send}
+                            >
+                                {tenAM.phase === 'sending' ? 'Sending…' : 'Send to Chronos'}
+                            </button>
+                            <button type="button" className="btn btn-sm" onClick={copy}>
+                                Copy
+                            </button>
+                            <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={() => setTenAM({isOpen: false, phase: 'idle'})}
+                            >
+                                Close
+                            </button>
+                            {tenAM.phase === 'sent' && (
+                                <span className="k2-todo-preview-status">
+                                    Sent to Chronos.{' '}
+                                    <a href={tenAM.url} target="_blank" rel="noreferrer noopener">
+                                        View in NewDot
+                                    </a>
+                                </span>
+                            )}
+                            {tenAM.phase === 'copied' && (
+                                <span className="k2-todo-preview-status">
+                                    Copied. Paste it in your Chronos chat.
+                                </span>
+                            )}
+                            {tenAM.phase === 'failed' && (
+                                <span className="k2-todo-preview-status error">
+                                    Couldn&apos;t send it: {tenAM.error} You can copy it instead.
+                                </span>
+                            )}
+                        </div>
                     </div>
                 )}
 
-                <ul className="k2-todo-items">
-                    {_.map(items, (item, index) => (
-                        <TodoItem
-                            key={item.id}
-                            item={item}
-                            previousID={index > 0 ? items[index - 1].id : null}
-                            nextID={index < items.length - 1 ? items[index + 1].id : null}
-                            gitHubPriorities={props.gitHubPriorities}
-                            focusRequest={focusRequest}
-                            onRequestFocus={(id, isAtStart) =>
-                                setFocusRequest(id ? {id, isAtStart} : null)
-                            }
-                            draggingID={draggingID}
-                            onDrag={setDraggingID}
-                            onNotice={showNotice}
-                        />
-                    ))}
-                </ul>
+                <ul className="k2-todo-items">{_.map(items.slice(0, doneStart), renderItem)}</ul>
 
                 <input
                     className="form-control input-sm k2-todo-add"
@@ -185,12 +236,18 @@ function TodoPanel(props) {
                         ) {
                             return;
                         }
-                        const lastID = items.length ? items[items.length - 1].id : null;
-                        Todo.insertItem(lastID, TodoList.escapeHTML(event.target.value), 0);
+                        Todo.insertItem(lastToDoID, TodoList.escapeHTML(event.target.value), 0);
                         // eslint-disable-next-line no-param-reassign -- Clearing the uncontrolled input after adding its text
                         event.target.value = '';
                     }}
                 />
+
+                {doneRows.length > 0 && (
+                    <>
+                        <h4 className="k2-todo-done-heading">Done</h4>
+                        <ul className="k2-todo-items">{doneRows}</ul>
+                    </>
+                )}
 
                 <div className="k2-todo-footer">
                     {notice ? (

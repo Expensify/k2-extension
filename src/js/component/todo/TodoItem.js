@@ -17,6 +17,9 @@ const propTypes = {
         chats: PropTypes.arrayOf(PropTypes.object),
     }).isRequired,
 
+    /** Whether the item is in the Done section, where items can't be added, nested, or reordered */
+    isInDoneSection: PropTypes.bool,
+
     /** The IDs of the items above and below this one, for moving the keyboard focus */
     previousID: PropTypes.string,
     nextID: PropTypes.string,
@@ -44,6 +47,7 @@ const propTypes = {
 };
 
 const defaultProps = {
+    isInDoneSection: false,
     previousID: null,
     nextID: null,
     focusRequest: null,
@@ -107,6 +111,13 @@ function TodoItem(props) {
             return;
         }
         const indent = item.indent || 0;
+        if (
+            props.isInDoneSection &&
+            (event.key === 'Enter' || event.key === 'Tab' || event.altKey)
+        ) {
+            event.preventDefault();
+            return;
+        }
         if (event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault();
             saveText();
@@ -157,7 +168,7 @@ function TodoItem(props) {
     }
 
     function onDragOver(event) {
-        if (!props.draggingID) {
+        if (!props.draggingID || props.isInDoneSection) {
             return;
         }
         event.preventDefault();
@@ -197,8 +208,8 @@ function TodoItem(props) {
         >
             <span
                 className="k2-todo-handle"
-                draggable
-                title="Drag to reorder"
+                draggable={!props.isInDoneSection}
+                title={props.isInDoneSection ? undefined : 'Drag to reorder'}
                 onDragStart={event => {
                     event.dataTransfer.setData('text/plain', item.id);
                     event.dataTransfer.setDragImage(event.currentTarget.parentNode, 10, 10);
@@ -206,7 +217,7 @@ function TodoItem(props) {
                 }}
                 onDragEnd={() => props.onDrag(null)}
             >
-                ⋮⋮
+                {props.isInDoneSection ? '' : '⋮⋮'}
             </span>
             <input
                 type="checkbox"

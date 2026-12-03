@@ -96,7 +96,8 @@ function sendToBackground(message) {
  *
  * @param {Object[]} nextItems
  */
-function saveItems(nextItems) {
+function saveItems(changedItems) {
+    const nextItems = TodoList.settleDone(changedItems);
     if (_.isEqual(nextItems, items)) {
         return;
     }
@@ -106,6 +107,13 @@ function saveItems(nextItems) {
     if (isCompanionOnline) {
         sendToBackground({action: 'todo-companion-list', items: nextItems});
     }
+}
+
+/**
+ * Clears the items checked off on earlier days, so each day starts with an empty Done section
+ */
+function dropEarlierDone() {
+    saveItems(TodoList.dropEarlierDone(items, getToday()));
 }
 
 /**
@@ -295,6 +303,7 @@ function send10am() {
 export {
     addToPlan,
     deleteItem,
+    dropEarlierDone,
     formatPlan,
     getItems,
     getToday,
