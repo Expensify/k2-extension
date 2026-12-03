@@ -242,7 +242,27 @@ describe('moving', () => {
         items = TodoList.shiftBlock(items, 'Q', true);
         expect(order()).toEqual(['Q', 'q', 'R', 'P', 'c']);
 
+        // A drop next to another task lands outside that task's notes, so they stay with it
+        items = [
+            item('B'),
+            item('b note', {indent: 1}),
+            item('C'),
+            item('D'),
+            item('d note', {indent: 1}),
+        ];
+        items = TodoList.dropBlock(items, 'C', 'B', true);
+        expect(order()).toEqual(['B', 'b note', 'C', 'D', 'd note']);
+        items = TodoList.dropBlock(items, 'C', 'd note', true);
+        expect(order()).toEqual(['B', 'b note', 'D', 'd note', 'C']);
+        items = TodoList.dropBlock(items, 'D', 'b note', false);
+        expect(order()).toEqual(['D', 'd note', 'B', 'b note', 'C']);
+
+        // A note can still be dropped between other notes
+        items = TodoList.dropBlock(items, 'd note', 'b note', false);
+        expect(order()).toEqual(['D', 'B', 'd note', 'b note', 'C']);
+
         // Moving down never carries an item into the Done section
+        items = [item('Q'), item('q', {indent: 1}), item('R'), item('P'), item('c', {indent: 1})];
         items = TodoList.updateItem(items, 'P', {done: true}, TODAY);
         items = TodoList.shiftBlock(items, 'R', false);
         expect(order()).toEqual(['Q', 'q', 'R', 'P', 'c']);

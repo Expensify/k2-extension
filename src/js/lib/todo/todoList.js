@@ -486,6 +486,30 @@ function moveBlock(items, id, beforeID) {
 }
 
 /**
+ * Moves a dragged item with its sub-items to just before or after the row it was dropped on. A drop on another
+ * item's sub-item counts as a drop on that item, and a drop after an item lands after its sub-items, so a move
+ * never splits another item from its sub-items.
+ *
+ * @param {Object[]} items
+ * @param {String} id The dragged item
+ * @param {String} targetID The item it was dropped on
+ * @param {Boolean} isAfter Whether it was dropped on the lower half of that row
+ * @returns {Object[]}
+ */
+function dropBlock(items, id, targetID, isAfter) {
+    const from = _.findIndex(items, {id});
+    let target = _.findIndex(items, {id: targetID});
+    if (from === -1 || target === -1) {
+        return cloneItems(items);
+    }
+    while (items[target].indent > items[from].indent && getParentIndex(items, target) !== -1) {
+        target = getParentIndex(items, target);
+    }
+    const before = isAfter ? getBlockEnd(items, target) : target;
+    return moveBlock(items, id, before < items.length ? items[before].id : null);
+}
+
+/**
  * Moves an item with its sub-items up or down past the neighboring item and that item's sub-items
  *
  * @param {Object[]} items
@@ -764,6 +788,7 @@ export {
     addLink,
     addToPlan,
     deleteItem,
+    dropBlock,
     dropEarlierDone,
     escapeHTML,
     findItemWithLink,

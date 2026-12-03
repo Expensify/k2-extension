@@ -194,7 +194,7 @@ function TodoItem(props) {
         if (!props.draggingID || props.draggingID === item.id) {
             return;
         }
-        Todo.moveBlock(props.draggingID, isAfter ? props.nextID : item.id);
+        Todo.dropBlock(props.draggingID, item.id, isAfter);
         props.onDrag(null);
     }
 

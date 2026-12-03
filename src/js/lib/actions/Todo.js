@@ -152,13 +152,14 @@ function updateItem(id, changes) {
 }
 
 /**
- * Moves an item with its sub-items so it sits just before another item, or at the end
+ * Moves a dragged item with its sub-items next to the item it was dropped on
  *
  * @param {String} id
- * @param {String|null} beforeID
+ * @param {String} targetID
+ * @param {Boolean} isAfter
  */
-function moveBlock(id, beforeID) {
-    saveItems(TodoList.moveBlock(items, id, beforeID));
+function dropBlock(id, targetID, isAfter) {
+    saveItems(TodoList.dropBlock(items, id, targetID, isAfter));
 }
 
 /**
@@ -356,6 +357,7 @@ export {
     COMPANION_STATUS,
     addToPlan,
     deleteItem,
+    dropBlock,
     dropEarlierDone,
     formatPlan,
     getItems,
@@ -363,7 +365,6 @@ export {
     getToday,
     insertItem,
     linkChat,
-    moveBlock,
     pollCompanion,
     refreshGitHubPriorities,
     requestPermission,

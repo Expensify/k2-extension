@@ -128,16 +128,13 @@ function TodoPanel(props) {
     const renderItem = item => {
         const index = _.indexOf(rows, item);
         const isInDoneSection = index >= doneStart;
-
-        // Dropping below the last task to do puts the dragged task just above the stored Done section
-        const nextItem = isInDoneSection ? rows[index + 1] : items[index + 1];
         return (
             <TodoItem
                 key={item.id}
                 item={item}
                 isInDoneSection={isInDoneSection}
                 previousID={index > 0 ? rows[index - 1].id : null}
-                nextID={nextItem ? nextItem.id : null}
+                nextID={index < rows.length - 1 ? rows[index + 1].id : null}
                 gitHubPriorities={props.gitHubPriorities}
                 focusRequest={focusRequest}
                 onRequestFocus={(id, isAtStart) => setFocusRequest(id ? {id, isAtStart} : null)}
