@@ -57,6 +57,31 @@ describe('editing', () => {
     });
 });
 
+describe('replacing the list', () => {
+    test('a replace event swaps in the given items, in order', () => {
+        const items = [item('Old task')];
+        const chat = {session: SESSION, client: 'vscode', time: '09:05'};
+
+        const replaced = TodoList.applyCompanionEvent(items, {
+            type: 'replace',
+            items: [
+                {html: 'First <script>x</script>', chats: [chat]},
+                {html: 'its status', indent: 1, auto: true},
+                {html: 'Done one', done: true, doneAt: TODAY},
+            ],
+        });
+
+        expect(outline(replaced)).toEqual([
+            ['First', 0, false],
+            ['its status', 1, false],
+            ['Done one', 0, true],
+        ]);
+        expect(replaced[0].chats).toEqual([chat]);
+        expect(replaced[1].auto).toBe(true);
+        expect(replaced[2].doneAt).toBe(TODAY);
+    });
+});
+
 describe('moving', () => {
     test('an item moves with its sub-items, past whole neighboring blocks', () => {
         let items = [

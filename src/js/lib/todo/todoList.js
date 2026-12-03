@@ -461,6 +461,13 @@ function applyCompanionEvent(items, event) {
             };
             return [item, ...cloneItems(items)];
         }
+        case 'replace':
+            // Each item event puts its item on top, so the items are added last to first
+            return _.reduceRight(
+                event.items,
+                (list, item) => applyCompanionEvent(list, {...item, type: 'item'}),
+                [],
+            );
         default:
             return cloneItems(items);
     }
