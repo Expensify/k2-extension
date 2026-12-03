@@ -1,0 +1,340 @@
+import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react';
+import _ from 'underscore';
+import PropTypes from 'prop-types';
+import {withOnyx} from 'react-native-onyx';
+import ONYXKEYS from '../../ONYXKEYS';
+import * as Todo from '../../lib/actions/Todo';
+import * as TodoList from '../../lib/todo/todoList';
+import * as Preferences from '../../lib/actions/Preferences';
+import TodoGuide from '../../component/todo/TodoGuide';
+import TodoItem from '../../component/todo/TodoItem';
+
+const propTypes = {
+    /** Priority by lowercase GitHub URL */
+    gitHubPriorities: PropTypes.objectOf(PropTypes.object),
+
+    /** The preferences of the current user */
+    preferences: PropTypes.shape({
+        /** Whether the to-do list is shown */
+        showTodo: PropTypes.bool,
+
+        /** Whether the user closed the getting-started guide */
+        todoGuideDismissed: PropTypes.bool,
+    }),
+};
+const defaultProps = {
+    gitHubPriorities: {},
+    preferences: {},
+};
+
+const COMPANION_POLL_MS = 2000;
+
+/**
+ * @param {String} html
+ * @returns {String}
+ */
+function getPlainText(html) {
+    return new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html').body.textContent;
+}
+
+function TodoPanel(props) {
+    const items = useSyncExternalStore(Todo.subscribe, Todo.getItems);
+    const [companionStatus, setCompanionStatus] = useState(null);
+    const [focusRequest, setFocusRequest] = useState(null);
+    const [draggingID, setDraggingID] = useState(null);
+    const [notice, setNotice] = useState('');
+    const [tenAM, setTenAM] = useState({isOpen: false, phase: 'idle'});
+    const [isGuideOpen, setIsGuideOpen] = useState(false);
+    const noticeTimer = useRef(null);
+    const isShown = props.preferences.showTodo !== false;
+    const isGuideShown = isGuideOpen || !props.preferences.todoGuideDismissed;
+
+    useEffect(() => {
+        if (!isShown) {
+            return undefined;
+        }
+        const poll = () => {
+            if (document.visibilityState !== 'visible') {
+                return;
+            }
+            Todo.dropEarlierDone();
+            Todo.pollCompanion().then(setCompanionStatus);
+        };
+        poll();
+        const interval = setInterval(poll, COMPANION_POLL_MS);
+        return () => clearInterval(interval);
+    }, [isShown]);
+
+    const gitHubURLs = _.compact(_.map(items, TodoList.getGitHubURL)).join(' ');
+    useEffect(() => {
+        if (!isShown) {
+            return undefined;
+        }
+        const refresh = () =>
+            Todo.refreshGitHubPriorities().catch(error =>
+                console.error('K2: could not look up to-do priorities', error),
+            );
+        const timeout = setTimeout(refresh, 1000);
+        const interval = setInterval(refresh, 5 * 60 * 1000);
+        return () => {
+            clearTimeout(timeout);
+            clearInterval(interval);
+        };
+    }, [isShown, gitHubURLs]);
+
+    useEffect(() => () => clearTimeout(noticeTimer.current), []);
+
+    if (!isShown) {
+        return null;
+    }
+
+    function showNotice(message) {
+        clearTimeout(noticeTimer.current);
+        setNotice(message);
+        noticeTimer.current = setTimeout(() => setNotice(''), 6000);
+    }
+
+    function send() {
+        setTenAM({isOpen: true, phase: 'sending'});
+        Todo.send10am().then(result => {
+            if (result.success) {
+                setTenAM({isOpen: true, phase: 'sent', url: result.url});
+            } else if (result.needsPermission) {
+                setTenAM({isOpen: true, phase: 'needsPermission'});
+            } else {
+                setTenAM({isOpen: true, phase: 'failed', error: result.error});
+            }
+        });
+    }
+
+    function copy() {
+        navigator.clipboard.writeText(Todo.formatPlan(true)).then(
+            () => setTenAM({isOpen: true, phase: 'copied'}),
+            () => setTenAM({isOpen: true, phase: 'failed', error: 'Your browser blocked copying.'}),
+        );
+    }
+
+    // Done shows its tasks grouped by section, so its rows are in a different order than the stored list
+    const doneStart = TodoList.getDoneStart(items);
+    const doneGroups = TodoList.getDoneGroups(items);
+    const rows = [
+        ...items.slice(0, doneStart),
+        ..._.flatten(
+            _.map(doneGroups, group => _.flatten(group.blocks, true)),
+            true,
+        ),
+    ];
+    const lastToDoID = doneStart ? items[doneStart - 1].id : null;
+    const draggingIndex = draggingID ? _.findIndex(items, {id: draggingID}) : -1;
+    const draggedIDs =
+        draggingIndex === -1
+            ? []
+            : _.pluck(items.slice(draggingIndex, TodoList.getBlockEnd(items, draggingIndex)), 'id');
+    const renderItem = item => {
+        const index = _.indexOf(rows, item);
+        const isInDoneSection = index >= doneStart;
+        return (
+            <TodoItem
+                key={item.id}
+                item={item}
+                isInDoneSection={isInDoneSection}
+                previousID={index > 0 ? rows[index - 1].id : null}
+                nextID={index < rows.length - 1 ? rows[index + 1].id : null}
+                gitHubPriorities={props.gitHubPriorities}
+                focusRequest={focusRequest}
+                onRequestFocus={(id, isAtStart) => setFocusRequest(id ? {id, isAtStart} : null)}
+                draggingID={draggingID}
+                isInDraggedBlock={_.contains(draggedIDs, item.id)}
+                onDrag={setDraggingID}
+                onNotice={showNotice}
+                canLinkChats={companionStatus === Todo.COMPANION_STATUS.ONLINE}
+            />
+        );
+    };
+
+    const doneRows = _.flatten(
+        _.map(doneGroups, group => [
+            group.sectionHTML ? (
+                <li key={`section-${group.blocks[0][0].id}`} className="k2-todo-done-group">
+                    {getPlainText(TodoList.getSectionName(group.sectionHTML))}
+                </li>
+            ) : null,
+            ..._.map(_.flatten(group.blocks, true), renderItem),
+        ]),
+        true,
+    );
+
+    return (
+        <div className="panel k2-todo mb-3">
+            <h3 className="panel-title panel-title-with-actions">
+                <span>To do</span>
+                <span className="k2-todo-actions">
+                    <button
+                        type="button"
+                        className="btn btn-sm"
+                        aria-expanded={isGuideShown}
+                        onClick={() => setIsGuideOpen(!isGuideShown)}
+                    >
+                        Help
+                    </button>
+                    <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        disabled={!items.length}
+                        aria-expanded={tenAM.isOpen}
+                        onClick={() => setTenAM({isOpen: !tenAM.isOpen, phase: 'idle'})}
+                    >
+                        Preview 10am
+                    </button>
+                </span>
+            </h3>
+
+            <div className="k2-todo-body">
+                {isGuideShown ? (
+                    <TodoGuide
+                        companionStatus={companionStatus}
+                        onClose={() => {
+                            setIsGuideOpen(false);
+                            Preferences.dismissTodoGuide();
+                        }}
+                    />
+                ) : (
+                    <p className="k2-todo-prompt">
+                        Write your plan for the day, most important first, and work through it from
+                        the top. <code># PR reviews</code> starts a section, and Tab indents a note.
+                    </p>
+                )}
+
+                {tenAM.isOpen && (
+                    <div className="k2-todo-preview">
+                        <p className="k2-todo-preview-help">
+                            This is your 10am: what you&apos;ve done so far, then what&apos;s left
+                            in order. Send it to your Chronos chat on new.expensify.com, or copy it
+                            and send it yourself.
+                        </p>
+                        <pre>{Todo.formatPlan(true)}</pre>
+                        <div className="k2-todo-preview-actions">
+                            <button
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                disabled={tenAM.phase === 'sending' || tenAM.phase === 'sent'}
+                                onClick={send}
+                            >
+                                {tenAM.phase === 'sending' ? 'Sending…' : 'Send to Chronos'}
+                            </button>
+                            <button type="button" className="btn btn-sm" onClick={copy}>
+                                Copy
+                            </button>
+                            <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={() => setTenAM({isOpen: false, phase: 'idle'})}
+                            >
+                                Close
+                            </button>
+                            {tenAM.phase === 'sent' && (
+                                <span className="k2-todo-preview-status">
+                                    Sent to Chronos.{' '}
+                                    <a href={tenAM.url} target="_blank" rel="noreferrer noopener">
+                                        View in NewDot
+                                    </a>
+                                </span>
+                            )}
+                            {tenAM.phase === 'copied' && (
+                                <span className="k2-todo-preview-status">
+                                    Copied. Paste it in your Chronos chat.
+                                </span>
+                            )}
+                            {tenAM.phase === 'needsPermission' && (
+                                <span className="k2-todo-preview-status">
+                                    K2 needs your OK to post on new.expensify.com.{' '}
+                                    <button
+                                        type="button"
+                                        className="btn-link"
+                                        onClick={() => Todo.requestPermission('chronos')}
+                                    >
+                                        Allow it
+                                    </button>
+                                    , then click Send to Chronos again.
+                                </span>
+                            )}
+                            {tenAM.phase === 'failed' && (
+                                <span className="k2-todo-preview-status error">
+                                    Couldn&apos;t send it: {tenAM.error} You can copy it instead.
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                )}
+
+                <ul className="k2-todo-items">{_.map(items.slice(0, doneStart), renderItem)}</ul>
+
+                <input
+                    className="form-control input-sm k2-todo-add"
+                    placeholder="Add a task, or # and a section name…"
+                    aria-label="Add a task"
+                    onKeyDown={event => {
+                        if (
+                            event.key !== 'Enter' ||
+                            event.nativeEvent.isComposing ||
+                            !event.target.value.trim()
+                        ) {
+                            return;
+                        }
+                        Todo.insertItem(lastToDoID, TodoList.escapeHTML(event.target.value), 0);
+                        // eslint-disable-next-line no-param-reassign -- Clearing the uncontrolled input after adding its text
+                        event.target.value = '';
+                    }}
+                />
+
+                {doneRows.length > 0 && (
+                    <>
+                        <h4 className="k2-todo-done-heading">Done</h4>
+                        <ul className="k2-todo-items">{doneRows}</ul>
+                    </>
+                )}
+
+                <div className="k2-todo-footer">
+                    {notice ? (
+                        <span className="k2-todo-notice">{notice}</span>
+                    ) : (
+                        <>
+                            <span>
+                                Enter: new task · Tab / Shift+Tab: indent · ⌥↑ / ⌥↓: move · drag ⋮⋮
+                                to reorder · ⌥-click a link to edit it
+                            </span>
+                            {companionStatus &&
+                                companionStatus !== Todo.COMPANION_STATUS.ONLINE && (
+                                    <span>
+                                        {' · '}
+                                        <button
+                                            type="button"
+                                            className="btn-link"
+                                            onClick={() => setIsGuideOpen(true)}
+                                        >
+                                            {companionStatus === Todo.COMPANION_STATUS.OUTDATED
+                                                ? 'Update the AI chat companion'
+                                                : 'Link your AI chats to this list'}
+                                        </button>
+                                    </span>
+                                )}
+                        </>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+TodoPanel.propTypes = propTypes;
+TodoPanel.defaultProps = defaultProps;
+TodoPanel.displayName = 'TodoPanel';
+
+export default withOnyx({
+    gitHubPriorities: {
+        key: ONYXKEYS.TODO.GITHUB_PRIORITIES,
+    },
+    preferences: {
+        key: ONYXKEYS.PREFERENCES,
+    },
+})(TodoPanel);

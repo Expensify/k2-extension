@@ -569,6 +569,44 @@ function getIssueByURL(url) {
         .then(response => ({title: response.data.title, url: response.data.html_url}));
 }
 
+/**
+ * Get the labels of GitHub issues and PRs in one request. A PR also includes its body and the issues it closes,
+ * since its priority comes from the issues it addresses.
+ *
+ * @param {String[]} urls
+ * @returns {Promise<Array<Object|null>>} One result per URL, null for one the user can't see
+ */
+function getLabelsForURLs(urls) {
+    const fields = `
+        ... on Issue { labels(first: 50) { nodes { name } } }
+        ... on PullRequest {
+            body
+            closingIssuesReferences(first: 10) { nodes { url labels(first: 50) { nodes { name } } } }
+        }`;
+    // GitHub's resource(url:) lookup is case-sensitive, so look each one up by its repository and number instead
+    const lookups = _.map(urls, (url, index) => {
+        const [, owner, repo, , number] = new URL(url).pathname.split('/');
+        return `r${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) {
+            issueOrPullRequest(number: ${Number(number)}) { ${fields} }
+        }`;
+    });
+    return getOctokit()
+        .graphql(`query { ${lookups.join('\n')} }`)
+        .catch(error => {
+            // GitHub answers the URLs it can resolve and reports the others, like private repos, as errors
+            if (error.data) {
+                return error.data;
+            }
+            throw error;
+        })
+        .then(data =>
+            _.map(urls, (url, index) => {
+                const repository = data[`r${index}`];
+                return (repository && repository.issueOrPullRequest) || null;
+            }),
+        );
+}
+
 function getCheckRuns(repo, headSHA) {
     return getOctokit().rest.checks.listForRef({
         owner: getRequestParams().owner,
@@ -934,6 +972,7 @@ export {
     getCurrentUser,
     getPullsByType,
     getIssueByURL,
+    getLabelsForURLs,
     getCurrentIssueDescription,
     getCurrentIssuePullRequests,
     setCurrentIssueBody,

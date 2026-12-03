@@ -5,6 +5,7 @@ let ghToken;
 let useAbsoluteTimestamps;
 let autoLoadMoreComments;
 let showOpenAllButtons;
+let showTodo;
 let authData = {
     type: 'pat', // 'pat' for Personal Access Token, 'oauth' for OAuth
     token: null,
@@ -47,6 +48,7 @@ ReactNativeOnyx.connect({
         useAbsoluteTimestamps = !!preferences.useAbsoluteTimestamps;
         autoLoadMoreComments = preferences.autoLoadMoreComments || false;
         showOpenAllButtons = preferences.showOpenAllButtons;
+        showTodo = preferences.showTodo;
     },
 });
 
@@ -148,6 +150,26 @@ function setShowOpenAllButtons(value) {
     ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {showOpenAllButtons: value});
 }
 
+// Defaults to true so the to-do list shows until the user hides it.
+function getShowTodo() {
+    return showTodo !== false;
+}
+
+/**
+ * @param {Boolean} value
+ */
+function setShowTodo(value) {
+    showTodo = value;
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {showTodo: value});
+}
+
+/**
+ * Records that the user closed the to-do list's getting-started guide, so it no longer opens on its own
+ */
+function dismissTodoGuide() {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {todoGuideDismissed: true});
+}
+
 /**
  * @param {Boolean} value
  */
@@ -177,6 +199,9 @@ export {
     setAutoLoadMoreComments,
     getShowOpenAllButtons,
     setShowOpenAllButtons,
+    dismissTodoGuide,
+    getShowTodo,
+    setShowTodo,
     setShouldShowPRNumbers,
     setShouldGroupPRsByIssue,
 };

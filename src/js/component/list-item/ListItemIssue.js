@@ -2,6 +2,7 @@ import React from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
 import IssuePropTypes from './IssuePropTypes';
+import AddToPlanButton from '../todo/AddToPlanButton';
 
 const propTypes = {
     /** Information about the issue that is being displayed */
@@ -113,6 +114,7 @@ class ListItemIssue extends React.Component {
         this.parseIssue();
         return (
             <div className="panel-item">
+                <AddToPlanButton url={this.props.issue.url} title={this.props.issue.title} />
                 {this.isCurrentUserOwner && <span className="owner">{'★ '}</span>}
                 {this.issueHasOwner && !this.isCurrentUserOwner && <span>{'☆ '}</span>}
                 <a

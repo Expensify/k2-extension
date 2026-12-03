@@ -8,8 +8,9 @@
         "48": "icon48.png",
         "128": "icon128.png"
     },
-    "permissions": ["webNavigation", "storage", "identity"],
+    "permissions": ["webNavigation", "storage", "identity", "scripting"],
     "host_permissions": ["*://api.github.com/*", "*://github.com/*", "https://ksv2.exfy.io/*"],
+    "optional_host_permissions": ["http://127.0.0.1/*", "https://new.expensify.com/*"],
     "content_scripts": [
         {
             "matches": ["*://*.github.com/*"],

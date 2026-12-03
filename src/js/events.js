@@ -136,6 +136,114 @@ async function getValidOAuthToken(request) {
     return {success: true, tokenData: tokenDataFromAuthData(authData)};
 }
 
+// The local companion that reports AI chat activity for the to-do list, see companion/README.md
+const COMPANION_URL = 'http://127.0.0.1:4767';
+
+// Site access the to-do list asks for only when someone uses the feature, from the page in permissions.html
+const OPTIONAL_ORIGINS = {
+    companion: ['http://127.0.0.1/*'],
+    chronos: ['https://new.expensify.com/*'],
+};
+
+/**
+ * @param {String} feature companion or chronos
+ * @returns {Promise<Boolean>}
+ */
+function hasPermission(feature) {
+    return Promise.resolve(
+        ksBrowser.permissions.contains({origins: OPTIONAL_ORIGINS[feature]}),
+    ).catch(() => false);
+}
+
+/**
+ * Calls the to-do companion. The custom header keeps web pages from calling it, since they can't send it
+ * without a CORS preflight the companion never approves.
+ *
+ * @param {String} path
+ * @param {Object} [body] Sent as JSON in a POST
+ * @returns {Promise<Object>}
+ */
+function callCompanion(path, body) {
+    return fetch(`${COMPANION_URL}${path}`, {
+        method: body ? 'POST' : 'GET',
+        headers: {'X-K2-Todo': '1', 'Content-Type': 'application/json'},
+        body: body ? JSON.stringify(body) : undefined,
+    }).then(response => {
+        if (!response.ok) {
+            throw new Error(`Companion responded ${response.status}`);
+        }
+        return response.json();
+    });
+}
+
+/**
+ * @param {Number} milliseconds
+ * @returns {Promise<void>}
+ */
+function wait(milliseconds) {
+    return new Promise(resolve => {
+        setTimeout(resolve, milliseconds);
+    });
+}
+
+/**
+ * Adds K2's NewDot script to a tab. It only runs there to send a 10am, so it isn't a content script.
+ *
+ * @param {Number} tabID
+ * @returns {Promise<void>}
+ */
+function injectNewDotScript(tabID) {
+    return Promise.resolve(
+        ksBrowser.scripting.executeScript({target: {tabId: tabID}, files: ['newdot.js']}),
+    ).then(() => undefined);
+}
+
+/**
+ * Asks a NewDot tab to send the 10am, retrying while a new tab loads
+ *
+ * @param {Number} tabID
+ * @param {String} html
+ * @param {Number} attempts
+ * @returns {Promise<Object|null>} null when the tab never answered
+ */
+async function askTabToSendToChronos(tabID, html, attempts) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
+        try {
+            // eslint-disable-next-line no-await-in-loop -- Each attempt waits for the tab to load, so they run in turn
+            await injectNewDotScript(tabID);
+            // eslint-disable-next-line no-await-in-loop -- Sent once the script is in the tab
+            return await ksBrowser.tabs.sendMessage(tabID, {action: 'k2-send-chronos', html});
+        } catch (error) {
+            // The tab is still loading, so the script couldn't be added or hasn't answered yet
+            // eslint-disable-next-line no-await-in-loop -- Waits before the next attempt
+            await wait(500);
+        }
+    }
+    return null;
+}
+
+/**
+ * Sends the 10am from an open NewDot tab, or from a background tab opened just for this
+ *
+ * @param {String} html
+ * @returns {Promise<Object>}
+ */
+async function sendToChronos(html) {
+    const tabs = await ksBrowser.tabs.query({url: 'https://new.expensify.com/*'});
+    for (const tab of tabs) {
+        // eslint-disable-next-line no-await-in-loop -- Only one tab may send, or the 10am would be posted twice
+        const result = await askTabToSendToChronos(tab.id, html, 1);
+        if (result) {
+            return result;
+        }
+    }
+
+    const tab = await ksBrowser.tabs.create({url: 'https://new.expensify.com/', active: false});
+    const result = await askTabToSendToChronos(tab.id, html, 60);
+    await ksBrowser.tabs.remove(tab.id);
+    return result || {success: false, error: 'new.expensify.com did not load.'};
+}
+
 // Start navigation event publisher
 messenger.startNavEventPublisher();
 
@@ -177,6 +285,57 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
             });
 
         // Let the runtime know we'll send a response asynchronously
+        return true;
+    }
+
+    if (request.action === 'todo-companion-events') {
+        hasPermission('companion').then(isAllowed => {
+            if (!isAllowed) {
+                sendResponse({isOnline: false, needsPermission: true});
+                return;
+            }
+            callCompanion(`/api/events?after=${request.after === null ? '' : request.after}`)
+                .then(result => sendResponse({isOnline: true, ...result}))
+                .catch(() => sendResponse({isOnline: false}));
+        });
+        return true;
+    }
+
+    if (request.action === 'todo-companion-list') {
+        callCompanion('/api/list', {items: request.items})
+            .then(() => sendResponse({isOnline: true}))
+            .catch(() => sendResponse({isOnline: false}));
+        return true;
+    }
+
+    if (request.action === 'todo-companion-chats') {
+        callCompanion('/api/chats')
+            .then(sendResponse)
+            .catch(() => sendResponse(null));
+        return true;
+    }
+
+    if (request.action === 'request-permission') {
+        if (!OPTIONAL_ORIGINS[request.feature]) {
+            return false;
+        }
+        ksBrowser.tabs.create({
+            url: ksBrowser.runtime.getURL(`permissions.html?for=${request.feature}`),
+        });
+        sendResponse({success: true});
+        return false;
+    }
+
+    if (request.action === 'send-10am') {
+        hasPermission('chronos').then(isAllowed => {
+            if (!isAllowed) {
+                sendResponse({success: false, needsPermission: true});
+                return;
+            }
+            sendToChronos(request.html)
+                .then(sendResponse)
+                .catch(error => sendResponse({success: false, error: error.message}));
+        });
         return true;
     }
 

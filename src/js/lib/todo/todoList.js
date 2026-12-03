@@ -1,0 +1,814 @@
+import _ from 'underscore';
+
+/**
+ * The to-do list is a flat array of items in display order, written like a markdown checklist:
+ *
+ * - A line starting with # is a section heading, like `# PR reviews`. The top-level tasks below it belong to
+ *   that section until the next heading.
+ * - An item's `indent` (0-2) nests it under the closest earlier item with a smaller indent. Indented items are
+ *   notes on their task: they move with it, are checked off in place, and stay out of the 10am.
+ *
+ * Checked top-level tasks move, with their notes, to the Done section at the end of the array, in the order
+ * they were finished. Each keeps the ID and text of its section in `doneSectionID` and `doneSectionHTML`, so it
+ * shows under that section's name in Done and goes back to that section if it is unchecked.
+ *
+ * Item: {id, html, done, doneAt, indent, chats, auto, priority, doneSectionID, doneSectionHTML}
+ * Chat: {session, client, cwd, time, state, stateAt, statusAt}
+ */
+
+const MAX_INDENT = 2;
+const HEADING = /^#{1,6}\s/;
+const GITHUB_URL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(pull|issues)\/(\d+)/i;
+const SLACK_URL = /^https:\/\/[\w.-]+\.slack\.com\/archives\/([A-Z0-9]+)\/p(\d{16})/i;
+const BARE_URL = /https?:\/\/[^\s<>"]+/g;
+const SAFE_HREF = /^(https?:|vscode:|mailto:)/i;
+const INLINE_TAGS = {
+    B: 'b',
+    STRONG: 'b',
+    I: 'i',
+    EM: 'i',
+    S: 's',
+    DEL: 's',
+    STRIKE: 's',
+    CODE: 'code',
+};
+
+/**
+ * @param {String} text
+ * @returns {String}
+ */
+function escapeHTML(text) {
+    return text.replace(
+        /[&<>"]/g,
+        character => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[character],
+    );
+}
+
+/**
+ * @returns {String}
+ */
+function generateID() {
+    return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
+ * @param {String} [html]
+ * @param {Number} [indent]
+ * @param {Object[]} [chats]
+ * @returns {Object}
+ */
+function createItem(html = '', indent = 0, chats = []) {
+    return {id: generateID(), html, done: false, indent, chats};
+}
+
+/**
+ * @param {Object[]} items
+ * @returns {Object[]}
+ */
+function cloneItems(items) {
+    return _.map(items, item => ({...item, chats: _.map(item.chats, chat => ({...chat}))}));
+}
+
+/**
+ * @param {Object} item
+ * @returns {Boolean}
+ */
+function isHeading(item) {
+    return HEADING.test(item.html);
+}
+
+/**
+ * A section heading's HTML without its leading #s
+ *
+ * @param {String} html
+ * @returns {String}
+ */
+function getSectionName(html) {
+    return html.replace(/^#{1,6}\s*/, '');
+}
+
+/**
+ * The index just past the item's sub-items
+ *
+ * @param {Object[]} items
+ * @param {Number} index
+ * @returns {Number}
+ */
+function getBlockEnd(items, index) {
+    let end = index + 1;
+    while (end < items.length && items[end].indent > items[index].indent) {
+        end++;
+    }
+    return end;
+}
+
+/**
+ * The index of the item's parent, or -1 for a top-level item
+ *
+ * @param {Object[]} items
+ * @param {Number} index
+ * @returns {Number}
+ */
+function getParentIndex(items, index) {
+    for (let parent = index - 1; parent >= 0; parent--) {
+        if (items[parent].indent < items[index].indent) {
+            return parent;
+        }
+    }
+    return -1;
+}
+
+/**
+ * The index of the top-level item that the item is in the block of
+ *
+ * @param {Object[]} items
+ * @param {Number} index
+ * @returns {Number}
+ */
+function getTopLevelIndex(items, index) {
+    let top = index;
+    while (getParentIndex(items, top) !== -1) {
+        top = getParentIndex(items, top);
+    }
+    return top;
+}
+
+/**
+ * Where the Done section starts: the index of the first of the checked top-level blocks at the end of the list
+ *
+ * @param {Object[]} items
+ * @returns {Number}
+ */
+function getDoneStart(items) {
+    let start = items.length;
+    while (start > 0 && items[getTopLevelIndex(items, start - 1)].done) {
+        start--;
+    }
+    return start;
+}
+
+/**
+ * The index of the heading of the section the item is in, or -1 when no heading is above it
+ *
+ * @param {Object[]} items
+ * @param {Number} index
+ * @returns {Number}
+ */
+function getSectionIndex(items, index) {
+    return _.findLastIndex(items.slice(0, index), isHeading);
+}
+
+/**
+ * Splits the Done section into its blocks
+ *
+ * @param {Object[]} doneItems
+ * @returns {Object[][]}
+ */
+function getBlocks(doneItems) {
+    const blocks = [];
+    for (let index = 0; index < doneItems.length; index = getBlockEnd(doneItems, index)) {
+        blocks.push(doneItems.slice(index, getBlockEnd(doneItems, index)));
+    }
+    return blocks;
+}
+
+/**
+ * Moves a checked top-level task, with its notes, to the end of the Done section, remembering its section
+ *
+ * @param {Object[]} items
+ * @param {Number} index
+ * @returns {Object[]}
+ */
+function moveToDone(items, index) {
+    const end = getBlockEnd(items, index);
+    const sectionIndex = getSectionIndex(items, index);
+    const head = {
+        ..._.omit(
+            items[index],
+            'doneSectionID',
+            'doneSectionHTML',
+            'doneParentID',
+            'doneParentHTML',
+        ),
+        ...(sectionIndex === -1
+            ? {}
+            : {doneSectionID: items[sectionIndex].id, doneSectionHTML: items[sectionIndex].html}),
+    };
+    return [...items.slice(0, index), ...items.slice(end), head, ...items.slice(index + 1, end)];
+}
+
+/**
+ * Keeps section headings unchecked and top-level, and moves every checked top-level task that isn't in the Done
+ * section yet into it, such as checked tasks in a list from the companion
+ *
+ * @param {Object[]} items
+ * @returns {Object[]}
+ */
+function settleDone(items) {
+    const next = _.map(cloneItems(items), item =>
+        isHeading(item) && (item.done || item.indent)
+            ? {...item, done: false, doneAt: null, indent: 0}
+            : item,
+    );
+    const doneStart = getDoneStart(next);
+    const index = _.findIndex(
+        next.slice(0, doneStart),
+        (item, position) => item.done && getParentIndex(next, position) === -1,
+    );
+    return index === -1 ? next : settleDone(moveToDone(next, index));
+}
+
+/**
+ * The Done section's tasks grouped by section, in the order the sections appear in the list: tasks without a
+ * section first, and tasks whose section was deleted last. Within a section, tasks are in the order they were
+ * finished.
+ *
+ * @param {Object[]} items
+ * @returns {Array<{sectionHTML: String|null, blocks: Object[][]}>} Each block is a task followed by its notes
+ */
+function getDoneGroups(items) {
+    const groups = [];
+    _.each(getBlocks(items.slice(getDoneStart(items))), block => {
+        const sectionID = block[0].doneSectionID || null;
+        const group = _.findWhere(groups, {sectionID});
+        if (group) {
+            group.blocks.push(block);
+            return;
+        }
+        const heading = sectionID ? _.findWhere(items, {id: sectionID}) : null;
+        let position = -1;
+        if (heading) {
+            position = _.indexOf(items, heading);
+        } else if (sectionID) {
+            position = items.length;
+        }
+        groups.push({
+            sectionID,
+            sectionHTML: heading ? heading.html : block[0].doneSectionHTML || null,
+            position,
+            blocks: [block],
+        });
+    });
+    return _.map(_.sortBy(groups, 'position'), group => _.pick(group, 'sectionHTML', 'blocks'));
+}
+
+/**
+ * Takes the items checked off before today out of the Done section
+ *
+ * @param {Object[]} items
+ * @param {String} today
+ * @returns {Object[]}
+ */
+function dropEarlierDone(items, today) {
+    const doneStart = getDoneStart(items);
+    const blocks = _.reject(
+        getBlocks(items.slice(doneStart)),
+        block => block[0].done && block[0].doneAt !== today,
+    );
+    return cloneItems([...items.slice(0, doneStart), ..._.flatten(blocks, true)]);
+}
+
+/**
+ * Unchecks an item. A task in the Done section goes back, with its notes, to the end of its section, or above
+ * the first section when it has none. A note is unchecked in place.
+ *
+ * @param {Object[]} items
+ * @param {Number} index
+ * @returns {Object[]}
+ */
+function uncheckItem(items, index) {
+    if (index < getDoneStart(items) || getParentIndex(items, index) !== -1) {
+        return _.map(items, (item, position) =>
+            position === index ? {...item, done: false, doneAt: null} : item,
+        );
+    }
+
+    const end = getBlockEnd(items, index);
+    const head = {
+        ..._.omit(items[index], 'doneSectionID', 'doneSectionHTML'),
+        done: false,
+        doneAt: null,
+    };
+    const rest = [...items.slice(0, index), ...items.slice(end)];
+    const doneStart = getDoneStart(rest);
+    const sectionIndex = items[index].doneSectionID
+        ? _.findIndex(rest.slice(0, doneStart), {id: items[index].doneSectionID})
+        : -1;
+    const nextHeading = _.findIndex(rest.slice(sectionIndex + 1, doneStart), isHeading);
+    const target = nextHeading === -1 ? doneStart : sectionIndex + 1 + nextHeading;
+    return [...rest.slice(0, target), head, ...items.slice(index + 1, end), ...rest.slice(target)];
+}
+
+/**
+ * Identifies the same issue, PR, or Slack message across URL variants like #top or ?thread_ts
+ *
+ * @param {String} url
+ * @returns {String}
+ */
+function getLinkKey(url) {
+    const github = url.match(GITHUB_URL);
+    if (github) {
+        return `github:${github[1].toLowerCase()}/${github[2].toLowerCase()}/${github[4]}`;
+    }
+    const slack = url.match(SLACK_URL);
+    if (slack) {
+        return `slack:${slack[1].toUpperCase()}/${slack[2]}`;
+    }
+    return `url:${url.split('#')[0].replace(/\/+$/, '')}`;
+}
+
+/**
+ * @param {Object} item
+ * @returns {String[]}
+ */
+function getItemLinks(item) {
+    return _.map([...item.html.matchAll(/href="([^"]*)"/g)], match =>
+        match[1].replace(/&amp;/g, '&'),
+    );
+}
+
+/**
+ * Whether any item links to the URL or another URL for the same issue, PR, or Slack message
+ *
+ * @param {Object[]} items
+ * @param {String} url
+ * @returns {Object|undefined} The first item that does
+ */
+function findItemWithLink(items, url) {
+    const wanted = getLinkKey(url);
+    return _.find(items, item => _.some(getItemLinks(item), href => getLinkKey(href) === wanted));
+}
+
+/**
+ * The first GitHub issue or PR the item links to, without anchors or query strings
+ *
+ * @param {Object} item
+ * @returns {String|null}
+ */
+function getGitHubURL(item) {
+    const match = _.find(_.map(getItemLinks(item), href => href.match(GITHUB_URL)));
+    return match ? match[0] : null;
+}
+
+/**
+ * A short name for a GitHub link, such as App#123
+ *
+ * @param {String} url
+ * @returns {String|null}
+ */
+function getGitHubShortName(url) {
+    const match = url.match(GITHUB_URL);
+    return match ? `${match[2]}#${match[4]}` : null;
+}
+
+/**
+ * Escapes text and turns bare URLs in it into links, naming GitHub links like App#123
+ *
+ * @param {String} text
+ * @returns {String}
+ */
+function linkify(text) {
+    let html = '';
+    let position = 0;
+    _.each([...text.matchAll(BARE_URL)], match => {
+        const url = match[0].replace(/[.,;:!?)\]]+$/, '');
+        html += escapeHTML(text.slice(position, match.index));
+        html += `<a href="${escapeHTML(url)}">${escapeHTML(getGitHubShortName(url) || url)}</a>`;
+        position = match.index + url.length;
+    });
+    return html + escapeHTML(text.slice(position));
+}
+
+/**
+ * Keeps text, safe links, and bold/italic/strikethrough/code from pasted or stored HTML, on one line
+ *
+ * @param {String} fragment
+ * @returns {String}
+ */
+function sanitizeHTML(fragment) {
+    const body = new DOMParser().parseFromString(`<body>${fragment}</body>`, 'text/html').body;
+    const walk = (node, isInLink) =>
+        _.map(node.childNodes, child => {
+            if (child.nodeType === 3) {
+                return isInLink ? escapeHTML(child.textContent) : linkify(child.textContent);
+            }
+            if (child.nodeType !== 1 || child.nodeName === 'SCRIPT' || child.nodeName === 'STYLE') {
+                return '';
+            }
+            if (child.nodeName === 'BR') {
+                return ' ';
+            }
+            const href = child.getAttribute('href') || '';
+            if (child.nodeName === 'A' && !isInLink && SAFE_HREF.test(href)) {
+                return `<a href="${escapeHTML(href)}">${walk(child, true)}</a>`;
+            }
+            const tag = INLINE_TAGS[child.nodeName];
+            const inner = walk(child, isInLink);
+            return tag && inner ? `<${tag}>${inner}</${tag}>` : inner;
+        }).join('');
+    return walk(body, false).replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * @param {Object[]} items
+ * @param {String|null} afterID Insert at the top when null
+ * @param {String} html
+ * @param {Number} indent
+ * @returns {{items: Object[], id: String}}
+ */
+function insertItem(items, afterID, html, indent) {
+    const next = cloneItems(items);
+    const item = createItem(sanitizeHTML(html), Math.max(0, Math.min(MAX_INDENT, indent)));
+    const index = afterID ? _.findIndex(next, {id: afterID}) + 1 : 0;
+    next.splice(index, 0, item);
+    return {items: next, id: item.id};
+}
+
+/**
+ * Applies edits to one item. Checking a top-level task moves it, with its notes, to the Done section; unchecking
+ * it moves it back. Notes are checked in place, and section headings can't be checked.
+ *
+ * @param {Object[]} items
+ * @param {String} id
+ * @param {Object} changes Any of html, done, indent, priority
+ * @param {String} today YYYY-MM-DD, recorded as the day the item was checked
+ * @returns {Object[]}
+ */
+function updateItem(items, id, changes, today) {
+    const next = cloneItems(items);
+    const index = _.findIndex(next, {id});
+    if (index === -1) {
+        return next;
+    }
+    const item = next[index];
+    if (_.has(changes, 'html')) {
+        item.html = sanitizeHTML(changes.html);
+    }
+    if (_.has(changes, 'priority')) {
+        item.priority = changes.priority;
+    }
+    if (_.has(changes, 'indent')) {
+        item.indent = Math.max(0, Math.min(MAX_INDENT, changes.indent));
+    }
+    if (!_.has(changes, 'done') || !!changes.done === item.done || isHeading(item)) {
+        return next;
+    }
+    if (changes.done) {
+        item.done = true;
+        item.doneAt = today;
+        return getParentIndex(next, index) === -1 ? settleDone(moveToDone(next, index)) : next;
+    }
+    return settleDone(uncheckItem(next, index));
+}
+
+/**
+ * Moves an item with its sub-items so it sits just before another item, or at the end
+ *
+ * @param {Object[]} items
+ * @param {String} id
+ * @param {String|null} beforeID
+ * @returns {Object[]}
+ */
+function moveBlock(items, id, beforeID) {
+    const next = cloneItems(items);
+    const from = _.findIndex(next, {id});
+    if (from === -1) {
+        return next;
+    }
+    const end = getBlockEnd(next, from);
+    if (_.some(next.slice(from, end), {id: beforeID})) {
+        return next;
+    }
+    const block = next.splice(from, end - from);
+    const target = beforeID ? _.findIndex(next, {id: beforeID}) : next.length;
+    next.splice(target === -1 ? next.length : target, 0, ...block);
+    return next;
+}
+
+/**
+ * Moves a dragged item with its sub-items to just before or after the row it was dropped on. A drop on another
+ * item's sub-item counts as a drop on that item, and a drop after an item lands after its sub-items, so a move
+ * never splits another item from its sub-items.
+ *
+ * @param {Object[]} items
+ * @param {String} id The dragged item
+ * @param {String} targetID The item it was dropped on
+ * @param {Boolean} isAfter Whether it was dropped on the lower half of that row
+ * @returns {Object[]}
+ */
+function dropBlock(items, id, targetID, isAfter) {
+    const from = _.findIndex(items, {id});
+    let target = _.findIndex(items, {id: targetID});
+    if (from === -1 || target === -1) {
+        return cloneItems(items);
+    }
+    while (items[target].indent > items[from].indent && getParentIndex(items, target) !== -1) {
+        target = getParentIndex(items, target);
+    }
+    const before = isAfter ? getBlockEnd(items, target) : target;
+    return moveBlock(items, id, before < items.length ? items[before].id : null);
+}
+
+/**
+ * Moves an item with its sub-items up or down past the neighboring item and that item's sub-items
+ *
+ * @param {Object[]} items
+ * @param {String} id
+ * @param {Boolean} isUp
+ * @returns {Object[]}
+ */
+function shiftBlock(items, id, isUp) {
+    const index = _.findIndex(items, {id});
+    if (index === -1) {
+        return cloneItems(items);
+    }
+    const end = getBlockEnd(items, index);
+    if (isUp) {
+        let previous = index - 1;
+        while (previous > 0 && items[previous].indent > items[index].indent) {
+            previous--;
+        }
+        return previous < 0 ? cloneItems(items) : moveBlock(items, id, items[previous].id);
+    }
+    if (end >= getDoneStart(items)) {
+        return cloneItems(items);
+    }
+    const afterNext = getBlockEnd(items, end);
+    return moveBlock(items, id, afterNext < items.length ? items[afterNext].id : null);
+}
+
+/**
+ * @param {Object[]} items
+ * @param {String} id
+ * @returns {Object[]}
+ */
+function deleteItem(items, id) {
+    return _.reject(cloneItems(items), {id});
+}
+
+/**
+ * Shows what an AI chat is doing in the indented sub-item that holds its chat link. That sub-item is created
+ * under the chat's task, or under `parentID` for a chat that isn't on the list yet. Statuses are summarized in
+ * parallel, so an older one that finishes last is ignored.
+ *
+ * @param {Object[]} items
+ * @param {String} session
+ * @param {String} status
+ * @param {String} statusAt
+ * @param {String} [parentID]
+ * @param {Object} [chat] The chat to link when it isn't on the list yet
+ * @returns {Object[]}
+ */
+function setChatStatus(items, session, status, statusAt, parentID, chat) {
+    const next = cloneItems(items);
+    let candidates = _.range(next.length);
+    const parentIndexForNewChat = parentID ? _.findIndex(next, {id: parentID}) : -1;
+    if (parentIndexForNewChat !== -1) {
+        candidates = _.range(parentIndexForNewChat, getBlockEnd(next, parentIndexForNewChat));
+    }
+    const holderIndex = _.find(candidates, index => _.some(next[index].chats, {session}));
+    const html = escapeHTML(status);
+
+    let parentIndex = parentIndexForNewChat;
+    let movingChat = chat ? {...chat, statusAt} : null;
+    if (holderIndex !== undefined) {
+        const holder = next[holderIndex];
+        movingChat = _.findWhere(holder.chats, {session});
+        if ((movingChat.statusAt || '') > statusAt) {
+            return next;
+        }
+        movingChat.statusAt = statusAt;
+        if (holder.auto) {
+            holder.html = html;
+            return holder.done ? updateItem(next, holder.id, {done: false}) : next;
+        }
+        holder.chats = _.without(holder.chats, movingChat);
+        parentIndex = holderIndex;
+    }
+    if (parentIndex === -1 || !movingChat) {
+        return next;
+    }
+
+    const indent = Math.min(MAX_INDENT, next[parentIndex].indent + 1);
+    const end = getBlockEnd(next, parentIndex);
+    const firstChecked = _.findIndex(
+        next.slice(parentIndex + 1, end),
+        sibling => sibling.indent === indent && sibling.done,
+    );
+    const statusItem = {...createItem(html, indent, [movingChat]), auto: true};
+    next.splice(firstChecked === -1 ? end : parentIndex + 1 + firstChecked, 0, statusItem);
+    return next;
+}
+
+/**
+ * Adds a GitHub issue or PR from the dashboard, unless the list already links to it. A PR goes under the first
+ * of its issues that is on the list and not done yet, at the end of that issue's notes; anything else goes at the
+ * top of the list.
+ *
+ * @param {Object[]} items
+ * @param {String} url
+ * @param {String} title
+ * @param {String[]} issueURLs The issues a PR addresses
+ * @returns {Object[]}
+ */
+function addToPlan(items, url, title, issueURLs) {
+    if (findItemWithLink(items, url)) {
+        return cloneItems(items);
+    }
+    const html = `<a href="${escapeHTML(url)}">${escapeHTML(getGitHubShortName(url) || url)}</a> ${escapeHTML(title)}`;
+    const toDo = items.slice(0, getDoneStart(items));
+    const issue = _.find(_.map(issueURLs, issueURL => findItemWithLink(toDo, issueURL)));
+    if (!issue) {
+        return insertItem(items, null, html, 0).items;
+    }
+    const issueIndex = _.findIndex(items, {id: issue.id});
+    const lastNote = items[getBlockEnd(items, issueIndex) - 1];
+    return insertItem(items, lastNote.id, html, issue.indent + 1).items;
+}
+
+/**
+ * Adds a link to the top of the list, or finds the item that already links to it. A chat is linked on that
+ * item, or with a status, on a sub-item saying what the chat is doing.
+ *
+ * @param {Object[]} items
+ * @param {Object} link
+ * @param {String} link.url
+ * @param {String} link.title
+ * @param {Object} [link.chat]
+ * @param {String} [link.status]
+ * @param {String} [link.statusAt]
+ * @returns {Object[]}
+ */
+function addLink(items, {url, title, chat, status, statusAt}) {
+    const next = cloneItems(items);
+    if (!/^https?:/i.test(url)) {
+        return next;
+    }
+    const existing = findItemWithLink(next, url);
+    if (existing) {
+        if (!chat) {
+            return next;
+        }
+        if (status) {
+            return setChatStatus(next, chat.session, status, statusAt, existing.id, chat);
+        }
+        if (!_.some(existing.chats, {session: chat.session})) {
+            existing.chats.push(chat);
+        }
+        return next;
+    }
+
+    const parent = createItem(
+        `<a href="${escapeHTML(url)}">${escapeHTML(title || getGitHubShortName(url) || url)}</a>`,
+        0,
+        chat && !status ? [chat] : [],
+    );
+    next.unshift(parent);
+    return chat && status
+        ? setChatStatus(next, chat.session, status, statusAt, parent.id, chat)
+        : next;
+}
+
+/**
+ * The task a chat is on: the item that holds its link, or the task above the status note that does
+ *
+ * @param {Object[]} items
+ * @param {String} session
+ * @returns {Object|undefined}
+ */
+function getChatTask(items, session) {
+    const index = _.findIndex(items, item => _.some(item.chats, {session}));
+    if (index === -1) {
+        return undefined;
+    }
+    const parentIndex = items[index].auto ? getParentIndex(items, index) : -1;
+    return items[parentIndex === -1 ? index : parentIndex];
+}
+
+/**
+ * Links a chat the user picked in K2 to a task. A chat belongs to one task, so it leaves any other item it was
+ * on, and a status note that only held it goes too.
+ *
+ * @param {Object[]} items
+ * @param {String} id The task
+ * @param {Object} chat A recent chat from the companion: {session, client, cwd, state, stateAt, ...}
+ * @param {String} time HH:MM, shown on the chat's chip
+ * @returns {Object[]}
+ */
+function linkChat(items, id, chat, time) {
+    if (!_.some(items, {id})) {
+        return cloneItems(items);
+    }
+    const next = _.compact(
+        _.map(cloneItems(items), item => {
+            if (
+                item.auto &&
+                item.id !== id &&
+                _.isEqual(_.pluck(item.chats, 'session'), [chat.session])
+            ) {
+                return null;
+            }
+            return {...item, chats: _.reject(item.chats, {session: chat.session})};
+        }),
+    );
+    const linked = {
+        ..._.pick(chat, 'session', 'client', 'cwd', 'state', 'stateAt'),
+        time,
+    };
+    _.findWhere(next, {id}).chats.push(
+        _.omit(linked, value => value === null || value === undefined),
+    );
+    return next;
+}
+
+/**
+ * Records whether a chat is working or waiting on the user on every link to it, unless a later event
+ * already set it
+ *
+ * @param {Object[]} items
+ * @param {String} session
+ * @param {String} state working, ready, or needs_input
+ * @param {String} stateAt
+ * @returns {Object[]}
+ */
+function setChatState(items, session, state, stateAt) {
+    return _.map(items, item => ({
+        ...item,
+        chats: _.map(item.chats, chat =>
+            chat.session !== session || (chat.stateAt || '') > stateAt
+                ? {...chat}
+                : {...chat, state, stateAt},
+        ),
+    }));
+}
+
+/**
+ * Applies one event from the local AI chat companion
+ *
+ * @param {Object[]} items
+ * @param {Object} event
+ * @returns {Object[]}
+ */
+function applyCompanionEvent(items, event) {
+    const chat = event.session ? _.pick(event, 'session', 'client', 'cwd', 'time') : null;
+    switch (event.type) {
+        case 'link':
+            return addLink(items, {...event, chat});
+        case 'status':
+            return setChatStatus(items, event.session, event.status, event.statusAt);
+        case 'state':
+            return setChatState(items, event.session, event.state, event.stateAt);
+        case 'item': {
+            const item = {
+                ...createItem(
+                    sanitizeHTML(event.html),
+                    Math.max(0, Math.min(MAX_INDENT, event.indent || 0)),
+                    event.chats || [],
+                ),
+                done: !!event.done,
+                doneAt: event.done ? event.doneAt || null : null,
+                ...(event.auto ? {auto: true} : {}),
+            };
+            return [item, ...cloneItems(items)];
+        }
+        case 'replace':
+            // Each item event puts its item on top, so the items are added last to first
+            return _.reduceRight(
+                event.items,
+                (list, item) => applyCompanionEvent(list, {...item, type: 'item'}),
+                [],
+            );
+        default:
+            return cloneItems(items);
+    }
+}
+
+export {
+    applyCompanionEvent,
+    addLink,
+    addToPlan,
+    deleteItem,
+    dropBlock,
+    dropEarlierDone,
+    escapeHTML,
+    findItemWithLink,
+    getBlockEnd,
+    getChatTask,
+    getDoneGroups,
+    getDoneStart,
+    getGitHubShortName,
+    getGitHubURL,
+    getItemLinks,
+    getLinkKey,
+    getSectionName,
+    insertItem,
+    isHeading,
+    linkChat,
+    moveBlock,
+    sanitizeHTML,
+    setChatState,
+    setChatStatus,
+    settleDone,
+    shiftBlock,
+    updateItem,
+};

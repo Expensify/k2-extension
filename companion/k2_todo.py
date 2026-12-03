@@ -1,0 +1,574 @@
+#!/usr/bin/env python3
+"""K2 to-do companion: links your AI chats to the to-do list on the K2 dashboard.
+
+Claude Code hooks and an OpenCode plugin run this script on chat events. It writes those events to a log that
+the K2 extension reads from http://127.0.0.1:4767, and starts that local server when it isn't running.
+
+Usage:
+  k2_todo.py install          Register the Claude Code hooks and the OpenCode plugin
+  k2_todo.py add URL [--title TEXT] [--session ID] [--status TEXT]
+  k2_todo.py show             Print the to-do list as K2 last shared it
+  k2_todo.py serve [--port N]
+  k2_todo.py hook             Claude Code hook; reads the hook JSON on stdin
+  k2_todo.py opencode         OpenCode plugin event; reads JSON on stdin
+"""
+
+import argparse
+import contextlib
+import datetime
+import fcntl
+import html
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+STATE_DIR = Path(os.environ.get("K2_TODO_DIR", Path.home() / ".k2-todo"))
+PORT = int(os.environ.get("K2_TODO_PORT", "4767"))
+MAX_EVENTS = 1000
+CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
+
+# K2 asks the user to update the companion when this is lower than the version it needs
+VERSION = 2
+RECENT_CHAT_DAYS = 7
+MAX_RECENT_CHATS = 20
+
+GITHUB = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+)/(pull|issues)/(\d+)[^\s<>\"')\]]*", re.I)
+SLACK = re.compile(r"https://[\w.-]+\.slack\.com/archives/([A-Z0-9]+)/p(\d{16})[^\s<>\"')\]]*", re.I)
+
+
+def now_iso():
+    return datetime.datetime.now().isoformat(timespec="microseconds")
+
+
+@contextlib.contextmanager
+def locked():
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    with open(STATE_DIR / "lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def read_lines():
+    try:
+        return [json.loads(line) for line in (STATE_DIR / "events.jsonl").read_text().splitlines() if line.strip()]
+    except FileNotFoundError:
+        return []
+
+
+def append_event(event):
+    """Adds an event to the log with the next sequence number, keeping the newest MAX_EVENTS."""
+    with locked():
+        events = read_lines()
+        event = {**event, "seq": (events[-1]["seq"] if events else 0) + 1}
+        events.append(event)
+        path = STATE_DIR / "events.jsonl"
+        if len(events) > 2 * MAX_EVENTS:
+            temporary = path.with_suffix(".tmp")
+            temporary.write_text("".join(json.dumps(e) + "\n" for e in events[-MAX_EVENTS:]))
+            os.replace(temporary, path)
+        else:
+            with open(path, "a") as log:
+                log.write(json.dumps(event) + "\n")
+    return event
+
+
+def read_events(after):
+    events = read_lines()
+    return [event for event in events if event["seq"] > after], (events[-1]["seq"] if events else 0)
+
+
+def load_json(path, default):
+    try:
+        return json.loads(path.read_text())
+    except (FileNotFoundError, ValueError):
+        return default
+
+
+def write_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(value, indent=1, ensure_ascii=False))
+    os.replace(temporary, path)
+
+
+def session_path(session):
+    return STATE_DIR / "sessions" / (re.sub(r"[^\w.-]", "_", session) + ".json")
+
+
+def link_key(url):
+    match = GITHUB.match(url)
+    if match:
+        return ("github", match[1].lower(), match[2].lower(), match[4])
+    match = SLACK.match(url)
+    if match:
+        return ("slack", match[1].upper(), match[2])
+    return ("url", url.split("#")[0].rstrip("/"))
+
+
+def first_work_link(text):
+    """The GitHub issue/PR or Slack message a chat is about, from its first prompt."""
+    # IDE context (open file, selection) is not what the chat is about.
+    text = re.sub(r"<(ide_[a-z_]+)\b[^>]*>.*?</\1>", "", text, flags=re.S)
+    matches = sorted([*GITHUB.finditer(text), *SLACK.finditer(text)], key=lambda m: m.start())
+    # A pasted to-do list or digest names many items, so it isn't a chat about one of them.
+    if not matches or len({link_key(m[0]) for m in matches}) > 3:
+        return None
+    return matches[0][0]
+
+
+def plain_text(fragment):
+    return html.unescape(re.sub(r"<[^>]+>", "", fragment)).strip()
+
+
+def chat_context(session):
+    """The plain text of the chat's task and of its status sub-item, from the list K2 last shared."""
+    items = load_json(STATE_DIR / "list.json", {}).get("items", [])
+    for index, item in enumerate(items):
+        if not any(chat.get("session") == session for chat in item.get("chats", [])):
+            continue
+        if not item.get("auto"):
+            return plain_text(item["html"]), None
+        parent = next((items[i] for i in range(index - 1, -1, -1) if items[i]["indent"] < item["indent"]), None)
+        return (plain_text(parent["html"]) if parent else None), plain_text(item["html"])
+    state = load_json(session_path(session), {})
+    return state.get("task"), state.get("status")
+
+
+def is_linked(session):
+    return load_json(session_path(session), {}).get("linked") or chat_context(session) != (None, None)
+
+
+STATUS_INSTRUCTIONS = """You write the one-line status a person keeps under a task on their to-do list. It says what their AI coding agent is doing for them in one chat, based on their latest message to that agent.
+
+Write 2 to 8 words, starting lowercase with a present participle, with no trailing period and without "AI is" or "Claude is". Name the concrete action. Examples:
+- running the manual tests
+- addressing a comment from Ionatan
+- generating a PR review walkthrough
+- drafting a reply to Greg
+- fixing the failing Jest test
+
+Set keep to true and status to "" when there is a current status and the message does not change what the agent is working on, such as a short go-ahead, thanks, or a slash command with no request.
+
+When asked for a title, also write the to-do item for the linked task: a verb and the task in a few words, naming the person for a Slack ask, e.g. "Help Greg with the tag picker not saving". Otherwise set title to ""."""
+
+
+def summarize_prompt(prompt, task, previous, wants_title):
+    """Asks Haiku for the chat's new status line, and a task title when linking a new task.
+    Returns (status or None to keep the current one, title or None). Needs the claude CLI."""
+    prompt = clean_prompt(prompt)
+    claude = shutil.which("claude")
+    if not prompt or not claude:
+        return None, None
+    request = (
+        f"Task on the to-do list: {task or 'not added yet'}\n"
+        f"Current status: {previous or 'none'}\n"
+        f"Title wanted: {'yes' if wants_title else 'no'}\n\n"
+        f"The person's latest message to the agent:\n<message>\n{prompt[:4000]}\n</message>"
+    )
+    schema = {
+        "type": "object",
+        "properties": {"status": {"type": "string"}, "keep": {"type": "boolean"}, "title": {"type": "string"}},
+        "required": ["status", "keep", "title"],
+    }
+    try:
+        result = subprocess.run(
+            [claude, "-p", request, "--system-prompt", STATUS_INSTRUCTIONS, "--model", "haiku", "--tools", "",
+             "--setting-sources", "", "--no-session-persistence", "--disable-slash-commands",
+             "--json-schema", json.dumps(schema), "--output-format", "json"],
+            capture_output=True, text=True, timeout=90, cwd=os.environ.get("TMPDIR", "/tmp"),
+            # Keeps this summary chat from running the hooks again.
+            env={**os.environ, "K2_TODO_CHILD": "1", "SESSION_TITLE_CHILD": "1"},
+        )
+        output = json.loads(result.stdout).get("structured_output") or {}
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None, None
+    clean = lambda text: re.sub(r"\s+", " ", text or "").strip().rstrip(".")[:120] or None
+    status = None if output.get("keep") else clean(output.get("status"))
+    return status, clean(output.get("title")) if wants_title else None
+
+
+def github_title(url):
+    match = GITHUB.match(url)
+    if not match or not shutil.which("gh"):
+        return None
+    try:
+        result = subprocess.run(
+            ["gh", "api", f"repos/{match[1]}/{match[2]}/issues/{match[4]}", "--jq", ".title"],
+            capture_output=True, text=True, timeout=20,
+        )
+        return result.stdout.strip() if result.returncode == 0 and result.stdout.strip() else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def update_session(session, **fields):
+    with locked():
+        state = load_json(session_path(session), {})
+        state.update(fields)
+        write_json(session_path(session), state)
+    return state
+
+
+def link_chat(url, title, session, client, cwd, status=None, status_at=None):
+    """Adds the link to the top of the K2 list, with the chat linked on it when there is a session."""
+    now = datetime.datetime.now()
+    event = {"type": "link", "url": url, "title": title}
+    if session:
+        event.update({"session": session, "client": client, "cwd": cwd, "time": f"{now:%H:%M}"})
+        if status:
+            event.update({"status": status, "statusAt": status_at or now_iso()})
+        update_session(session, linked=True, seen=True, task=title, status=status, client=client, cwd=cwd)
+    append_event(event)
+
+
+def set_state(session, state, at=None):
+    at = at or now_iso()
+    update_session(session, state=state, stateAt=at)
+    append_event({"type": "state", "session": session, "state": state, "stateAt": at})
+
+
+def clean_prompt(prompt):
+    """The prompt's own text on one line, without IDE context, reminders, or pasted text."""
+    prompt = re.sub(r"<(ide_[a-z_]+|system-reminder)\b[^>]*>.*?</\1>", "", prompt, flags=re.S)
+    prompt = re.sub(r"<pasted_content\b[^>]*>.*?</pasted_content\b[^>]*>", "[pasted text]", prompt, flags=re.S)
+    return re.sub(r"\s+", " ", prompt).strip()
+
+
+def claude_chat_title(session, transcript):
+    """The chat's name in Claude Code: the latest one the user gave it, or else the one Claude Code generated."""
+    path = Path(transcript) if transcript else next(CLAUDE_DIR.glob(f"projects/*/{session}.jsonl"), None)
+    titles = {}
+    try:
+        with open(path) as lines:
+            for line in lines:
+                if '"custom-title"' not in line and '"ai-title"' not in line:
+                    continue
+                with contextlib.suppress(ValueError):
+                    entry = json.loads(line)
+                    titles[entry.get("type")] = entry.get("customTitle") or entry.get("aiTitle") or titles.get(entry.get("type"))
+    except (OSError, TypeError):
+        return None
+    return titles.get("custom-title") or titles.get("ai-title")
+
+
+def recent_chats():
+    """The chats seen in the last few days, newest first, for picking one to link to a task in K2."""
+    paths = sorted((STATE_DIR / "sessions").glob("*.json"), key=lambda path: path.stat().st_mtime, reverse=True)
+    cutoff = time.time() - RECENT_CHAT_DAYS * 86400
+    chats = []
+    for path in paths:
+        if len(chats) == MAX_RECENT_CHATS or path.stat().st_mtime < cutoff:
+            break
+        state = load_json(path, {})
+        session = state.get("id") or path.stem
+        if not state.get("client"):
+            continue
+        title = state.get("title")
+        if not title and state["client"] in ("vscode", "claude"):
+            title = claude_chat_title(session, state.get("transcript"))
+        prompt = state.get("firstPrompt") or ""
+        chats.append({
+            "session": session,
+            "client": state["client"],
+            "cwd": state.get("cwd"),
+            "title": title or (prompt[:80] + "…" if len(prompt) > 80 else prompt) or None,
+            "state": state.get("state"),
+            "stateAt": state.get("stateAt"),
+            "lastActive": datetime.datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="seconds"),
+        })
+    return chats
+
+
+def ensure_server():
+    """Starts the local server for K2 unless one is already running."""
+    with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", PORT), timeout=0.2):
+        return
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    log = open(STATE_DIR / "server.log", "a")
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "serve"], stdin=subprocess.DEVNULL,
+                     stdout=log, stderr=log, start_new_session=True)
+
+
+def handle_state(session, state, is_idle_notice=False):
+    """Records that a linked chat is working, ready for review, or waiting on the user."""
+    if not is_linked(session):
+        return
+    # The idle notice only ends a "working" that no other event ended, such as after the user pressed Esc.
+    if is_idle_notice and load_json(session_path(session), {}).get("state") != "working":
+        return
+    ensure_server()
+    set_state(session, state)
+
+
+def handle_prompt(session, client, cwd, prompt, in_background=True, transcript=None):
+    """Links a chat to the first work link it is given, and keeps its status sub-item current."""
+    prompt_at = now_iso()
+    state = load_json(session_path(session), {})
+    linked = is_linked(session)
+    if linked:
+        ensure_server()
+        set_state(session, "working", prompt_at)
+
+    # Once a chat is on a task, links in later prompts are usually examples or side references, so it stays there.
+    url = None if linked else first_work_link(prompt)
+    update_session(session, id=session, seen=True, client=client, cwd=cwd,
+                   firstPrompt=state.get("firstPrompt") or clean_prompt(prompt)[:200] or None,
+                   **({"transcript": transcript} if transcript else {}))
+    if not url and not linked:
+        return
+
+    # Summarizing takes seconds, so finish after the hook returns to keep from delaying the prompt.
+    if in_background and os.fork():
+        return
+    if in_background:
+        os.setsid()
+        log = open(STATE_DIR / "hook.log", "a")
+        os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
+        os.dup2(log.fileno(), 1)
+        os.dup2(log.fileno(), 2)
+    try:
+        status, title = summarize_prompt(prompt, *chat_context(session), wants_title=bool(url))
+        print(f"{prompt_at[:16].replace('T', ' ')} {client} {session} {url or 'status'}: {status or '(kept)'}", flush=True)
+        if url:
+            ensure_server()
+            link_chat(url, github_title(url) or title, session, client, cwd, status, prompt_at)
+            # A short turn may already have ended, and then this older time leaves "ready" alone.
+            set_state(session, "working", prompt_at)
+        elif status:
+            update_session(session, status=status)
+            append_event({"type": "status", "session": session, "status": status, "statusAt": prompt_at})
+    except (OSError, ValueError, KeyError) as error:
+        print(f"  failed: {error}", flush=True)
+    if in_background:
+        os._exit(0)
+
+
+CLAUDE_STATES = {
+    "Stop": "ready",
+    "StopFailure": "ready",
+    "SessionEnd": "ready",
+}
+
+
+def claude_hook(data):
+    if os.environ.get("K2_TODO_CHILD") or os.environ.get("CI"):
+        return
+    entrypoint = os.environ.get("CLAUDE_CODE_ENTRYPOINT", "")
+    # Headless runs, such as `claude -p` scripts, aren't chats the user follows.
+    if entrypoint.startswith("sdk"):
+        return
+    session = data.get("session_id", "")
+    if not session:
+        return
+    client = "vscode" if entrypoint == "claude-vscode" else "claude"
+    event = data.get("hook_event_name") or "UserPromptSubmit"
+    if event == "UserPromptSubmit":
+        handle_prompt(session, client, data.get("cwd") or os.getcwd(), data.get("prompt", ""),
+                      transcript=data.get("transcript_path"))
+        return
+
+    notification = data.get("notification_type")
+    asks = data.get("tool_name") == "AskUserQuestion"
+    if event in CLAUDE_STATES:
+        handle_state(session, CLAUDE_STATES[event])
+    elif notification == "idle_prompt":
+        handle_state(session, "ready", is_idle_notice=True)
+    elif notification in ("permission_prompt", "elicitation_dialog") or (event == "PreToolUse" and asks):
+        handle_state(session, "needs_input")
+    elif event == "PostToolUse" and asks:
+        handle_state(session, "working")
+
+
+def opencode_event(data):
+    session = data.get("session", "")
+    if not session.startswith("ses_"):
+        return
+    if data.get("kind") == "prompt":
+        handle_prompt(session, "opencode", data.get("cwd") or os.getcwd(), data.get("prompt", ""))
+    elif data.get("kind") == "title" and data.get("title"):
+        update_session(session, id=session, client="opencode", cwd=data.get("cwd"), title=data["title"])
+    elif data.get("state") in ("working", "ready", "needs_input"):
+        handle_state(session, data["state"])
+
+
+class Handler(BaseHTTPRequestHandler):
+    def allowed(self):
+        # Rejects DNS-rebinding requests from sites that resolve to 127.0.0.1. Web pages can't send the custom
+        # header without a CORS preflight, which this server never approves.
+        host = self.headers.get("Host", "").split(":")[0]
+        return host in ("127.0.0.1", "localhost") and self.headers.get("X-K2-Todo") == "1"
+
+    def reply(self, status, body):
+        payload = json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_GET(self):
+        if not self.allowed():
+            return self.reply(403, {"error": "forbidden"})
+        url = urlparse(self.path)
+        if url.path == "/api/chats":
+            return self.reply(200, {"chats": recent_chats(), "version": VERSION})
+        if url.path != "/api/events":
+            return self.reply(404, {"error": "not found"})
+        try:
+            after = int((parse_qs(url.query).get("after") or ["0"])[0] or 0)
+        except ValueError:
+            return self.reply(400, {"error": "after must be a number"})
+        events, latest = read_events(after)
+        return self.reply(200, {"events": events, "latest": latest, "version": VERSION})
+
+    def do_POST(self):
+        if not self.allowed():
+            return self.reply(403, {"error": "forbidden"})
+        if self.path == "/api/shutdown":
+            self.reply(200, {"ok": True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return None
+        if self.path != "/api/list":
+            return self.reply(404, {"error": "not found"})
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            items = body["items"]
+            if not isinstance(items, list):
+                raise ValueError("items must be a list")
+        except (KeyError, ValueError, TypeError) as error:
+            return self.reply(400, {"error": str(error)})
+        write_json(STATE_DIR / "list.json", {"items": items, "at": now_iso()})
+        return self.reply(200, {"ok": True})
+
+    def log_message(self, *args):
+        pass
+
+
+def serve(port):
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    except OSError as error:
+        raise SystemExit(f"Could not listen on 127.0.0.1:{port} ({error}). Is another companion running?")
+    server.serve_forever()
+
+
+def show():
+    items = load_json(STATE_DIR / "list.json", {}).get("items")
+    if items is None:
+        raise SystemExit("K2 hasn't shared the list yet. Open the K2 dashboard on GitHub.")
+    for item in items:
+        links = [f"{plain_text(label)}: {html.unescape(href)}" for href, label in re.findall(r'<a href="([^"]*)">(.*?)</a>', item["html"])]
+        chats = [f"chat {chat.get('time', '')} ({chat.get('client', 'vscode')}, {chat.get('state', 'no state')}): {chat['session']}"
+                 for chat in item.get("chats", [])]
+        mark = "x" if item.get("done") else " "
+        print("  " * item.get("indent", 0) + f"- [{mark}] {plain_text(item['html'])}" + "".join(f"\n      {line}" for line in links + chats))
+
+
+OPENCODE_PLUGIN = Path(__file__).with_name("opencode-plugin.js")
+
+
+def install():
+    """Copies this script to the state folder and registers it with Claude Code and OpenCode."""
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    script = STATE_DIR / "k2_todo.py"
+    if Path(__file__).resolve() != script.resolve():
+        shutil.copy(Path(__file__), script)
+    command = f"python3 {script} hook"
+
+    settings_path = Path.home() / ".claude" / "settings.json"
+    try:
+        settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
+    except ValueError as error:
+        raise SystemExit(f"{settings_path} isn't valid JSON ({error}), so the hooks weren't added. Fix it and run install again.")
+    hooks = settings.setdefault("hooks", {})
+    wanted = {
+        "UserPromptSubmit": None, "Stop": None, "StopFailure": None, "SessionEnd": None, "Notification": None,
+        "PreToolUse": "AskUserQuestion", "PostToolUse": "AskUserQuestion",
+    }
+    for event, matcher in wanted.items():
+        groups = [group for group in hooks.get(event, []) if not any("k2_todo.py" in hook.get("command", "") for hook in group.get("hooks", []))]
+        group = {"hooks": [{"type": "command", "command": command}]}
+        if matcher:
+            group = {"matcher": matcher, **group}
+        hooks[event] = groups + [group]
+    write_json(settings_path, settings)
+    print(f"Registered the Claude Code hooks in {settings_path}")
+
+    plugin_dir = Path.home() / ".config" / "opencode" / "plugins"
+    plugin_dir.mkdir(parents=True, exist_ok=True)
+    plugin = OPENCODE_PLUGIN.read_text().replace("__K2_TODO_SCRIPT__", str(script))
+    (plugin_dir / "k2-todo.js").write_text(plugin)
+    print(f"Installed the OpenCode plugin in {plugin_dir / 'k2-todo.js'}")
+    restart_server()
+    print(f"The companion is listening on http://127.0.0.1:{PORT}. Restart running chats to pick up the hooks.")
+
+
+def restart_server():
+    """Stops a running server, which may be an older version of this script, and starts this one."""
+    request = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/shutdown", data=b"{}", method="POST",
+                                     headers={"X-K2-Todo": "1"})
+    with contextlib.suppress(OSError):
+        urllib.request.urlopen(request, timeout=2).close()
+    # Servers from before /api/shutdown existed are stopped by their process ID
+    with contextlib.suppress(OSError, subprocess.SubprocessError, ValueError):
+        pids = subprocess.run(["lsof", "-ti", f"tcp:{PORT}", "-sTCP:LISTEN"], capture_output=True, text=True, timeout=5).stdout.split()
+        for pid in pids:
+            command = subprocess.run(["ps", "-o", "command=", "-p", pid], capture_output=True, text=True, timeout=5).stdout
+            if "k2_todo.py" in command:
+                os.kill(int(pid), 15)
+    for _ in range(20):
+        with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", PORT), timeout=0.2):
+            time.sleep(0.1)
+            continue
+        break
+    ensure_server()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("install")
+    add_parser = commands.add_parser("add")
+    add_parser.add_argument("url")
+    add_parser.add_argument("--title")
+    add_parser.add_argument("--session", help="The chat to link, such as $CLAUDE_CODE_SESSION_ID")
+    add_parser.add_argument("--status", help="What the chat is doing, shown as a sub-item that holds the chat link")
+    commands.add_parser("show")
+    serve_parser = commands.add_parser("serve")
+    serve_parser.add_argument("--port", type=int, default=PORT)
+    commands.add_parser("hook")
+    commands.add_parser("opencode")
+    args = parser.parse_args()
+
+    if args.command == "install":
+        install()
+    elif args.command == "add":
+        client = "vscode" if os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "claude-vscode" else "claude"
+        ensure_server()
+        link_chat(args.url, args.title or github_title(args.url), args.session, client, os.getcwd(), args.status)
+        print(f"Added {args.url} to the K2 to-do list")
+    elif args.command == "show":
+        show()
+    elif args.command == "serve":
+        serve(args.port)
+    else:
+        try:
+            data = json.load(sys.stdin)
+        except ValueError:
+            return
+        claude_hook(data) if args.command == "hook" else opencode_event(data)
+
+
+if __name__ == "__main__":
+    main()
