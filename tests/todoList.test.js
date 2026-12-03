@@ -191,6 +191,7 @@ describe('AI chat links', () => {
     test('companion events link chats, set states, and add plain items', () => {
         let items = [];
         const events = [
+            {type: 'item', html: 'waiting on CI', indent: 1, auto: true},
             {type: 'item', html: 'Write the <b>design doc</b>', done: true, doneAt: TODAY},
             {
                 type: 'link',
@@ -218,6 +219,7 @@ describe('AI chat links', () => {
             ['<a href="https://github.com/Expensify/App/issues/5">Fix it</a>', 0, false],
             ['opening a PR', 1, false],
             ['Write the <b>design doc</b>', 0, true],
+            ['waiting on CI', 1, false],
         ]);
         expect(items[1].chats).toEqual([
             {
@@ -228,5 +230,7 @@ describe('AI chat links', () => {
             },
         ]);
         expect(items[2].doneAt).toBe(TODAY);
+        expect(items[2].auto).toBeUndefined();
+        expect(items[3].auto).toBe(true);
     });
 });

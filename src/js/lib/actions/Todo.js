@@ -15,13 +15,43 @@ let lastCompanionEvent = 0;
 let gitHubPriorities = {};
 let isCompanionOnline = false;
 let isPolling = false;
+const listeners = new Set();
+
+// Saving to Onyx is asynchronous, so the list keeps the current items here and tells the UI about edits right
+// away. That lets a new item render and take the keyboard focus before the user types the next key.
+function notifyListeners() {
+    listeners.forEach(listener => listener());
+}
 
 ReactNativeOnyx.connect({
     key: ONYXKEYS.TODO.ITEMS,
     callback: value => {
-        items = value || [];
+        const nextItems = value || [];
+        if (_.isEqual(nextItems, items)) {
+            return;
+        }
+        items = nextItems;
+        notifyListeners();
     },
 });
+
+/**
+ * Subscribes to changes to the list, for useSyncExternalStore
+ *
+ * @param {Function} listener
+ * @returns {Function} Unsubscribes
+ */
+function subscribe(listener) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+}
+
+/**
+ * @returns {Object[]}
+ */
+function getItems() {
+    return items;
+}
 
 ReactNativeOnyx.connect({
     key: ONYXKEYS.TODO.COMPANION_EVENT,
@@ -71,6 +101,7 @@ function saveItems(nextItems) {
         return;
     }
     items = nextItems;
+    notifyListeners();
     ReactNativeOnyx.set(ONYXKEYS.TODO.ITEMS, nextItems);
     if (isCompanionOnline) {
         sendToBackground({action: 'todo-companion-list', items: nextItems});
@@ -253,11 +284,13 @@ export {
     addToPlan,
     deleteItem,
     formatPlan,
+    getItems,
     getToday,
     insertItem,
     moveItem,
     pollCompanion,
     refreshGitHubPriorities,
     send10am,
+    subscribe,
     updateItem,
 };

@@ -583,9 +583,15 @@ function getLabelsForURLs(urls) {
             body
             closingIssuesReferences(first: 10) { nodes { url labels(first: 50) { nodes { name } } } }
         }`;
-    const graphQLQuery = `query { ${_.map(urls, (url, index) => `r${index}: resource(url: ${JSON.stringify(url)}) { ${fields} }`).join('\n')} }`;
+    // GitHub's resource(url:) lookup is case-sensitive, so look each one up by its repository and number instead
+    const lookups = _.map(urls, (url, index) => {
+        const [, owner, repo, , number] = new URL(url).pathname.split('/');
+        return `r${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) {
+            issueOrPullRequest(number: ${Number(number)}) { ${fields} }
+        }`;
+    });
     return getOctokit()
-        .graphql(graphQLQuery)
+        .graphql(`query { ${lookups.join('\n')} }`)
         .catch(error => {
             // GitHub answers the URLs it can resolve and reports the others, like private repos, as errors
             if (error.data) {
@@ -593,7 +599,12 @@ function getLabelsForURLs(urls) {
             }
             throw error;
         })
-        .then(data => _.map(urls, (url, index) => data[`r${index}`] || null));
+        .then(data =>
+            _.map(urls, (url, index) => {
+                const repository = data[`r${index}`];
+                return (repository && repository.issueOrPullRequest) || null;
+            }),
+        );
 }
 
 function getCheckRuns(repo, headSHA) {

@@ -42,7 +42,8 @@ function readOnyxKey(db, key) {
  */
 function findChronosReportID(db) {
     return new Promise((resolve, reject) => {
-        const range = IDBKeyRange.bound('report_', 'report_￿');
+        // Every report key starts with report_, and ` is the character after _
+        const range = IDBKeyRange.bound('report_', 'report`', false, true);
         const request = db
             .transaction('keyvaluepairs')
             .objectStore('keyvaluepairs')

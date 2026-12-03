@@ -1,4 +1,4 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
 import {withOnyx} from 'react-native-onyx';
@@ -8,9 +8,6 @@ import * as TodoList from '../../lib/todo/todoList';
 import TodoItem from '../../component/todo/TodoItem';
 
 const propTypes = {
-    /** The items of the to-do list, in order */
-    items: PropTypes.arrayOf(PropTypes.object),
-
     /** Priority by lowercase GitHub URL */
     gitHubPriorities: PropTypes.objectOf(PropTypes.object),
 
@@ -21,7 +18,6 @@ const propTypes = {
     }),
 };
 const defaultProps = {
-    items: [],
     gitHubPriorities: {},
     preferences: {},
 };
@@ -31,6 +27,7 @@ const COMPANION_SETUP_URL =
     'https://github.com/Expensify/k2-extension/blob/main/companion/README.md';
 
 function TodoPanel(props) {
+    const items = useSyncExternalStore(Todo.subscribe, Todo.getItems);
     const [isCompanionOnline, setIsCompanionOnline] = useState(null);
     const [focusRequest, setFocusRequest] = useState(null);
     const [draggingID, setDraggingID] = useState(null);
@@ -54,7 +51,7 @@ function TodoPanel(props) {
         return () => clearInterval(interval);
     }, [isShown]);
 
-    const gitHubURLs = _.compact(_.map(props.items, TodoList.getGitHubURL)).join(' ');
+    const gitHubURLs = _.compact(_.map(items, TodoList.getGitHubURL)).join(' ');
     useEffect(() => {
         if (!isShown) {
             return undefined;
@@ -102,7 +99,7 @@ function TodoPanel(props) {
         });
     }
 
-    const draggingIndex = draggingID ? _.findIndex(props.items, {id: draggingID}) : -1;
+    const draggingIndex = draggingID ? _.findIndex(items, {id: draggingID}) : -1;
     const planPreview = sending.phase === 'preview' ? Todo.formatPlan(true) : '';
 
     return (
@@ -121,7 +118,7 @@ function TodoPanel(props) {
                     <button
                         type="button"
                         className="btn btn-sm btn-primary"
-                        disabled={!props.items.length || sending.phase === 'sending'}
+                        disabled={!items.length || sending.phase === 'sending'}
                         onClick={() =>
                             setSending({phase: sending.phase === 'preview' ? 'idle' : 'preview'})
                         }
@@ -159,15 +156,13 @@ function TodoPanel(props) {
                 )}
 
                 <ul className="k2-todo-items">
-                    {_.map(props.items, (item, index) => (
+                    {_.map(items, (item, index) => (
                         <TodoItem
                             key={item.id}
                             item={item}
                             index={index}
-                            previousID={index > 0 ? props.items[index - 1].id : null}
-                            nextID={
-                                index < props.items.length - 1 ? props.items[index + 1].id : null
-                            }
+                            previousID={index > 0 ? items[index - 1].id : null}
+                            nextID={index < items.length - 1 ? items[index + 1].id : null}
                             gitHubPriorities={props.gitHubPriorities}
                             focusRequest={focusRequest}
                             onRequestFocus={(id, isAtStart) =>
@@ -193,9 +188,7 @@ function TodoPanel(props) {
                         ) {
                             return;
                         }
-                        const lastID = props.items.length
-                            ? props.items[props.items.length - 1].id
-                            : null;
+                        const lastID = items.length ? items[items.length - 1].id : null;
                         Todo.insertItem(lastID, TodoList.escapeHTML(event.target.value), 0);
                         // eslint-disable-next-line no-param-reassign -- Clearing the uncontrolled input after adding its text
                         event.target.value = '';
@@ -236,9 +229,6 @@ TodoPanel.defaultProps = defaultProps;
 TodoPanel.displayName = 'TodoPanel';
 
 export default withOnyx({
-    items: {
-        key: ONYXKEYS.TODO.ITEMS,
-    },
     gitHubPriorities: {
         key: ONYXKEYS.TODO.GITHUB_PRIORITIES,
     },

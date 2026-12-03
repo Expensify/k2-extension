@@ -1403,7 +1403,7 @@ body:not(.k2-page-active) .k2-dashboard-host {
 // Shown on hover so the issue and PR lists stay quiet
 .k2-add-to-plan {
     font-size: 11px;
-    margin-left: $gutter;
+    margin: 0 ($gutter * 2) 0 $gutter;
     opacity: 0;
 
     &.in-plan {

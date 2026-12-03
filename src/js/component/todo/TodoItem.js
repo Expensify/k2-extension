@@ -1,4 +1,4 @@
-import React, {useEffect, useLayoutEffect, useRef} from 'react';
+import React, {useLayoutEffect, useEffect, useRef} from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
 import * as FormatPlan from '../../lib/todo/formatPlan';
@@ -73,7 +73,7 @@ function TodoItem(props) {
         }
     }, [item.html]);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         const text = textRef.current;
         if (!props.focusRequest || props.focusRequest.id !== item.id || !text) {
             return;

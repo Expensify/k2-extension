@@ -419,6 +419,7 @@ function applyCompanionEvent(items, event) {
                 ),
                 done: !!event.done,
                 doneAt: event.done ? event.doneAt || null : null,
+                ...(event.auto ? {auto: true} : {}),
             };
             return [item, ...cloneItems(items)];
         }
