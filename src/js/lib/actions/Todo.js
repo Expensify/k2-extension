@@ -164,17 +164,14 @@ function deleteItem(id) {
 }
 
 /**
- * Adds a GitHub issue or PR from the dashboard to the top of the list
+ * Adds a GitHub issue or PR from the dashboard to the top of the list, or a PR under its issue
  *
  * @param {String} url
  * @param {String} title
+ * @param {String[]} issueURLs The issues a PR addresses
  */
-function addToPlan(url, title) {
-    if (TodoList.findItemWithLink(items, url)) {
-        return;
-    }
-    const link = `<a href="${TodoList.escapeHTML(url)}">${TodoList.escapeHTML(TodoList.getGitHubShortName(url) || url)}</a>`;
-    insertItem(null, `${link} ${TodoList.escapeHTML(title)}`, 0);
+function addToPlan(url, title, issueURLs) {
+    saveItems(TodoList.addToPlan(items, url, title, issueURLs));
 }
 
 /**

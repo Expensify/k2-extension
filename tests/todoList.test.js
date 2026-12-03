@@ -34,69 +34,159 @@ describe('editing', () => {
         expect(items[1].id).toBe(inserted.id);
     });
 
-    test('checked items move to the Done section under their group, in the order they were finished', () => {
+    test('lines starting with # are section headings, which stay unchecked and top-level', () => {
+        let items = TodoList.insertItem([], null, '# PR reviews', 1).items;
+        const heading = items[0].id;
+
+        items = TodoList.updateItem(items, heading, {done: true}, TODAY);
+        items = TodoList.settleDone(TodoList.updateItem(items, heading, {indent: 1}, TODAY));
+        expect(outline(items)).toEqual([['# PR reviews', 0, false]]);
+        expect(TodoList.isHeading(items[0])).toBe(true);
+        expect(TodoList.isHeading(item('#1 priority'))).toBe(false);
+        expect(TodoList.getSectionName('## <b>PR</b> reviews')).toBe('<b>PR</b> reviews');
+    });
+
+    test('checked tasks move to Done, and show there under their section in list order', () => {
         let items = [
-            item('PR reviews'),
-            item('A', {indent: 1}),
-            item('B', {indent: 1}),
-            item('C', {indent: 1}),
+            item('Urgent'),
+            item('# PR reviews'),
+            item('A'),
+            item('B'),
+            item('B note', {indent: 1}),
+            item('# Tasks'),
             item('Task'),
         ];
         const order = () => _.map(items, ({html, done}) => `${done ? 'x ' : ''}${html}`);
+        const groups = () =>
+            _.map(TodoList.getDoneGroups(items), group => [
+                group.sectionHTML,
+                _.map(group.blocks, block => _.pluck(block, 'html')),
+            ]);
 
         items = TodoList.updateItem(items, 'B', {done: true}, TODAY);
         items = TodoList.updateItem(items, 'Task', {done: true}, TODAY);
+        items = TodoList.updateItem(items, 'Urgent', {done: true}, TODAY);
         items = TodoList.updateItem(items, 'A', {done: true}, TODAY);
-        expect(order()).toEqual(['PR reviews', 'C', 'x B', 'x A', 'x Task']);
+        expect(order()).toEqual([
+            '# PR reviews',
+            '# Tasks',
+            'x B',
+            'B note',
+            'x Task',
+            'x Urgent',
+            'x A',
+        ]);
         expect(TodoList.getDoneStart(items)).toBe(2);
-        expect(_.pluck(items, 'doneParentID')).toEqual([
-            undefined,
-            undefined,
-            'PR reviews',
-            'PR reviews',
-            undefined,
-        ]);
         expect(items[2].doneAt).toBe(TODAY);
-
-        // Unchecking a finished review puts it back at the end of its group
-        items = TodoList.updateItem(items, 'A', {done: false}, TODAY);
-        expect(order()).toEqual(['PR reviews', 'C', 'A', 'x B', 'x Task']);
-        expect(items[2].doneAt).toBeNull();
-        expect(items[2].doneParentID).toBeUndefined();
-
-        // Checking the group puts it where its first finished review is, with its reviews in finishing order
-        items = TodoList.updateItem(items, 'PR reviews', {done: true}, TODAY);
-        expect(order()).toEqual(['x PR reviews', 'x B', 'C', 'A', 'x Task']);
-        expect(TodoList.getDoneStart(items)).toBe(0);
-        expect(_.pluck(items, 'doneParentID')).toEqual([
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            undefined,
+        expect(groups()).toEqual([
+            [null, [['Urgent']]],
+            ['# PR reviews', [['B', 'B note'], ['A']]],
+            ['# Tasks', [['Task']]],
         ]);
 
-        // An unchecked top-level item goes back to the top of the list, with its sub-items
+        // A renamed section shows its new name, and a deleted one its last name, after the others
+        items = TodoList.updateItem(items, '# PR reviews', {html: '# Reviews'}, TODAY);
+        items = TodoList.deleteItem(items, '# Tasks');
+        expect(_.pluck(TodoList.getDoneGroups(items), 'sectionHTML')).toEqual([
+            null,
+            '# Reviews',
+            '# Tasks',
+        ]);
+
+        // Unchecked tasks go back to the end of their section, or above the first section
+        items = TodoList.updateItem(items, 'A', {done: false}, TODAY);
+        items = TodoList.updateItem(items, 'Urgent', {done: false}, TODAY);
         items = TodoList.updateItem(items, 'Task', {done: false}, TODAY);
-        items = TodoList.updateItem(items, 'PR reviews', {done: false}, TODAY);
-        expect(order()).toEqual(['PR reviews', 'C', 'A', 'Task', 'x B']);
+        expect(order()).toEqual(['Urgent', 'Task', '# Reviews', 'A', 'x B', 'B note']);
+        expect(items[3].doneSectionID).toBeUndefined();
+    });
+
+    test('indented notes are checked in place', () => {
+        let items = [item('Task'), item('step one', {indent: 1}), item('Next')];
+
+        items = TodoList.updateItem(items, 'step one', {done: true}, TODAY);
+        expect(outline(items)).toEqual([
+            ['Task', 0, false],
+            ['step one', 1, true],
+            ['Next', 0, false],
+        ]);
+        expect(TodoList.getDoneStart(items)).toBe(3);
+
+        items = TodoList.updateItem(items, 'Next', {done: true}, TODAY);
+        items = TodoList.updateItem(items, 'Task', {done: true}, TODAY);
+        items = TodoList.updateItem(items, 'step one', {done: false}, TODAY);
+        expect(outline(items)).toEqual([
+            ['Next', 0, true],
+            ['Task', 0, true],
+            ['step one', 1, false],
+        ]);
     });
 
     test('earlier lists are settled into the Done section, and days before today are cleared', () => {
         let items = [
-            item('PR reviews'),
-            item('A', {indent: 1, done: true, doneAt: TODAY}),
-            item('B', {indent: 1}),
+            item('# PR reviews'),
+            item('A', {done: true, doneAt: TODAY}),
+            item('B'),
+            item('step', {indent: 1, done: true, doneAt: TODAY}),
             item('Old', {done: true, doneAt: '2026-12-02'}),
             item('its note', {indent: 1}),
             item('Task'),
         ];
 
         items = TodoList.settleDone(items);
-        expect(_.pluck(items, 'html')).toEqual(['PR reviews', 'B', 'Task', 'A', 'Old', 'its note']);
+        expect(_.pluck(items, 'html')).toEqual([
+            '# PR reviews',
+            'B',
+            'step',
+            'Task',
+            'A',
+            'Old',
+            'its note',
+        ]);
+        expect(items[4].doneSectionID).toBe('# PR reviews');
 
         items = TodoList.dropEarlierDone(items, TODAY);
-        expect(_.pluck(items, 'html')).toEqual(['PR reviews', 'B', 'Task', 'A']);
+        expect(_.pluck(items, 'html')).toEqual(['# PR reviews', 'B', 'step', 'Task', 'A']);
+    });
+
+    test('a PR added from the dashboard goes under its issue when the issue is on the list', () => {
+        const issue = 'https://github.com/Expensify/App/issues/5';
+        const finishedIssue = 'https://github.com/Expensify/App/issues/6';
+        let items = [
+            item('Other'),
+            item(`<a href="${issue}#top">App#5</a> Fix it`),
+            item('its note', {indent: 1}),
+            item('Next'),
+            item(`<a href="${finishedIssue}">App#6</a>`, {done: true, doneAt: TODAY}),
+        ];
+
+        items = TodoList.addToPlan(items, 'https://github.com/Expensify/App/pull/9', 'Fix <it>', [
+            'https://github.com/expensify/app/issues/77',
+            issue.toLowerCase(),
+        ]);
+        items = TodoList.addToPlan(
+            items,
+            'https://github.com/Expensify/App/pull/9#top',
+            'Again',
+            [],
+        );
+        items = TodoList.addToPlan(items, 'https://github.com/Expensify/App/pull/10', 'Other fix', [
+            finishedIssue,
+        ]);
+
+        expect(outline(items)).toEqual([
+            ['<a href="https://github.com/Expensify/App/pull/10">App#10</a> Other fix', 0, false],
+            ['Other', 0, false],
+            [`<a href="${issue}#top">App#5</a> Fix it`, 0, false],
+            ['its note', 1, false],
+            [
+                '<a href="https://github.com/Expensify/App/pull/9">App#9</a> Fix &lt;it&gt;',
+                1,
+                false,
+            ],
+            ['Next', 0, false],
+            [`<a href="${finishedIssue}">App#6</a>`, 0, true],
+        ]);
     });
 });
 
@@ -259,8 +349,8 @@ describe('AI chat links', () => {
         expect(outline(items)).toEqual([
             ['Auth PR', 0, false],
             ['checking CI', 1, false],
-            ['Next task', 0, false],
             ['my own note', 1, true],
+            ['Next task', 0, false],
         ]);
     });
 

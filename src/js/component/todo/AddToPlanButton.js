@@ -12,6 +12,9 @@ const propTypes = {
     /** Its title */
     title: PropTypes.string.isRequired,
 
+    /** The issues a PR addresses, so it can go under one of them */
+    issueURLs: PropTypes.arrayOf(PropTypes.string),
+
     /** The items of the to-do list */
     items: PropTypes.arrayOf(PropTypes.object),
 
@@ -22,6 +25,7 @@ const propTypes = {
     }),
 };
 const defaultProps = {
+    issueURLs: [],
     items: [],
     preferences: {},
 };
@@ -36,10 +40,10 @@ function AddToPlanButton(props) {
             type="button"
             className={`btn-link k2-add-to-plan${isInPlan ? ' in-plan' : ''}`}
             disabled={isInPlan}
-            title={isInPlan ? 'Already on your to-do list' : 'Add to the top of your to-do list'}
+            title={isInPlan ? 'Already on your to-do list' : 'Add to your to-do list'}
             // The issue lists can be dragged, so a press on this button shouldn't start a drag
             onPointerDown={event => event.stopPropagation()}
-            onClick={() => Todo.addToPlan(props.url, props.title)}
+            onClick={() => Todo.addToPlan(props.url, props.title, props.issueURLs)}
         >
             {isInPlan ? '✓ In plan' : '+ Add to plan'}
         </button>

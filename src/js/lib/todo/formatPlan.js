@@ -97,9 +97,9 @@ function convertItemHTML(html, isMarkdown) {
 }
 
 /**
- * Formats today's plan as a 10am update for Chronos: what is done so far, under the names of the groups it belongs
- * to, then what is left in priority order. Top-level items left to do are numbered. NewDot collapses leading
- * spaces, so the number of dashes shows how deep a sub-item is.
+ * Formats today's plan as a 10am update for Chronos: the tasks done so far, under the names of their sections,
+ * then the tasks left in priority order, numbered. Notes on tasks and sections with nothing left to do are left
+ * out.
  *
  * @param {Object[]} items
  * @param {Object} gitHubPriorities
@@ -112,35 +112,42 @@ function formatPlan(items, gitHubPriorities, today, isMarkdown) {
     const doneStart = TodoList.getDoneStart(plan);
     const describe = item => {
         const priority = getItemPriority(item, gitHubPriorities);
-        return `${item.done ? '[x] ' : ''}${convertItemHTML(item.html, isMarkdown).trim()}${priority ? ` (${priority})` : ''}`;
+        return `${convertItemHTML(item.html, isMarkdown).trim()}${priority ? ` (${priority})` : ''}`;
+    };
+    const describeSection = html => {
+        const body = new DOMParser().parseFromString(
+            `<body>${TodoList.getSectionName(html)}</body>`,
+            'text/html',
+        ).body;
+        const name = toASCII(body.textContent).trim();
+        return isMarkdown ? `*${name}*` : `<strong>${_.escape(name)}</strong>`;
     };
 
-    let groupName = null;
     const doneLines = _.flatten(
-        _.map(plan.slice(doneStart), item => {
-            const line = `${'-'.repeat(item.indent + 1)} ${describe(item)}`;
-            if (!item.doneParentID) {
-                groupName = item.indent ? groupName : null;
-                return [line];
-            }
-            const parent = _.findWhere(plan, {id: item.doneParentID});
-            const name = convertItemHTML(
-                parent ? parent.html : item.doneParentHTML,
-                isMarkdown,
-            ).trim();
-            const lines = name === groupName ? [line] : [`- ${name}`, line];
-            groupName = name;
-            return lines;
-        }),
+        _.map(TodoList.getDoneGroups(plan), group => [
+            ...(group.sectionHTML ? [describeSection(group.sectionHTML)] : []),
+            ..._.map(group.blocks, block => `[x] ${describe(block[0])}`),
+        ]),
     );
 
+    // A section's name is written just before its first task, so a section with nothing left is skipped
     let number = 0;
-    const todoLines = _.map(plan.slice(0, doneStart), item => {
+    let unwrittenSection = null;
+    const todoLines = [];
+    _.each(plan.slice(0, doneStart), item => {
+        if (TodoList.isHeading(item)) {
+            unwrittenSection = item.html;
+            return;
+        }
         if (item.indent) {
-            return `${'-'.repeat(item.indent)} ${describe(item)}`;
+            return;
+        }
+        if (unwrittenSection) {
+            todoLines.push(describeSection(unwrittenSection));
+            unwrittenSection = null;
         }
         number++;
-        return `${number}. ${describe(item)}`;
+        todoLines.push(`${number}. ${describe(item)}`);
     });
 
     const lines = doneLines.length

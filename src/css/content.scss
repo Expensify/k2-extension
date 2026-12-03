@@ -1240,6 +1240,15 @@ body:not(.k2-page-active) .k2-dashboard-host {
             margin-left: 56px;
         }
 
+        // A section heading has no checkbox, so its name lines up with the checkboxes of the tasks below it
+        &.heading {
+            margin-top: $gutter;
+
+            .k2-todo-text {
+                font-weight: 600;
+            }
+        }
+
         &.done .k2-todo-text {
             color: var(--fgColor-muted, #656d76);
             text-decoration: line-through;
@@ -1292,7 +1301,8 @@ body:not(.k2-page-active) .k2-dashboard-host {
         }
     }
 
-    // A native select sits invisibly over the priority badge, so clicking the badge opens the menu
+    // A native select sits invisibly over the priority badge, so clicking the badge opens the menu. The badge is
+    // at the end of the row, so a task without one doesn't look indented.
     .k2-todo-priority {
         flex: none;
         min-width: 18px;
@@ -1407,9 +1417,8 @@ body:not(.k2-page-active) .k2-dashboard-host {
         text-transform: uppercase;
     }
 
-    // The name of the group a finished sub-item belongs to, shown in the Done section. It lines up with the
-    // checkboxes of top-level items (row padding plus the drag handle column), so it reads as a heading over
-    // its finished sub-items rather than as part of the item above.
+    // The name of the section that finished tasks belong to, shown in the Done section. It lines up with the
+    // checkboxes (row padding plus the drag handle column), like section headings in the list.
     .k2-todo-done-group {
         color: var(--fgColor-muted, #656d76);
         font-weight: 600;

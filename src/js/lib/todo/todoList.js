@@ -1,19 +1,23 @@
 import _ from 'underscore';
 
 /**
- * The to-do list is a flat array of items in display order. An item's `indent` (0-2) nests it under the
- * closest earlier item with a smaller indent, so an item and the items after it with a larger indent form
- * a block that moves together.
+ * The to-do list is a flat array of items in display order, written like a markdown checklist:
  *
- * Checked items move to the Done section at the end of the array, in the order they were finished. A sub-item
- * checked before its parent keeps the parent's ID in `doneParentID`, so it shows under its parent's name there
- * and goes back under that parent if it is unchecked.
+ * - A line starting with # is a section heading, like `# PR reviews`. The top-level tasks below it belong to
+ *   that section until the next heading.
+ * - An item's `indent` (0-2) nests it under the closest earlier item with a smaller indent. Indented items are
+ *   notes on their task: they move with it, are checked off in place, and stay out of the 10am.
  *
- * Item: {id, html, done, doneAt, indent, chats, auto, priority, doneParentID, doneParentHTML}
+ * Checked top-level tasks move, with their notes, to the Done section at the end of the array, in the order
+ * they were finished. Each keeps the ID and text of its section in `doneSectionID` and `doneSectionHTML`, so it
+ * shows under that section's name in Done and goes back to that section if it is unchecked.
+ *
+ * Item: {id, html, done, doneAt, indent, chats, auto, priority, doneSectionID, doneSectionHTML}
  * Chat: {session, client, cwd, time, state, stateAt, statusAt}
  */
 
 const MAX_INDENT = 2;
+const HEADING = /^#{1,6}\s/;
 const GITHUB_URL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(pull|issues)\/(\d+)/i;
 const SLACK_URL = /^https:\/\/[\w.-]+\.slack\.com\/archives\/([A-Z0-9]+)\/p(\d{16})/i;
 const BARE_URL = /https?:\/\/[^\s<>"]+/g;
@@ -66,6 +70,24 @@ function cloneItems(items) {
 }
 
 /**
+ * @param {Object} item
+ * @returns {Boolean}
+ */
+function isHeading(item) {
+    return HEADING.test(item.html);
+}
+
+/**
+ * A section heading's HTML without its leading #s
+ *
+ * @param {String} html
+ * @returns {String}
+ */
+function getSectionName(html) {
+    return html.replace(/^#{1,6}\s*/, '');
+}
+
+/**
  * The index just past the item's sub-items
  *
  * @param {Object[]} items
@@ -74,28 +96,20 @@ function cloneItems(items) {
  */
 function getBlockEnd(items, index) {
     let end = index + 1;
-    // A finished sub-item shown under its parent's name starts its own block in the Done section
-    while (
-        end < items.length &&
-        items[end].indent > items[index].indent &&
-        !items[end].doneParentID
-    ) {
+    while (end < items.length && items[end].indent > items[index].indent) {
         end++;
     }
     return end;
 }
 
 /**
- * The index of the item's parent, or -1 for a top-level item or a finished sub-item shown under its parent's name
+ * The index of the item's parent, or -1 for a top-level item
  *
  * @param {Object[]} items
  * @param {Number} index
  * @returns {Number}
  */
 function getParentIndex(items, index) {
-    if (items[index].doneParentID) {
-        return -1;
-    }
     for (let parent = index - 1; parent >= 0; parent--) {
         if (items[parent].indent < items[index].indent) {
             return parent;
@@ -105,33 +119,43 @@ function getParentIndex(items, index) {
 }
 
 /**
- * Whether the item or one of its parents is checked
+ * The index of the top-level item that the item is in the block of
  *
  * @param {Object[]} items
  * @param {Number} index
- * @returns {Boolean}
+ * @returns {Number}
  */
-function isInCheckedBlock(items, index) {
-    for (let current = index; current !== -1; current = getParentIndex(items, current)) {
-        if (items[current].done) {
-            return true;
-        }
+function getTopLevelIndex(items, index) {
+    let top = index;
+    while (getParentIndex(items, top) !== -1) {
+        top = getParentIndex(items, top);
     }
-    return false;
+    return top;
 }
 
 /**
- * Where the Done section starts: the index of the first of the checked blocks at the end of the list
+ * Where the Done section starts: the index of the first of the checked top-level blocks at the end of the list
  *
  * @param {Object[]} items
  * @returns {Number}
  */
 function getDoneStart(items) {
     let start = items.length;
-    while (start > 0 && isInCheckedBlock(items, start - 1)) {
+    while (start > 0 && items[getTopLevelIndex(items, start - 1)].done) {
         start--;
     }
     return start;
+}
+
+/**
+ * The index of the heading of the section the item is in, or -1 when no heading is above it
+ *
+ * @param {Object[]} items
+ * @param {Number} index
+ * @returns {Number}
+ */
+function getSectionIndex(items, index) {
+    return _.findLastIndex(items.slice(0, index), isHeading);
 }
 
 /**
@@ -149,75 +173,83 @@ function getBlocks(doneItems) {
 }
 
 /**
- * Moves a checked item, with its sub-items, into the Done section. A sub-item joins the other finished sub-items
- * of its parent. A parent goes where its first finished sub-item is, followed by its finished sub-items in the
- * order they were finished and then its unfinished ones.
+ * Moves a checked top-level task, with its notes, to the end of the Done section, remembering its section
  *
  * @param {Object[]} items
  * @param {Number} index
  * @returns {Object[]}
  */
 function moveToDone(items, index) {
-    const parentIndex = getParentIndex(items, index);
     const end = getBlockEnd(items, index);
-    const [head, ...subItems] = items.slice(index, end);
-    const doneHead =
-        parentIndex === -1
-            ? head
-            : {
-                  ...head,
-                  doneParentID: items[parentIndex].id,
-                  doneParentHTML: items[parentIndex].html,
-              };
-
-    // Measured without the item, which would otherwise count as done already when it is just above the Done section
-    const rest = [...items.slice(0, index), ...items.slice(end)];
-    const doneStart = getDoneStart(rest);
-    const blocks = getBlocks(rest.slice(doneStart));
-    const isFinishedSubItem = block => block[0].doneParentID === head.id;
-    const otherBlocks = _.reject(blocks, isFinishedSubItem);
-    const firstFinishedSubItem = _.findIndex(blocks, isFinishedSubItem);
-    const lastWithSameParent = _.findLastIndex(
-        otherBlocks,
-        block => !!doneHead.doneParentID && block[0].doneParentID === doneHead.doneParentID,
-    );
-    let position = otherBlocks.length;
-    if (firstFinishedSubItem !== -1) {
-        position = firstFinishedSubItem;
-    } else if (lastWithSameParent !== -1) {
-        position = lastWithSameParent + 1;
-    }
-
-    const group = [
-        doneHead,
-        ..._.map(_.flatten(_.filter(blocks, isFinishedSubItem), true), item =>
-            _.omit(item, 'doneParentID', 'doneParentHTML'),
+    const sectionIndex = getSectionIndex(items, index);
+    const head = {
+        ..._.omit(
+            items[index],
+            'doneSectionID',
+            'doneSectionHTML',
+            'doneParentID',
+            'doneParentHTML',
         ),
-        ...subItems,
-    ];
-    return [
-        ...rest.slice(0, doneStart),
-        ..._.flatten(otherBlocks.slice(0, position), true),
-        ...group,
-        ..._.flatten(otherBlocks.slice(position), true),
-    ];
+        ...(sectionIndex === -1
+            ? {}
+            : {doneSectionID: items[sectionIndex].id, doneSectionHTML: items[sectionIndex].html}),
+    };
+    return [...items.slice(0, index), ...items.slice(end), head, ...items.slice(index + 1, end)];
 }
 
 /**
- * Moves every checked item that isn't in the Done section yet into it, such as checked items in a list from an
- * older version of the extension or from the companion
+ * Keeps section headings unchecked and top-level, and moves every checked top-level task that isn't in the Done
+ * section yet into it, such as checked tasks in a list from the companion
  *
  * @param {Object[]} items
  * @returns {Object[]}
  */
 function settleDone(items) {
-    const next = cloneItems(items);
+    const next = _.map(cloneItems(items), item =>
+        isHeading(item) && (item.done || item.indent)
+            ? {...item, done: false, doneAt: null, indent: 0}
+            : item,
+    );
     const doneStart = getDoneStart(next);
     const index = _.findIndex(
         next.slice(0, doneStart),
-        (item, position) => item.done && !isInCheckedBlock(next, getParentIndex(next, position)),
+        (item, position) => item.done && getParentIndex(next, position) === -1,
     );
     return index === -1 ? next : settleDone(moveToDone(next, index));
+}
+
+/**
+ * The Done section's tasks grouped by section, in the order the sections appear in the list: tasks without a
+ * section first, and tasks whose section was deleted last. Within a section, tasks are in the order they were
+ * finished.
+ *
+ * @param {Object[]} items
+ * @returns {Array<{sectionHTML: String|null, blocks: Object[][]}>} Each block is a task followed by its notes
+ */
+function getDoneGroups(items) {
+    const groups = [];
+    _.each(getBlocks(items.slice(getDoneStart(items))), block => {
+        const sectionID = block[0].doneSectionID || null;
+        const group = _.findWhere(groups, {sectionID});
+        if (group) {
+            group.blocks.push(block);
+            return;
+        }
+        const heading = sectionID ? _.findWhere(items, {id: sectionID}) : null;
+        let position = -1;
+        if (heading) {
+            position = _.indexOf(items, heading);
+        } else if (sectionID) {
+            position = items.length;
+        }
+        groups.push({
+            sectionID,
+            sectionHTML: heading ? heading.html : block[0].doneSectionHTML || null,
+            position,
+            blocks: [block],
+        });
+    });
+    return _.map(_.sortBy(groups, 'position'), group => _.pick(group, 'sectionHTML', 'blocks'));
 }
 
 /**
@@ -237,38 +269,34 @@ function dropEarlierDone(items, today) {
 }
 
 /**
- * Unchecks an item. In the Done section it goes back under its parent, after the parent's other sub-items, or to
- * the top of the list when it has no parent left to go back to.
+ * Unchecks an item. A task in the Done section goes back, with its notes, to the end of its section, or above
+ * the first section when it has none. A note is unchecked in place.
  *
  * @param {Object[]} items
  * @param {Number} index
  * @returns {Object[]}
  */
 function uncheckItem(items, index) {
-    const parentIndex = getParentIndex(items, index);
-    const isUnderCheckedParent = parentIndex !== -1 && isInCheckedBlock(items, parentIndex);
-    if (index < getDoneStart(items) || isUnderCheckedParent) {
+    if (index < getDoneStart(items) || getParentIndex(items, index) !== -1) {
         return _.map(items, (item, position) =>
             position === index ? {...item, done: false, doneAt: null} : item,
         );
     }
 
     const end = getBlockEnd(items, index);
-    const block = items.slice(index, end);
+    const head = {
+        ..._.omit(items[index], 'doneSectionID', 'doneSectionHTML'),
+        done: false,
+        doneAt: null,
+    };
     const rest = [...items.slice(0, index), ...items.slice(end)];
-    const parentPosition = block[0].doneParentID
-        ? _.findIndex(rest, {id: block[0].doneParentID})
+    const doneStart = getDoneStart(rest);
+    const sectionIndex = items[index].doneSectionID
+        ? _.findIndex(rest.slice(0, doneStart), {id: items[index].doneSectionID})
         : -1;
-    const canRejoinParent = parentPosition !== -1 && parentPosition < getDoneStart(rest);
-    const indent = canRejoinParent ? rest[parentPosition].indent + 1 : 0;
-    const shift = indent - block[0].indent;
-    const moved = _.map(block, (item, position) => ({
-        ...(position === 0 ? _.omit(item, 'doneParentID', 'doneParentHTML') : item),
-        ...(position === 0 ? {done: false, doneAt: null} : {}),
-        indent: Math.max(0, Math.min(MAX_INDENT, item.indent + shift)),
-    }));
-    const target = canRejoinParent ? getBlockEnd(rest, parentPosition) : 0;
-    return [...rest.slice(0, target), ...moved, ...rest.slice(target)];
+    const nextHeading = _.findIndex(rest.slice(sectionIndex + 1, doneStart), isHeading);
+    const target = nextHeading === -1 ? doneStart : sectionIndex + 1 + nextHeading;
+    return [...rest.slice(0, target), head, ...items.slice(index + 1, end), ...rest.slice(target)];
 }
 
 /**
@@ -397,8 +425,8 @@ function insertItem(items, afterID, html, indent) {
 }
 
 /**
- * Applies edits to one item. Checking it moves it, with its sub-items, to the Done section; unchecking it moves
- * it back.
+ * Applies edits to one item. Checking a top-level task moves it, with its notes, to the Done section; unchecking
+ * it moves it back. Notes are checked in place, and section headings can't be checked.
  *
  * @param {Object[]} items
  * @param {String} id
@@ -422,13 +450,13 @@ function updateItem(items, id, changes, today) {
     if (_.has(changes, 'indent')) {
         item.indent = Math.max(0, Math.min(MAX_INDENT, changes.indent));
     }
-    if (!_.has(changes, 'done') || !!changes.done === item.done) {
+    if (!_.has(changes, 'done') || !!changes.done === item.done || isHeading(item)) {
         return next;
     }
     if (changes.done) {
         item.done = true;
         item.doneAt = today;
-        return settleDone(moveToDone(next, index));
+        return getParentIndex(next, index) === -1 ? settleDone(moveToDone(next, index)) : next;
     }
     return settleDone(uncheckItem(next, index));
 }
@@ -549,6 +577,32 @@ function setChatStatus(items, session, status, statusAt, parentID, chat) {
 }
 
 /**
+ * Adds a GitHub issue or PR from the dashboard, unless the list already links to it. A PR goes under the first
+ * of its issues that is on the list and not done yet, at the end of that issue's notes; anything else goes at the
+ * top of the list.
+ *
+ * @param {Object[]} items
+ * @param {String} url
+ * @param {String} title
+ * @param {String[]} issueURLs The issues a PR addresses
+ * @returns {Object[]}
+ */
+function addToPlan(items, url, title, issueURLs) {
+    if (findItemWithLink(items, url)) {
+        return cloneItems(items);
+    }
+    const html = `<a href="${escapeHTML(url)}">${escapeHTML(getGitHubShortName(url) || url)}</a> ${escapeHTML(title)}`;
+    const toDo = items.slice(0, getDoneStart(items));
+    const issue = _.find(_.map(issueURLs, issueURL => findItemWithLink(toDo, issueURL)));
+    if (!issue) {
+        return insertItem(items, null, html, 0).items;
+    }
+    const issueIndex = _.findIndex(items, {id: issue.id});
+    const lastNote = items[getBlockEnd(items, issueIndex) - 1];
+    return insertItem(items, lastNote.id, html, issue.indent + 1).items;
+}
+
+/**
  * Adds a link to the top of the list, or finds the item that already links to it. A chat is linked on that
  * item, or with a status, on a sub-item saying what the chat is doing.
  *
@@ -656,17 +710,21 @@ function applyCompanionEvent(items, event) {
 export {
     applyCompanionEvent,
     addLink,
+    addToPlan,
     deleteItem,
     dropEarlierDone,
     escapeHTML,
     findItemWithLink,
     getBlockEnd,
+    getDoneGroups,
     getDoneStart,
     getGitHubShortName,
     getGitHubURL,
     getItemLinks,
     getLinkKey,
+    getSectionName,
     insertItem,
+    isHeading,
     moveBlock,
     sanitizeHTML,
     setChatState,

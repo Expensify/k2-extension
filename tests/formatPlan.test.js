@@ -29,27 +29,27 @@ describe('priorities', () => {
 describe('formatPlan', () => {
     const url = 'https://github.com/Expensify/App/pull/107174';
 
-    test('lists what is done under its group, then what is left in order, in plain ASCII', () => {
+    test('lists what is done under its section, then what is left in order, without notes, in plain ASCII', () => {
+        const done = {done: true, doneAt: TODAY};
+        const inReviews = {doneSectionID: '# PR reviews', doneSectionHTML: '# PR reviews'};
         const items = [
-            item('PR reviews', {priority: 'Daily'}),
-            item(`Review <a href="${url}">App#107174</a> & <b>test</b>`, {indent: 1}),
+            item(`Review <a href="${url}">App#107174</a> & <b>test</b>`, {priority: 'Daily'}),
+            item('a working note', {indent: 1}),
+            item('# PR reviews'),
             item('Reply to Ionatan’s café — “today” 🎉'),
-            item('deeper', {indent: 1}),
-            item('even deeper', {indent: 2}),
-            item('First review', {
-                indent: 1,
-                done: true,
-                doneAt: TODAY,
-                doneParentID: 'PR reviews',
-            }),
-            item('Second review', {
-                indent: 1,
-                done: true,
-                doneAt: TODAY,
-                doneParentID: 'PR reviews',
-            }),
-            item('Shipped this morning', {done: true, doneAt: TODAY}),
+            item('deeper note', {indent: 1}),
+            item('## Nothing left'),
+            item('# <b>Tasks</b>'),
+            item('Last task'),
+            item('First review', {...done, ...inReviews}),
             item('its note', {indent: 1}),
+            item('Shipped this morning', done),
+            item('Second review', {...done, ...inReviews}),
+            item('From a deleted section', {
+                ...done,
+                doneSectionID: 'gone',
+                doneSectionHTML: '# Old',
+            }),
             item('Finished yesterday', {done: true, doneAt: '2026-12-02'}),
         ];
 
@@ -57,33 +57,36 @@ describe('formatPlan', () => {
             [
                 '10am',
                 'Done:',
-                '- PR reviews',
-                '-- [x] First review',
-                '-- [x] Second review',
-                '- [x] Shipped this morning',
-                '-- its note',
+                '[x] Shipped this morning',
+                '*PR reviews*',
+                '[x] First review',
+                '[x] Second review',
+                '*Old*',
+                '[x] From a deleted section',
                 'To do:',
-                '1. PR reviews (Daily)',
-                `- Review [App#107174](${url}) & *test*`,
+                `1. Review [App#107174](${url}) & *test* (Daily)`,
+                '*PR reviews*',
                 '2. Reply to Ionatan\'s cafe - "today"',
-                '- deeper',
-                '-- even deeper',
+                '*Tasks*',
+                '3. Last task',
             ].join('\n'),
         );
-        expect(FormatPlan.formatPlan(items, {}, TODAY, false).split('<br />').slice(0, 9)).toEqual([
+        expect(FormatPlan.formatPlan(items, {}, TODAY, false).split('<br />')).toEqual([
             '10am',
             'Done:',
-            '- PR reviews',
-            '-- [x] First review',
-            '-- [x] Second review',
-            '- [x] Shipped this morning',
-            '-- its note',
+            '[x] Shipped this morning',
+            '<strong>PR reviews</strong>',
+            '[x] First review',
+            '[x] Second review',
+            '<strong>Old</strong>',
+            '[x] From a deleted section',
             'To do:',
-            '1. PR reviews (Daily)',
+            `1. Review <a href="${url}" target="_blank" rel="noreferrer noopener">App#107174</a> &amp; <strong>test</strong> (Daily)`,
+            '<strong>PR reviews</strong>',
+            '2. Reply to Ionatan&#x27;s cafe - &quot;today&quot;',
+            '<strong>Tasks</strong>',
+            '3. Last task',
         ]);
-        expect(FormatPlan.formatPlan(items, {}, TODAY, false)).toContain(
-            `- Review <a href="${url}" target="_blank" rel="noreferrer noopener">App#107174</a> &amp; <strong>test</strong><br />2. Reply to Ionatan&#x27;s cafe - &quot;today&quot;`,
-        );
     });
 
     test('a plan with nothing done yet has no section headings', () => {

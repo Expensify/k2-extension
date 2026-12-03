@@ -3,6 +3,7 @@ import moment from 'moment';
 import PropTypes from 'prop-types';
 import pullRequestPropTypes from '../../lib/pullRequestPropTypes';
 import AddToPlanButton from '../todo/AddToPlanButton';
+import getPullRequestIssueURLs from '../../lib/getPullRequestIssueURLs';
 
 const propTypes = {
     /** Data about the pull request being displayed. The `data` and `pr` props are the same and can come from multiple
@@ -83,7 +84,11 @@ function ListItemPull(props) {
     return (
         <div className={`panel-item${pr.isReviewRequested === false ? ' reviewed' : ''}`}>
             <span className="panel-item-meta">
-                <AddToPlanButton url={pr.url} title={pr.title} />
+                <AddToPlanButton
+                    url={pr.url}
+                    title={pr.title}
+                    issueURLs={getPullRequestIssueURLs(pr)}
+                />
                 <span className="age">Updated: {moment(pr.updatedAt).fromNow()}</span>
 
                 <span className="comments">Comments: {pr.comments.totalCount}</span>

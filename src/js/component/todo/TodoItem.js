@@ -65,6 +65,7 @@ function TodoItem(props) {
     const isDirty = useRef(false);
     const [dropPosition, setDropPosition] = React.useState(null);
     const {item} = props;
+    const isHeading = TodoList.isHeading(item);
 
     // The text is edited in place, so it is only replaced from the store while the user isn't typing in it
     useLayoutEffect(() => {
@@ -133,6 +134,9 @@ function TodoItem(props) {
             props.onRequestFocus(props.previousID || props.nextID, false);
         } else if (event.key === 'Tab') {
             event.preventDefault();
+            if (isHeading) {
+                return;
+            }
             saveText();
             Todo.updateItem(item.id, {indent: indent + (event.shiftKey ? -1 : 1)});
             props.onRequestFocus(item.id, false);
@@ -200,7 +204,7 @@ function TodoItem(props) {
 
     return (
         <li
-            className={`k2-todo-item${item.done ? ' done' : ''}${dropPosition ? ` drop-${dropPosition}` : ''}`}
+            className={`k2-todo-item${item.done ? ' done' : ''}${isHeading ? ' heading' : ''}${dropPosition ? ` drop-${dropPosition}` : ''}`}
             data-indent={item.indent || 0}
             onDragOver={onDragOver}
             onDragLeave={() => setDropPosition(null)}
@@ -219,36 +223,14 @@ function TodoItem(props) {
             >
                 {props.isInDoneSection ? '' : '⋮⋮'}
             </span>
-            <input
-                type="checkbox"
-                checked={!!item.done}
-                aria-label="Done"
-                onChange={event => Todo.updateItem(item.id, {done: event.target.checked})}
-            />
-            <span className={`k2-todo-priority${priority ? '' : ' unset'}`} title={priorityTitle}>
-                {priority ? (
-                    <span className={`label ${priority.toLowerCase()}`}>
-                        {PRIORITY_LETTERS[priority]}
-                    </span>
-                ) : (
-                    <span className="k2-todo-priority-placeholder">P</span>
-                )}
-                <select
-                    aria-label="Priority"
-                    value={item.priority || ''}
-                    onChange={event =>
-                        Todo.updateItem(item.id, {priority: event.target.value || null})
-                    }
-                >
-                    <option value="">{autoLabel}</option>
-                    {_.map(FormatPlan.PRIORITIES, option => (
-                        <option key={option} value={option}>
-                            {option}
-                        </option>
-                    ))}
-                    <option value="none">No priority</option>
-                </select>
-            </span>
+            {!isHeading && (
+                <input
+                    type="checkbox"
+                    checked={!!item.done}
+                    aria-label="Done"
+                    onChange={event => Todo.updateItem(item.id, {done: event.target.checked})}
+                />
+            )}
             <div
                 ref={textRef}
                 className="k2-todo-text"
@@ -257,7 +239,7 @@ function TodoItem(props) {
                 spellCheck
                 role="textbox"
                 tabIndex={0}
-                aria-label="Task"
+                aria-label={isHeading ? 'Section' : 'Task'}
                 onInput={() => {
                     isDirty.current = true;
                     clearTimeout(saveTimer.current);
@@ -271,6 +253,35 @@ function TodoItem(props) {
             {_.map(item.chats, chat => (
                 <ChatChip key={chat.session} chat={chat} onNotice={props.onNotice} />
             ))}
+            {!isHeading && (
+                <span
+                    className={`k2-todo-priority${priority ? '' : ' unset'}`}
+                    title={priorityTitle}
+                >
+                    {priority ? (
+                        <span className={`label ${priority.toLowerCase()}`}>
+                            {PRIORITY_LETTERS[priority]}
+                        </span>
+                    ) : (
+                        <span className="k2-todo-priority-placeholder">P</span>
+                    )}
+                    <select
+                        aria-label="Priority"
+                        value={item.priority || ''}
+                        onChange={event =>
+                            Todo.updateItem(item.id, {priority: event.target.value || null})
+                        }
+                    >
+                        <option value="">{autoLabel}</option>
+                        {_.map(FormatPlan.PRIORITIES, option => (
+                            <option key={option} value={option}>
+                                {option}
+                            </option>
+                        ))}
+                        <option value="none">No priority</option>
+                    </select>
+                </span>
+            )}
             <button
                 type="button"
                 className="k2-todo-delete"

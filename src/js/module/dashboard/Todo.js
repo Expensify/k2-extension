@@ -107,47 +107,49 @@ function TodoPanel(props) {
         );
     }
 
+    // Done shows its tasks grouped by section, so its rows are in a different order than the stored list
     const doneStart = TodoList.getDoneStart(items);
+    const doneGroups = TodoList.getDoneGroups(items);
+    const rows = [
+        ...items.slice(0, doneStart),
+        ..._.flatten(
+            _.map(doneGroups, group => _.flatten(group.blocks, true)),
+            true,
+        ),
+    ];
     const lastToDoID = doneStart ? items[doneStart - 1].id : null;
-    const renderItem = (item, index) => (
-        <TodoItem
-            key={item.id}
-            item={item}
-            isInDoneSection={index >= doneStart}
-            previousID={index > 0 ? items[index - 1].id : null}
-            nextID={index < items.length - 1 ? items[index + 1].id : null}
-            gitHubPriorities={props.gitHubPriorities}
-            focusRequest={focusRequest}
-            onRequestFocus={(id, isAtStart) => setFocusRequest(id ? {id, isAtStart} : null)}
-            draggingID={draggingID}
-            onDrag={setDraggingID}
-            onNotice={showNotice}
-        />
-    );
+    const renderItem = item => {
+        const index = _.indexOf(rows, item);
+        const isInDoneSection = index >= doneStart;
 
-    // Finished sub-items whose parent isn't done yet show under their parent's name
-    let groupName = null;
+        // Dropping below the last task to do puts the dragged task just above the stored Done section
+        const nextItem = isInDoneSection ? rows[index + 1] : items[index + 1];
+        return (
+            <TodoItem
+                key={item.id}
+                item={item}
+                isInDoneSection={isInDoneSection}
+                previousID={index > 0 ? rows[index - 1].id : null}
+                nextID={nextItem ? nextItem.id : null}
+                gitHubPriorities={props.gitHubPriorities}
+                focusRequest={focusRequest}
+                onRequestFocus={(id, isAtStart) => setFocusRequest(id ? {id, isAtStart} : null)}
+                draggingID={draggingID}
+                onDrag={setDraggingID}
+                onNotice={showNotice}
+            />
+        );
+    };
+
     const doneRows = _.flatten(
-        _.map(items.slice(doneStart), (item, offset) => {
-            const row = renderItem(item, doneStart + offset);
-            if (!item.doneParentID) {
-                groupName = item.indent ? groupName : null;
-                return [row];
-            }
-            const parent = _.findWhere(items, {id: item.doneParentID});
-            const name = getPlainText(parent ? parent.html : item.doneParentHTML);
-            const rows =
-                name === groupName
-                    ? [row]
-                    : [
-                          <li key={`group-${item.id}`} className="k2-todo-done-group">
-                              {name}
-                          </li>,
-                          row,
-                      ];
-            groupName = name;
-            return rows;
-        }),
+        _.map(doneGroups, group => [
+            group.sectionHTML ? (
+                <li key={`section-${group.blocks[0][0].id}`} className="k2-todo-done-group">
+                    {getPlainText(TodoList.getSectionName(group.sectionHTML))}
+                </li>
+            ) : null,
+            ..._.map(_.flatten(group.blocks, true), renderItem),
+        ]),
         true,
     );
 
@@ -168,9 +170,9 @@ function TodoPanel(props) {
 
             <div className="k2-todo-body">
                 <p className="k2-todo-prompt">
-                    Write and update your prioritized plan for the day here, and work through it
-                    from the top. Checked items move to Done. When it&apos;s ready, preview it as
-                    your 10am.
+                    Write your plan for the day in priority order and work through it from the top.
+                    Start a line with # to make a section, like <code># PR reviews</code>. Indented
+                    lines are notes for you, and stay out of your 10am. Checked tasks move to Done.
                 </p>
 
                 {tenAM.isOpen && (
@@ -226,7 +228,7 @@ function TodoPanel(props) {
 
                 <input
                     className="form-control input-sm k2-todo-add"
-                    placeholder="Add a task…"
+                    placeholder="Add a task, or # and a section name…"
                     aria-label="Add a task"
                     onKeyDown={event => {
                         if (
