@@ -58,6 +58,7 @@ function findChronosReportID(db) {
             const participantIDs = _.keys(report.participants);
             if (
                 !report.chatType &&
+                !report.parentReportID &&
                 participantIDs.length === 2 &&
                 _.contains(participantIDs, CHRONOS_ACCOUNT_ID)
             ) {

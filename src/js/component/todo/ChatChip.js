@@ -34,11 +34,11 @@ const STATES = {
 };
 
 /**
- * @param {String} path
+ * @param {String} text
  * @returns {String}
  */
-function quoteForShell(path) {
-    return `'${path.replace(/'/g, "'\\''")}'`;
+function quoteForShell(text) {
+    return `'${text.replace(/'/g, "'\\''")}'`;
 }
 
 /**
@@ -50,8 +50,8 @@ function quoteForShell(path) {
 function getResumeCommand(chat) {
     const command =
         chat.client === 'opencode'
-            ? `opencode -s ${chat.session}`
-            : `claude --resume ${chat.session}`;
+            ? `opencode -s ${quoteForShell(chat.session)}`
+            : `claude --resume ${quoteForShell(chat.session)}`;
     return chat.cwd ? `cd ${quoteForShell(chat.cwd)} && ${command}` : command;
 }
 

@@ -4,3 +4,4 @@ dist.pem
 dist.zip
 .idea
 dist/
+__pycache__/

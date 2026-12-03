@@ -31,7 +31,8 @@ describe('formatPlan', () => {
     const items = [
         item(`Review <a href="${url}">App#107174</a> & <b>test</b>`, {priority: 'Daily'}),
         item('running the manual tests', {indent: 1, auto: true}),
-        item('Reply to Ionatan’s comment'),
+        item('Reply to Ionatan’s café — “today” 🎉'),
+        item('deeper', {indent: 2}),
         item('Shipped this morning', {done: true, doneAt: TODAY}),
         item('Finished yesterday', {done: true, doneAt: '2026-12-02'}),
         item('its leftover sub-item', {indent: 1}),
@@ -43,19 +44,21 @@ describe('formatPlan', () => {
                 '10am',
                 `1. Review [App#107174](${url}) & *test* (Daily)`,
                 '    - running the manual tests',
-                '2. Reply to Ionatan’s comment',
+                '2. Reply to Ionatan\'s cafe - "today"',
+                '        - deeper',
                 '3. [x] Shipped this morning',
             ].join('\n'),
         );
     });
 
-    test('NewDot HTML keeps only ASCII so Chronos reads all of it', () => {
+    test('NewDot HTML is plain ASCII with dashes for sub-items, since Chronos drops other characters', () => {
         expect(FormatPlan.formatPlan(items, {}, TODAY, false)).toBe(
             [
                 '10am',
                 `1. Review <a href="${url}" target="_blank" rel="noreferrer noopener">App#107174</a> &amp; <strong>test</strong> (Daily)`,
-                '&nbsp;&nbsp;&nbsp;&nbsp;- running the manual tests',
-                '2. Reply to Ionatan&#8217;s comment',
+                '- running the manual tests',
+                '2. Reply to Ionatan&#x27;s cafe - &quot;today&quot;',
+                '-- deeper',
                 '3. [x] Shipped this morning',
             ].join('<br />'),
         );

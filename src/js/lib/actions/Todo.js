@@ -129,11 +129,23 @@ function updateItem(id, changes) {
 }
 
 /**
+ * Moves an item with its sub-items so it sits just before another item, or at the end
+ *
  * @param {String} id
- * @param {Number} index
+ * @param {String|null} beforeID
  */
-function moveItem(id, index) {
-    saveItems(TodoList.moveItem(items, id, index));
+function moveBlock(id, beforeID) {
+    saveItems(TodoList.moveBlock(items, id, beforeID));
+}
+
+/**
+ * Moves an item with its sub-items up or down past its neighbor
+ *
+ * @param {String} id
+ * @param {Boolean} isUp
+ */
+function shiftBlock(id, isUp) {
+    saveItems(TodoList.shiftBlock(items, id, isUp));
 }
 
 /**
@@ -287,10 +299,11 @@ export {
     getItems,
     getToday,
     insertItem,
-    moveItem,
+    moveBlock,
     pollCompanion,
     refreshGitHubPriorities,
     send10am,
+    shiftBlock,
     subscribe,
     updateItem,
 };

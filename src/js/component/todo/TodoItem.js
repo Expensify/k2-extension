@@ -17,9 +17,6 @@ const propTypes = {
         chats: PropTypes.arrayOf(PropTypes.object),
     }).isRequired,
 
-    /** The item's position in the list */
-    index: PropTypes.number.isRequired,
-
     /** The IDs of the items above and below this one, for moving the keyboard focus */
     previousID: PropTypes.string,
     nextID: PropTypes.string,
@@ -39,9 +36,6 @@ const propTypes = {
     /** The ID of the item being dragged, if any */
     draggingID: PropTypes.string,
 
-    /** The position of the item being dragged */
-    draggingIndex: PropTypes.number,
-
     /** Called when dragging starts or ends, with the dragged item's ID or null */
     onDrag: PropTypes.func.isRequired,
 
@@ -54,7 +48,6 @@ const defaultProps = {
     nextID: null,
     focusRequest: null,
     draggingID: null,
-    draggingIndex: -1,
 };
 
 const PRIORITY_LETTERS = {Hourly: 'H', Daily: 'D', Weekly: 'W', Monthly: 'M'};
@@ -62,6 +55,10 @@ const PRIORITY_LETTERS = {Hourly: 'H', Daily: 'D', Weekly: 'W', Monthly: 'M'};
 function TodoItem(props) {
     const textRef = useRef(null);
     const saveTimer = useRef(null);
+
+    // Whether the user changed the text since it was last saved. Only their changes are saved, so leaving a row
+    // never writes back text that a newer update, such as an AI chat's status, has replaced.
+    const isDirty = useRef(false);
     const [dropPosition, setDropPosition] = React.useState(null);
     const {item} = props;
 
@@ -90,8 +87,18 @@ function TodoItem(props) {
 
     function saveText() {
         clearTimeout(saveTimer.current);
-        if (textRef.current && textRef.current.innerHTML !== item.html) {
-            Todo.updateItem(item.id, {html: textRef.current.innerHTML});
+        if (!isDirty.current || !textRef.current) {
+            return;
+        }
+        isDirty.current = false;
+        Todo.updateItem(item.id, {html: textRef.current.innerHTML});
+    }
+
+    function onBlur() {
+        saveText();
+        const text = textRef.current;
+        if (text && !isDirty.current && text.innerHTML !== item.html) {
+            text.innerHTML = item.html;
         }
     }
 
@@ -120,12 +127,8 @@ function TodoItem(props) {
             props.onRequestFocus(item.id, false);
         } else if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
             event.preventDefault();
-            const targetID = event.key === 'ArrowUp' ? props.previousID : props.nextID;
-            if (!targetID) {
-                return;
-            }
             saveText();
-            Todo.moveItem(item.id, props.index + (event.key === 'ArrowUp' ? -1 : 1));
+            Todo.shiftBlock(item.id, event.key === 'ArrowUp');
             props.onRequestFocus(item.id, false);
         } else if (event.key === 'Escape') {
             textRef.current.blur();
@@ -169,10 +172,7 @@ function TodoItem(props) {
         if (!props.draggingID || props.draggingID === item.id) {
             return;
         }
-        Todo.moveItem(
-            props.draggingID,
-            props.index + (isAfter ? 1 : 0) - (props.draggingIndex < props.index ? 1 : 0),
-        );
+        Todo.moveBlock(props.draggingID, isAfter ? props.nextID : item.id);
         props.onDrag(null);
     }
 
@@ -248,10 +248,11 @@ function TodoItem(props) {
                 tabIndex={0}
                 aria-label="Task"
                 onInput={() => {
+                    isDirty.current = true;
                     clearTimeout(saveTimer.current);
                     saveTimer.current = setTimeout(saveText, 600);
                 }}
-                onBlur={saveText}
+                onBlur={onBlur}
                 onKeyDown={onKeyDown}
                 onPaste={onPaste}
                 onMouseDown={onMouseDown}

@@ -23,7 +23,7 @@ describe('editing', () => {
             {html: '<div>B <b>bold</b></div>', priority: 'Weekly'},
             TODAY,
         );
-        items = TodoList.moveItem(items, 'B', 0);
+        items = TodoList.moveBlock(items, 'B', 'A');
         items = TodoList.deleteItem(items, 'A');
 
         expect(outline(items)).toEqual([
@@ -57,6 +57,35 @@ describe('editing', () => {
     });
 });
 
+describe('moving', () => {
+    test('an item moves with its sub-items, past whole neighboring blocks', () => {
+        let items = [
+            item('P'),
+            item('c', {indent: 1}),
+            item('Q'),
+            item('q', {indent: 1}),
+            item('R'),
+        ];
+        const order = () => _.pluck(items, 'html');
+
+        items = TodoList.shiftBlock(items, 'P', false);
+        expect(order()).toEqual(['Q', 'q', 'P', 'c', 'R']);
+
+        items = TodoList.shiftBlock(items, 'P', true);
+        expect(order()).toEqual(['P', 'c', 'Q', 'q', 'R']);
+
+        items = TodoList.moveBlock(items, 'P', 'R');
+        expect(order()).toEqual(['Q', 'q', 'P', 'c', 'R']);
+
+        items = TodoList.moveBlock(items, 'P', null);
+        expect(order()).toEqual(['Q', 'q', 'R', 'P', 'c']);
+
+        items = TodoList.moveBlock(items, 'P', 'c');
+        items = TodoList.shiftBlock(items, 'Q', true);
+        expect(order()).toEqual(['Q', 'q', 'R', 'P', 'c']);
+    });
+});
+
 describe('sanitizeHTML', () => {
     test('keeps links and basic formatting only', () => {
         const dirty =
@@ -81,7 +110,7 @@ describe('sanitizeHTML', () => {
 describe('AI chat links', () => {
     const chat = {session: SESSION, client: 'vscode', cwd: '/repo', time: '09:05'};
 
-    test('a new link goes to the top, and a link already on the list gets the chat once', () => {
+    test('a new link goes to the top, an unsafe one is skipped, and a link already on the list gets the chat once', () => {
         const pr =
             '<a href="https://github.com/Expensify/Web-Expensify/pull/59249#top">Web-E#59249</a>';
         let items = [item('Other'), item(`Update ${pr}`)];
@@ -89,6 +118,7 @@ describe('AI chat links', () => {
 
         items = TodoList.addLink(items, {url, title: 'unused', chat});
         items = TodoList.addLink(items, {url, title: 'unused', chat: {...chat, time: '10:00'}});
+        items = TodoList.addLink(items, {url: 'data:text/html,bad', title: 'bad'});
         items = TodoList.addLink(items, {
             url: 'https://expensify.slack.com/archives/C03U7DCU4/p1796240319745769',
             title: 'Help Greg <tags>',

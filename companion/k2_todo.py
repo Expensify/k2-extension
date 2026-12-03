@@ -415,7 +415,10 @@ def install():
     command = f"python3 {script} hook"
 
     settings_path = Path.home() / ".claude" / "settings.json"
-    settings = load_json(settings_path, {})
+    try:
+        settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
+    except ValueError as error:
+        raise SystemExit(f"{settings_path} isn't valid JSON ({error}), so the hooks weren't added. Fix it and run install again.")
     hooks = settings.setdefault("hooks", {})
     wanted = {
         "UserPromptSubmit": None, "Stop": None, "StopFailure": None, "SessionEnd": None, "Notification": None,

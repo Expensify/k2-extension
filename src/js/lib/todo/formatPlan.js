@@ -52,15 +52,35 @@ function getPlanItems(items, today) {
     return planItems;
 }
 
+// Typographic characters with a plain ASCII look-alike
+const ASCII_LOOKALIKES = {
+    '\u2018': "'",
+    '\u2019': "'",
+    '\u201C': '"',
+    '\u201D': '"',
+    '\u2013': '-',
+    '\u2014': '-',
+    '\u2026': '...',
+    '\u00A0': ' ',
+};
+
 /**
- * Chronos drops every character outside printable ASCII before it reads a 10am, so other characters are
- * sent as HTML entities
+ * Chronos drops every character outside printable ASCII before it saves a 10am, and NewDot turns HTML entities
+ * back into those characters first, so the plan is written in plain ASCII: look-alikes for quotes and dashes,
+ * accented letters without their accents, and nothing for other characters like emoji.
  *
  * @param {String} text
  * @returns {String}
  */
-function encodeNonASCII(text) {
-    return text.replace(/[^\x20-\x7E]/gu, character => `&#${character.codePointAt(0)};`);
+function toASCII(text) {
+    return text
+        .replace(
+            /[\u2018\u2019\u201C\u201D\u2013\u2014\u2026\u00A0]/g,
+            character => ASCII_LOOKALIKES[character],
+        )
+        .normalize('NFKD')
+        .replace(/[^\x20-\x7E]/g, '')
+        .replace(/ {2,}/g, ' ');
 }
 
 /**
@@ -77,7 +97,9 @@ function convertItemHTML(html, isMarkdown) {
     const walk = node =>
         _.map(node.childNodes, child => {
             if (child.nodeType === 3) {
-                return isMarkdown ? child.textContent : encodeNonASCII(_.escape(child.textContent));
+                return isMarkdown
+                    ? toASCII(child.textContent)
+                    : _.escape(toASCII(child.textContent));
             }
             const inner = walk(child);
             if (child.nodeName === 'A') {
@@ -111,13 +133,15 @@ function formatPlan(items, gitHubPriorities, today, isMarkdown) {
     let number = 0;
     const lines = _.map(getPlanItems(items, today), item => {
         const priority = getItemPriority(item, gitHubPriorities);
-        const text = `${item.done ? '[x] ' : ''}${convertItemHTML(item.html, isMarkdown)}${priority ? ` (${priority})` : ''}`;
+        const text = `${item.done ? '[x] ' : ''}${convertItemHTML(item.html, isMarkdown).trim()}${priority ? ` (${priority})` : ''}`;
         if (!item.indent) {
             number++;
             return `${number}. ${text}`;
         }
-        const space = isMarkdown ? ' ' : '&nbsp;';
-        return `${space.repeat(4 * item.indent)}- ${text}`;
+        // NewDot collapses leading spaces, so the number of dashes shows how deep a sub-item is
+        return isMarkdown
+            ? `${'    '.repeat(item.indent)}- ${text}`
+            : `${'-'.repeat(item.indent)} ${text}`;
     });
     return ['10am', ...lines].join(isMarkdown ? '\n' : '<br />');
 }

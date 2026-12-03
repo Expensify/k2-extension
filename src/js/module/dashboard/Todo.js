@@ -99,7 +99,6 @@ function TodoPanel(props) {
         });
     }
 
-    const draggingIndex = draggingID ? _.findIndex(items, {id: draggingID}) : -1;
     const planPreview = sending.phase === 'preview' ? Todo.formatPlan(true) : '';
 
     return (
@@ -160,7 +159,6 @@ function TodoPanel(props) {
                         <TodoItem
                             key={item.id}
                             item={item}
-                            index={index}
                             previousID={index > 0 ? items[index - 1].id : null}
                             nextID={index < items.length - 1 ? items[index + 1].id : null}
                             gitHubPriorities={props.gitHubPriorities}
@@ -169,7 +167,6 @@ function TodoPanel(props) {
                                 setFocusRequest(id ? {id, isAtStart} : null)
                             }
                             draggingID={draggingID}
-                            draggingIndex={draggingIndex}
                             onDrag={setDraggingID}
                             onNotice={showNotice}
                         />

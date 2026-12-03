@@ -254,20 +254,55 @@ function updateItem(items, id, changes, today) {
 }
 
 /**
+ * Moves an item with its sub-items so it sits just before another item, or at the end
+ *
  * @param {Object[]} items
  * @param {String} id
- * @param {Number} index
+ * @param {String|null} beforeID
  * @returns {Object[]}
  */
-function moveItem(items, id, index) {
+function moveBlock(items, id, beforeID) {
     const next = cloneItems(items);
     const from = _.findIndex(next, {id});
     if (from === -1) {
         return next;
     }
-    const [item] = next.splice(from, 1);
-    next.splice(Math.max(0, Math.min(next.length, index)), 0, item);
+    const end = getBlockEnd(next, from);
+    if (_.some(next.slice(from, end), {id: beforeID})) {
+        return next;
+    }
+    const block = next.splice(from, end - from);
+    const target = beforeID ? _.findIndex(next, {id: beforeID}) : next.length;
+    next.splice(target === -1 ? next.length : target, 0, ...block);
     return next;
+}
+
+/**
+ * Moves an item with its sub-items up or down past the neighboring item and that item's sub-items
+ *
+ * @param {Object[]} items
+ * @param {String} id
+ * @param {Boolean} isUp
+ * @returns {Object[]}
+ */
+function shiftBlock(items, id, isUp) {
+    const index = _.findIndex(items, {id});
+    if (index === -1) {
+        return cloneItems(items);
+    }
+    const end = getBlockEnd(items, index);
+    if (isUp) {
+        let previous = index - 1;
+        while (previous > 0 && items[previous].indent > items[index].indent) {
+            previous--;
+        }
+        return previous < 0 ? cloneItems(items) : moveBlock(items, id, items[previous].id);
+    }
+    if (end >= items.length) {
+        return cloneItems(items);
+    }
+    const afterNext = getBlockEnd(items, end);
+    return moveBlock(items, id, afterNext < items.length ? items[afterNext].id : null);
 }
 
 /**
@@ -348,6 +383,9 @@ function setChatStatus(items, session, status, statusAt, parentID, chat) {
  */
 function addLink(items, {url, title, chat, status, statusAt}) {
     const next = cloneItems(items);
+    if (!/^https?:/i.test(url)) {
+        return next;
+    }
     const existing = findItemWithLink(next, url);
     if (existing) {
         if (!chat) {
@@ -440,9 +478,10 @@ export {
     getItemLinks,
     getLinkKey,
     insertItem,
-    moveItem,
+    moveBlock,
     sanitizeHTML,
     setChatState,
     setChatStatus,
+    shiftBlock,
     updateItem,
 };
