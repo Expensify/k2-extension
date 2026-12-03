@@ -1,3 +1,4 @@
+import datetime
 import json
 import os
 import tempfile
@@ -16,7 +17,7 @@ HANDLE_PROMPT = k2_todo.handle_prompt
 
 
 def in_foreground(*args, **kwargs):
-    return HANDLE_PROMPT(*args, in_background=False)
+    return HANDLE_PROMPT(*args, **{**kwargs, "in_background": False})
 
 
 class CompanionTestCase(unittest.TestCase):
@@ -93,19 +94,18 @@ class ClaudeHookTest(CompanionTestCase):
             {"type": "state", "session": SESSION, "state": "ready"},
         ])
 
-    def test_later_prompts_update_the_status_but_never_link_a_new_task(self):
+    def test_an_unlinked_chat_links_on_its_first_work_link_and_then_stays_on_that_task(self):
         with mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": "cli"}):
             with mock.patch.object(k2_todo, "summarize_prompt", return_value=(None, None)):
                 self.hook(hook_event_name="UserPromptSubmit", prompt="What does this function do?")
+                self.assertEqual(self.events(), [])
                 self.hook(hook_event_name="UserPromptSubmit", prompt="Now look at https://github.com/Expensify/App/issues/5")
-            self.assertEqual(self.events(), [])
-
-            k2_todo.link_chat("https://github.com/Expensify/App/issues/9", "Fix it", SESSION, "claude", "/repo")
             with mock.patch.object(k2_todo, "summarize_prompt", return_value=("checking CI", None)):
                 self.hook(hook_event_name="UserPromptSubmit", prompt="check CI on https://github.com/Expensify/App/issues/6")
 
         self.assertEqual(self.events(), [
-            {"type": "link", "url": "https://github.com/Expensify/App/issues/9", "title": "Fix it", "session": SESSION, "client": "claude", "cwd": "/repo"},
+            {"type": "link", "url": "https://github.com/Expensify/App/issues/5", "title": None, "session": SESSION, "client": "claude", "cwd": "/repo"},
+            {"type": "state", "session": SESSION, "state": "working"},
             {"type": "state", "session": SESSION, "state": "working"},
             {"type": "status", "session": SESSION, "status": "checking CI"},
         ])
@@ -116,6 +116,38 @@ class ClaudeHookTest(CompanionTestCase):
             self.hook(hook_event_name="UserPromptSubmit", prompt="Review https://github.com/Expensify/App/pull/1")
 
         self.assertEqual(self.events(), [])
+
+
+class RecentChatsTest(CompanionTestCase):
+    def test_lists_recent_chats_newest_first_with_the_title_from_each_tool(self):
+        transcript = Path(k2_todo.STATE_DIR) / "transcript.jsonl"
+        transcript.write_text("\n".join(json.dumps(line) for line in [
+            {"type": "user", "message": {"content": "hi"}},
+            {"type": "ai-title", "aiTitle": "Slack thread issue with daily label"},
+            {"type": "custom-title", "customTitle": "iPad selection issue"},
+        ]) + "\n")
+        opencode = "ses_f6e0e5c80ffeOxh92wXkl39r57"
+        with mock.patch.object(k2_todo, "summarize_prompt", return_value=(None, None)):
+            self.hook(hook_event_name="UserPromptSubmit", transcript_path=str(transcript),
+                      prompt="<ide_selection>x</ide_selection>  Why does the   picker close on iPad?")
+            self.hook(hook_event_name="Notification", notification_type="permission_prompt")
+            with mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": "cli"}):
+                k2_todo.claude_hook({"session_id": "untitled", "cwd": "/other", "hook_event_name": "UserPromptSubmit",
+                                     "prompt": "Explain the Onyx cache " + "x" * 200})
+            k2_todo.opencode_event({"kind": "title", "session": opencode, "title": "Fix the tag picker", "cwd": "/repo"})
+        old = k2_todo.session_path("old")
+        k2_todo.update_session("old", seen=True, client="claude", cwd="/repo")
+        os.utime(old, (0, 0))
+        os.utime(k2_todo.session_path(SESSION), (2000000000, 2000000000))
+
+        chats = k2_todo.recent_chats()
+
+        self.assertEqual([chat["session"] for chat in chats], [SESSION, opencode, "untitled"])
+        self.assertEqual(chats[0]["title"], "iPad selection issue")
+        self.assertEqual((chats[0]["client"], chats[0]["cwd"], chats[0]["state"]), ("vscode", "/repo", None))
+        self.assertEqual((chats[1]["title"], chats[1]["client"]), ("Fix the tag picker", "opencode"))
+        self.assertEqual(chats[2]["title"], "Explain the Onyx cache " + "x" * 57 + "…")
+        self.assertEqual(chats[0]["lastActive"], datetime.datetime.fromtimestamp(2000000000).isoformat(timespec="seconds"))
 
 
 class OpenCodeTest(CompanionTestCase):
@@ -155,12 +187,15 @@ class ServerTest(CompanionTestCase):
         self.assertEqual(call("/api/events?after=0")[0], 403)
         self.assertEqual(call("/api/events?after=0", headers={**header, "Host": "evil.example"})[0], 403)
         status, body = call("/api/events?after=0", headers=header)
-        self.assertEqual((status, body["latest"], len(body["events"])), (200, 1, 1))
+        self.assertEqual((status, body["latest"], len(body["events"]), body["version"]), (200, 1, 1, k2_todo.VERSION))
         self.assertEqual(call("/api/events?after=1", headers=header)[1]["events"], [])
 
         items = [{"html": "Task", "indent": 0, "chats": [{"session": SESSION}]}]
         self.assertEqual(call("/api/list", {"items": items}, header)[0], 200)
         self.assertEqual(k2_todo.chat_context(SESSION), ("Task", None))
+
+        k2_todo.update_session(SESSION, seen=True, client="vscode", cwd="/repo")
+        self.assertEqual([chat["session"] for chat in call("/api/chats", headers=header)[1]["chats"]], [SESSION])
 
 
 if __name__ == "__main__":

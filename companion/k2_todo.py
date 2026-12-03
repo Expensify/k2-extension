@@ -25,6 +25,9 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
+import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -32,6 +35,12 @@ from urllib.parse import parse_qs, urlparse
 STATE_DIR = Path(os.environ.get("K2_TODO_DIR", Path.home() / ".k2-todo"))
 PORT = int(os.environ.get("K2_TODO_PORT", "4767"))
 MAX_EVENTS = 1000
+CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
+
+# K2 asks the user to update the companion when this is lower than the version it needs
+VERSION = 2
+RECENT_CHAT_DAYS = 7
+MAX_RECENT_CHATS = 20
 
 GITHUB = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+)/(pull|issues)/(\d+)[^\s<>\"')\]]*", re.I)
 SLACK = re.compile(r"https://[\w.-]+\.slack\.com/archives/([A-Z0-9]+)/p(\d{16})[^\s<>\"')\]]*", re.I)
@@ -156,8 +165,7 @@ When asked for a title, also write the to-do item for the linked task: a verb an
 def summarize_prompt(prompt, task, previous, wants_title):
     """Asks Haiku for the chat's new status line, and a task title when linking a new task.
     Returns (status or None to keep the current one, title or None). Needs the claude CLI."""
-    prompt = re.sub(r"<(ide_[a-z_]+|system-reminder)\b[^>]*>.*?</\1>", "", prompt, flags=re.S)
-    prompt = re.sub(r"<pasted_content\b[^>]*>.*?</pasted_content\b[^>]*>", "[pasted text]", prompt, flags=re.S).strip()
+    prompt = clean_prompt(prompt)
     claude = shutil.which("claude")
     if not prompt or not claude:
         return None, None
@@ -224,8 +232,61 @@ def link_chat(url, title, session, client, cwd, status=None, status_at=None):
 
 
 def set_state(session, state, at=None):
-    update_session(session, state=state)
-    append_event({"type": "state", "session": session, "state": state, "stateAt": at or now_iso()})
+    at = at or now_iso()
+    update_session(session, state=state, stateAt=at)
+    append_event({"type": "state", "session": session, "state": state, "stateAt": at})
+
+
+def clean_prompt(prompt):
+    """The prompt's own text on one line, without IDE context, reminders, or pasted text."""
+    prompt = re.sub(r"<(ide_[a-z_]+|system-reminder)\b[^>]*>.*?</\1>", "", prompt, flags=re.S)
+    prompt = re.sub(r"<pasted_content\b[^>]*>.*?</pasted_content\b[^>]*>", "[pasted text]", prompt, flags=re.S)
+    return re.sub(r"\s+", " ", prompt).strip()
+
+
+def claude_chat_title(session, transcript):
+    """The chat's name in Claude Code: the latest one the user gave it, or else the one Claude Code generated."""
+    path = Path(transcript) if transcript else next(CLAUDE_DIR.glob(f"projects/*/{session}.jsonl"), None)
+    titles = {}
+    try:
+        with open(path) as lines:
+            for line in lines:
+                if '"custom-title"' not in line and '"ai-title"' not in line:
+                    continue
+                with contextlib.suppress(ValueError):
+                    entry = json.loads(line)
+                    titles[entry.get("type")] = entry.get("customTitle") or entry.get("aiTitle") or titles.get(entry.get("type"))
+    except (OSError, TypeError):
+        return None
+    return titles.get("custom-title") or titles.get("ai-title")
+
+
+def recent_chats():
+    """The chats seen in the last few days, newest first, for picking one to link to a task in K2."""
+    paths = sorted((STATE_DIR / "sessions").glob("*.json"), key=lambda path: path.stat().st_mtime, reverse=True)
+    cutoff = time.time() - RECENT_CHAT_DAYS * 86400
+    chats = []
+    for path in paths:
+        if len(chats) == MAX_RECENT_CHATS or path.stat().st_mtime < cutoff:
+            break
+        state = load_json(path, {})
+        session = state.get("id") or path.stem
+        if not state.get("client"):
+            continue
+        title = state.get("title")
+        if not title and state["client"] in ("vscode", "claude"):
+            title = claude_chat_title(session, state.get("transcript"))
+        prompt = state.get("firstPrompt") or ""
+        chats.append({
+            "session": session,
+            "client": state["client"],
+            "cwd": state.get("cwd"),
+            "title": title or (prompt[:80] + "…" if len(prompt) > 80 else prompt) or None,
+            "state": state.get("state"),
+            "stateAt": state.get("stateAt"),
+            "lastActive": datetime.datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="seconds"),
+        })
+    return chats
 
 
 def ensure_server():
@@ -249,8 +310,8 @@ def handle_state(session, state, is_idle_notice=False):
     set_state(session, state)
 
 
-def handle_prompt(session, client, cwd, prompt, in_background=True):
-    """Links a chat to the work link in its first prompt, and keeps its status sub-item current."""
+def handle_prompt(session, client, cwd, prompt, in_background=True, transcript=None):
+    """Links a chat to the first work link it is given, and keeps its status sub-item current."""
     prompt_at = now_iso()
     state = load_json(session_path(session), {})
     linked = is_linked(session)
@@ -258,9 +319,11 @@ def handle_prompt(session, client, cwd, prompt, in_background=True):
         ensure_server()
         set_state(session, "working", prompt_at)
 
-    # Links in later prompts are usually examples or side references, so only the first prompt links a chat.
-    url = None if state.get("seen") else first_work_link(prompt)
-    update_session(session, seen=True, client=client, cwd=cwd)
+    # Once a chat is on a task, links in later prompts are usually examples or side references, so it stays there.
+    url = None if linked else first_work_link(prompt)
+    update_session(session, id=session, seen=True, client=client, cwd=cwd,
+                   firstPrompt=state.get("firstPrompt") or clean_prompt(prompt)[:200] or None,
+                   **({"transcript": transcript} if transcript else {}))
     if not url and not linked:
         return
 
@@ -310,7 +373,8 @@ def claude_hook(data):
     client = "vscode" if entrypoint == "claude-vscode" else "claude"
     event = data.get("hook_event_name") or "UserPromptSubmit"
     if event == "UserPromptSubmit":
-        handle_prompt(session, client, data.get("cwd") or os.getcwd(), data.get("prompt", ""))
+        handle_prompt(session, client, data.get("cwd") or os.getcwd(), data.get("prompt", ""),
+                      transcript=data.get("transcript_path"))
         return
 
     notification = data.get("notification_type")
@@ -331,6 +395,8 @@ def opencode_event(data):
         return
     if data.get("kind") == "prompt":
         handle_prompt(session, "opencode", data.get("cwd") or os.getcwd(), data.get("prompt", ""))
+    elif data.get("kind") == "title" and data.get("title"):
+        update_session(session, id=session, client="opencode", cwd=data.get("cwd"), title=data["title"])
     elif data.get("state") in ("working", "ready", "needs_input"):
         handle_state(session, data["state"])
 
@@ -355,6 +421,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.reply(403, {"error": "forbidden"})
         url = urlparse(self.path)
+        if url.path == "/api/chats":
+            return self.reply(200, {"chats": recent_chats(), "version": VERSION})
         if url.path != "/api/events":
             return self.reply(404, {"error": "not found"})
         try:
@@ -362,11 +430,15 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self.reply(400, {"error": "after must be a number"})
         events, latest = read_events(after)
-        return self.reply(200, {"events": events, "latest": latest})
+        return self.reply(200, {"events": events, "latest": latest, "version": VERSION})
 
     def do_POST(self):
         if not self.allowed():
             return self.reply(403, {"error": "forbidden"})
+        if self.path == "/api/shutdown":
+            self.reply(200, {"ok": True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return None
         if self.path != "/api/list":
             return self.reply(404, {"error": "not found"})
         try:
@@ -438,8 +510,29 @@ def install():
     plugin = OPENCODE_PLUGIN.read_text().replace("__K2_TODO_SCRIPT__", str(script))
     (plugin_dir / "k2-todo.js").write_text(plugin)
     print(f"Installed the OpenCode plugin in {plugin_dir / 'k2-todo.js'}")
-    ensure_server()
+    restart_server()
     print(f"The companion is listening on http://127.0.0.1:{PORT}. Restart running chats to pick up the hooks.")
+
+
+def restart_server():
+    """Stops a running server, which may be an older version of this script, and starts this one."""
+    request = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/shutdown", data=b"{}", method="POST",
+                                     headers={"X-K2-Todo": "1"})
+    with contextlib.suppress(OSError):
+        urllib.request.urlopen(request, timeout=2).close()
+    # Servers from before /api/shutdown existed are stopped by their process ID
+    with contextlib.suppress(OSError, subprocess.SubprocessError, ValueError):
+        pids = subprocess.run(["lsof", "-ti", f"tcp:{PORT}", "-sTCP:LISTEN"], capture_output=True, text=True, timeout=5).stdout.split()
+        for pid in pids:
+            command = subprocess.run(["ps", "-o", "command=", "-p", pid], capture_output=True, text=True, timeout=5).stdout
+            if "k2_todo.py" in command:
+                os.kill(int(pid), 15)
+    for _ in range(20):
+        with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", PORT), timeout=0.2):
+            time.sleep(0.1)
+            continue
+        break
+    ensure_server()
 
 
 def main():

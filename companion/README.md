@@ -5,8 +5,11 @@ small Python script (macOS or Linux, Python 3.8+, no packages to install) that y
 
 With it installed:
 
-- When a chat's first prompt links a GitHub issue or PR, or a Slack message, the link goes to the top of your
-  list with a 💬 chip for the chat.
+- A chat links itself to the first GitHub issue or PR, or Slack message, you send it. The link goes to the top of
+  your list, or the chat joins the task that already has it, with a 💬 chip for the chat. Once a chat is on a
+  task it stays there, so links you mention later don't move it.
+- To link any other chat, click +💬 on a task and pick from the chats you used in the last 7 days. They're named
+  the way Claude Code or OpenCode names them, including names you gave them.
 - Each prompt in a linked chat updates a sub-item saying what the chat is doing, such as "running the manual
   tests". This summary needs the `claude` CLI; without it, chats are still linked and show their status dot.
 - The chip's dot shows whether the chat is working (amber), ready for your review (green), or waiting for your
@@ -29,7 +32,11 @@ Or run `python3 companion/k2_todo.py install` from a checkout of this repo. `ins
 3. Copies the OpenCode plugin to `~/.config/opencode/plugins/k2-todo.js`.
 4. Starts the local server K2 reads from, `http://127.0.0.1:4767`. The hooks start it again whenever it isn't running.
 
-Restart open chats so they load the hooks. Run `install` again to update.
+Restart open chats so they load the hooks. Run `install` again to update; it restarts the server too. K2 says
+when the companion is older than it needs.
+
+K2 asks once before it connects to the companion: click **Allow** in the to-do list's Help guide. That access is
+optional, so K2 updates don't need everyone's approval.
 
 ## Commands
 
