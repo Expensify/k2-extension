@@ -105,6 +105,18 @@ function getItemLinks(item) {
 }
 
 /**
+ * Whether any item links to the URL or another URL for the same issue, PR, or Slack message
+ *
+ * @param {Object[]} items
+ * @param {String} url
+ * @returns {Object|undefined} The first item that does
+ */
+function findItemWithLink(items, url) {
+    const wanted = getLinkKey(url);
+    return _.find(items, item => _.some(getItemLinks(item), href => getLinkKey(href) === wanted));
+}
+
+/**
  * The first GitHub issue or PR the item links to, without anchors or query strings
  *
  * @param {Object} item
@@ -336,10 +348,7 @@ function setChatStatus(items, session, status, statusAt, parentID, chat) {
  */
 function addLink(items, {url, title, chat, status, statusAt}) {
     const next = cloneItems(items);
-    const wanted = getLinkKey(url);
-    const existing = _.find(next, item =>
-        _.some(getItemLinks(item), href => getLinkKey(href) === wanted),
-    );
+    const existing = findItemWithLink(next, url);
     if (existing) {
         if (!chat) {
             return next;
@@ -423,6 +432,7 @@ export {
     addLink,
     deleteItem,
     escapeHTML,
+    findItemWithLink,
     getBlockEnd,
     getGitHubShortName,
     getGitHubURL,

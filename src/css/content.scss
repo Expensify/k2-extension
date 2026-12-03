@@ -1161,3 +1161,262 @@ body.k2-page-active {
 body:not(.k2-page-active) .k2-dashboard-host {
     display: none;
 }
+
+// The to-do list at the top of the dashboard. Colors come from GitHub's theme variables so it follows dark mode.
+.k2-todo {
+    .k2-todo-actions {
+        align-items: center;
+        display: flex;
+        font-weight: normal;
+        gap: ($gutter * 2);
+    }
+
+    .k2-todo-sent {
+        font-size: 12px;
+    }
+
+    .k2-todo-body {
+        padding: ($gutter * 2);
+    }
+
+    .k2-todo-prompt {
+        color: var(--fgColor-muted, #656d76);
+        font-size: 12px;
+        margin: 0 0 $gutter;
+    }
+
+    .k2-todo-preview {
+        margin-bottom: ($gutter * 2);
+
+        pre {
+            background: var(--bgColor-muted, #f6f8fa);
+            border: 1px solid var(--borderColor-default, #d0d7de);
+            border-radius: 6px;
+            font-size: 12px;
+            margin-bottom: $gutter;
+            padding: ($gutter * 2);
+            white-space: pre-wrap;
+        }
+    }
+
+    .k2-todo-error {
+        margin-bottom: ($gutter * 2);
+        padding: ($gutter * 2);
+    }
+
+    .k2-todo-items {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+    }
+
+    .k2-todo-item {
+        align-items: flex-start;
+        border-radius: 6px;
+        display: flex;
+        gap: 6px;
+        padding: 2px 4px;
+
+        &:hover {
+            background: var(--bgColor-muted, #f6f8fa);
+        }
+
+        &[data-indent='1'] {
+            margin-left: 28px;
+        }
+
+        &[data-indent='2'] {
+            margin-left: 56px;
+        }
+
+        &.done .k2-todo-text {
+            color: var(--fgColor-muted, #656d76);
+            text-decoration: line-through;
+        }
+
+        &.drop-before {
+            box-shadow: inset 0 2px 0 var(--fgColor-accent, #0969da);
+        }
+
+        &.drop-after {
+            box-shadow: inset 0 -2px 0 var(--fgColor-accent, #0969da);
+        }
+
+        input[type='checkbox'] {
+            cursor: pointer;
+            flex: none;
+            margin: 4px 0 0;
+        }
+    }
+
+    .k2-todo-handle,
+    .k2-todo-delete {
+        color: var(--fgColor-muted, #656d76);
+        opacity: 0;
+        user-select: none;
+    }
+
+    .k2-todo-handle {
+        cursor: grab;
+        font-size: 11px;
+        padding-top: 3px;
+        width: 10px;
+    }
+
+    .k2-todo-delete {
+        background: none;
+        border: none;
+        cursor: pointer;
+        font-size: 15px;
+        line-height: 1;
+        padding: 2px 4px;
+    }
+
+    .k2-todo-item:hover,
+    .k2-todo-item:focus-within {
+        .k2-todo-handle,
+        .k2-todo-delete,
+        .k2-todo-priority.unset {
+            opacity: 1;
+        }
+    }
+
+    // A native select sits invisibly over the priority badge, so clicking the badge opens the menu
+    .k2-todo-priority {
+        flex: none;
+        min-width: 18px;
+        padding-top: 1px;
+        position: relative;
+
+        &.unset {
+            opacity: 0;
+        }
+
+        .label {
+            margin-right: 0;
+        }
+
+        select {
+            cursor: pointer;
+            inset: 0;
+            opacity: 0;
+            position: absolute;
+            width: 100%;
+        }
+    }
+
+    .k2-todo-priority-placeholder {
+        border: 1px dashed var(--borderColor-default, #d0d7de);
+        border-radius: 2em;
+        color: var(--fgColor-muted, #656d76);
+        display: inline-block;
+        font-size: 11px;
+        line-height: 16px;
+        text-align: center;
+        width: 18px;
+    }
+
+    .k2-todo-text {
+        flex: 1;
+        min-width: 0;
+        outline: none;
+        overflow-wrap: anywhere;
+
+        &:empty::before {
+            color: var(--fgColor-muted, #656d76);
+            content: 'New task';
+        }
+
+        a {
+            cursor: pointer;
+        }
+    }
+
+    .k2-todo-chat {
+        background: var(--bgColor-accent-muted, #ddf4ff);
+        border: none;
+        border-radius: 10px;
+        color: var(--fgColor-accent, #0969da);
+        cursor: pointer;
+        flex: none;
+        font-size: 12px;
+        margin-top: 1px;
+        padding: 1px 7px;
+        white-space: nowrap;
+
+        &:hover {
+            text-decoration: underline;
+        }
+
+        &.working .k2-todo-chat-dot {
+            animation: k2-todo-pulse 1.2s ease-in-out infinite;
+            background: #f5a623;
+        }
+
+        &.ready .k2-todo-chat-dot {
+            background: #34c759;
+        }
+
+        &.needs_input .k2-todo-chat-dot {
+            background: #ff3b30;
+        }
+
+        &.ready .k2-todo-chat-state,
+        &.needs_input .k2-todo-chat-state {
+            color: var(--fgColor-default, #1f2328);
+            font-weight: 600;
+        }
+    }
+
+    .k2-todo-chat-dot {
+        border-radius: 50%;
+        display: inline-block;
+        height: 7px;
+        margin-right: 5px;
+        vertical-align: 1px;
+        width: 7px;
+    }
+
+    .k2-todo-chat-state {
+        color: var(--fgColor-muted, #656d76);
+        margin-left: 4px;
+    }
+
+    .k2-todo-add {
+        margin-top: $gutter;
+        width: 100%;
+    }
+
+    .k2-todo-footer {
+        color: var(--fgColor-muted, #656d76);
+        font-size: 11px;
+        margin-top: $gutter;
+    }
+}
+
+@keyframes k2-todo-pulse {
+    50% {
+        opacity: 0.25;
+    }
+}
+
+// Shown on hover so the issue and PR lists stay quiet
+.k2-add-to-plan {
+    font-size: 11px;
+    margin-left: $gutter;
+    opacity: 0;
+
+    &.in-plan {
+        color: var(--fgColor-muted, #656d76) !important;
+        text-decoration: none !important;
+    }
+}
+
+.panel-item:hover .k2-add-to-plan,
+.k2-add-to-plan:focus {
+    opacity: 1;
+}
+
+.panel-item > .k2-add-to-plan {
+    float: right;
+}

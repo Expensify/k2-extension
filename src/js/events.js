@@ -136,6 +136,84 @@ async function getValidOAuthToken(request) {
     return {success: true, tokenData: tokenDataFromAuthData(authData)};
 }
 
+// The local companion that reports AI chat activity for the to-do list, see companion/README.md
+const COMPANION_URL = 'http://127.0.0.1:4767';
+
+/**
+ * Calls the to-do companion. The custom header keeps web pages from calling it, since they can't send it
+ * without a CORS preflight the companion never approves.
+ *
+ * @param {String} path
+ * @param {Object} [body] Sent as JSON in a POST
+ * @returns {Promise<Object>}
+ */
+function callCompanion(path, body) {
+    return fetch(`${COMPANION_URL}${path}`, {
+        method: body ? 'POST' : 'GET',
+        headers: {'X-K2-Todo': '1', 'Content-Type': 'application/json'},
+        body: body ? JSON.stringify(body) : undefined,
+    }).then(response => {
+        if (!response.ok) {
+            throw new Error(`Companion responded ${response.status}`);
+        }
+        return response.json();
+    });
+}
+
+/**
+ * @param {Number} milliseconds
+ * @returns {Promise<void>}
+ */
+function wait(milliseconds) {
+    return new Promise(resolve => {
+        setTimeout(resolve, milliseconds);
+    });
+}
+
+/**
+ * Asks a NewDot tab to send the 10am, retrying while a new tab loads
+ *
+ * @param {Number} tabID
+ * @param {String} html
+ * @param {Number} attempts
+ * @returns {Promise<Object|null>} null when the tab never answered
+ */
+async function askTabToSendToChronos(tabID, html, attempts) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
+        try {
+            // eslint-disable-next-line no-await-in-loop -- Each attempt waits for the tab to load, so they run in turn
+            return await ksBrowser.tabs.sendMessage(tabID, {action: 'k2-send-chronos', html});
+        } catch (error) {
+            // The tab has no K2 listener yet, either because it is still loading or was opened before K2 was installed
+            // eslint-disable-next-line no-await-in-loop -- Waits before the next attempt
+            await wait(500);
+        }
+    }
+    return null;
+}
+
+/**
+ * Sends the 10am from an open NewDot tab, or from a background tab opened just for this
+ *
+ * @param {String} html
+ * @returns {Promise<Object>}
+ */
+async function sendToChronos(html) {
+    const tabs = await ksBrowser.tabs.query({url: 'https://new.expensify.com/*'});
+    for (const tab of tabs) {
+        // eslint-disable-next-line no-await-in-loop -- Only one tab may send, or the 10am would be posted twice
+        const result = await askTabToSendToChronos(tab.id, html, 1);
+        if (result) {
+            return result;
+        }
+    }
+
+    const tab = await ksBrowser.tabs.create({url: 'https://new.expensify.com/', active: false});
+    const result = await askTabToSendToChronos(tab.id, html, 60);
+    await ksBrowser.tabs.remove(tab.id);
+    return result || {success: false, error: 'new.expensify.com did not load.'};
+}
+
 // Start navigation event publisher
 messenger.startNavEventPublisher();
 
@@ -177,6 +255,27 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
             });
 
         // Let the runtime know we'll send a response asynchronously
+        return true;
+    }
+
+    if (request.action === 'todo-companion-events') {
+        callCompanion(`/api/events?after=${request.after === null ? '' : request.after}`)
+            .then(result => sendResponse({isOnline: true, ...result}))
+            .catch(() => sendResponse({isOnline: false}));
+        return true;
+    }
+
+    if (request.action === 'todo-companion-list') {
+        callCompanion('/api/list', {items: request.items})
+            .then(() => sendResponse({isOnline: true}))
+            .catch(() => sendResponse({isOnline: false}));
+        return true;
+    }
+
+    if (request.action === 'send-10am') {
+        sendToChronos(request.html)
+            .then(sendResponse)
+            .catch(error => sendResponse({success: false, error: error.message}));
         return true;
     }
 

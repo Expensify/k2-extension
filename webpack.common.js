@@ -13,6 +13,7 @@ module.exports = env => {
             navigation: './src/js/navigation.js',
             content: './src/js/content.js',
             events: './src/js/events.js',
+            newdot: './src/js/newdot.js',
         },
         output: {
             filename: '[name].js',

@@ -9,7 +9,13 @@
         "128": "icon128.png"
     },
     "permissions": ["webNavigation", "storage", "identity"],
-    "host_permissions": ["*://api.github.com/*", "*://github.com/*", "https://ksv2.exfy.io/*"],
+    "host_permissions": [
+        "*://api.github.com/*",
+        "*://github.com/*",
+        "https://ksv2.exfy.io/*",
+        "http://127.0.0.1/*",
+        "https://new.expensify.com/*"
+    ],
     "content_scripts": [
         {
             "matches": ["*://*.github.com/*"],
@@ -20,6 +26,10 @@
         {
             "matches": ["*://*.github.com/*"],
             "js": ["content.js"]
+        },
+        {
+            "matches": ["https://new.expensify.com/*"],
+            "js": ["newdot.js"]
         }
     ],
     "background": {

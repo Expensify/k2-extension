@@ -569,6 +569,33 @@ function getIssueByURL(url) {
         .then(response => ({title: response.data.title, url: response.data.html_url}));
 }
 
+/**
+ * Get the labels of GitHub issues and PRs in one request. A PR also includes its body and the issues it closes,
+ * since its priority comes from the issues it addresses.
+ *
+ * @param {String[]} urls
+ * @returns {Promise<Array<Object|null>>} One result per URL, null for one the user can't see
+ */
+function getLabelsForURLs(urls) {
+    const fields = `
+        ... on Issue { labels(first: 50) { nodes { name } } }
+        ... on PullRequest {
+            body
+            closingIssuesReferences(first: 10) { nodes { url labels(first: 50) { nodes { name } } } }
+        }`;
+    const graphQLQuery = `query { ${_.map(urls, (url, index) => `r${index}: resource(url: ${JSON.stringify(url)}) { ${fields} }`).join('\n')} }`;
+    return getOctokit()
+        .graphql(graphQLQuery)
+        .catch(error => {
+            // GitHub answers the URLs it can resolve and reports the others, like private repos, as errors
+            if (error.data) {
+                return error.data;
+            }
+            throw error;
+        })
+        .then(data => _.map(urls, (url, index) => data[`r${index}`] || null));
+}
+
 function getCheckRuns(repo, headSHA) {
     return getOctokit().rest.checks.listForRef({
         owner: getRequestParams().owner,
@@ -934,6 +961,7 @@ export {
     getCurrentUser,
     getPullsByType,
     getIssueByURL,
+    getLabelsForURLs,
     getCurrentIssueDescription,
     getCurrentIssuePullRequests,
     setCurrentIssueBody,
