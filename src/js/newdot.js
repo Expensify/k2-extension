@@ -1,7 +1,7 @@
 import _ from 'underscore';
 import ksBrowser from './lib/browser';
 
-// Runs on new.expensify.com, where NewDot keeps the signed-in session, to send the user's 10am to Chronos.
+// Added to a new.expensify.com tab, where NewDot keeps the signed-in session, to send the user's 10am to Chronos.
 
 const CHRONOS_ACCOUNT_ID = '10027416';
 
@@ -134,14 +134,18 @@ async function sendToChronos(html) {
     }
 }
 
-ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
-    if (request.action !== 'k2-send-chronos') {
-        return false;
-    }
-    sendToChronos(request.html)
-        .then(sendResponse)
-        .catch(error => sendResponse({success: false, error: error.message}));
+// K2 adds this script to the tab each time it sends a 10am, so the tab only listens once
+if (!window.k2IsListeningForChronos) {
+    window.k2IsListeningForChronos = true;
+    ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
+        if (request.action !== 'k2-send-chronos') {
+            return false;
+        }
+        sendToChronos(request.html)
+            .then(sendResponse)
+            .catch(error => sendResponse({success: false, error: error.message}));
 
-    // Let the runtime know we'll send a response asynchronously
-    return true;
-});
+        // Let the runtime know we'll send a response asynchronously
+        return true;
+    });
+}

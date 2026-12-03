@@ -646,6 +646,58 @@ function addLink(items, {url, title, chat, status, statusAt}) {
 }
 
 /**
+ * The task a chat is on: the item that holds its link, or the task above the status note that does
+ *
+ * @param {Object[]} items
+ * @param {String} session
+ * @returns {Object|undefined}
+ */
+function getChatTask(items, session) {
+    const index = _.findIndex(items, item => _.some(item.chats, {session}));
+    if (index === -1) {
+        return undefined;
+    }
+    const parentIndex = items[index].auto ? getParentIndex(items, index) : -1;
+    return items[parentIndex === -1 ? index : parentIndex];
+}
+
+/**
+ * Links a chat the user picked in K2 to a task. A chat belongs to one task, so it leaves any other item it was
+ * on, and a status note that only held it goes too.
+ *
+ * @param {Object[]} items
+ * @param {String} id The task
+ * @param {Object} chat A recent chat from the companion: {session, client, cwd, state, stateAt, ...}
+ * @param {String} time HH:MM, shown on the chat's chip
+ * @returns {Object[]}
+ */
+function linkChat(items, id, chat, time) {
+    if (!_.some(items, {id})) {
+        return cloneItems(items);
+    }
+    const next = _.compact(
+        _.map(cloneItems(items), item => {
+            if (
+                item.auto &&
+                item.id !== id &&
+                _.isEqual(_.pluck(item.chats, 'session'), [chat.session])
+            ) {
+                return null;
+            }
+            return {...item, chats: _.reject(item.chats, {session: chat.session})};
+        }),
+    );
+    const linked = {
+        ..._.pick(chat, 'session', 'client', 'cwd', 'state', 'stateAt'),
+        time,
+    };
+    _.findWhere(next, {id}).chats.push(
+        _.omit(linked, value => value === null || value === undefined),
+    );
+    return next;
+}
+
+/**
  * Records whether a chat is working or waiting on the user on every link to it, unless a later event
  * already set it
  *
@@ -716,6 +768,7 @@ export {
     escapeHTML,
     findItemWithLink,
     getBlockEnd,
+    getChatTask,
     getDoneGroups,
     getDoneStart,
     getGitHubShortName,
@@ -725,6 +778,7 @@ export {
     getSectionName,
     insertItem,
     isHeading,
+    linkChat,
     moveBlock,
     sanitizeHTML,
     setChatState,

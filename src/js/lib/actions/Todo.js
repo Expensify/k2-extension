@@ -10,10 +10,25 @@ import * as TodoList from '../todo/todoList';
 // GitHub labels change rarely, so each issue's priority is looked up again after this long
 const PRIORITY_MAX_AGE_MS = 15 * 60 * 1000;
 
+// The oldest companion that has everything this version of K2 uses, such as the list of recent chats
+const REQUIRED_COMPANION_VERSION = 2;
+
+/**
+ * How the AI chat companion is doing: online, outdated (running, but needs updating), offline (not running), or
+ * needsPermission (K2 isn't allowed to connect to it yet)
+ */
+const COMPANION_STATUS = {
+    ONLINE: 'online',
+    OUTDATED: 'outdated',
+    OFFLINE: 'offline',
+    NEEDS_PERMISSION: 'needsPermission',
+};
+
 let items = [];
 let lastCompanionEvent = 0;
 let gitHubPriorities = {};
 let isCompanionOnline = false;
+let companionStatus = null;
 let isPolling = false;
 const listeners = new Set();
 
@@ -177,11 +192,11 @@ function addToPlan(url, title, issueURLs) {
 /**
  * Applies new AI chat events from the local companion
  *
- * @returns {Promise<Boolean>} Whether the companion is running
+ * @returns {Promise<String>} One of COMPANION_STATUS
  */
 function pollCompanion() {
     if (isPolling) {
-        return Promise.resolve(isCompanionOnline);
+        return Promise.resolve(companionStatus);
     }
     isPolling = true;
     return sendToBackground({action: 'todo-companion-events', after: lastCompanionEvent})
@@ -189,14 +204,22 @@ function pollCompanion() {
             const wasOnline = isCompanionOnline;
             isCompanionOnline = !!(response && response.isOnline);
             if (!isCompanionOnline) {
-                return false;
+                companionStatus =
+                    response && response.needsPermission
+                        ? COMPANION_STATUS.NEEDS_PERMISSION
+                        : COMPANION_STATUS.OFFLINE;
+                return companionStatus;
             }
+            companionStatus =
+                (response.version || 1) < REQUIRED_COMPANION_VERSION
+                    ? COMPANION_STATUS.OUTDATED
+                    : COMPANION_STATUS.ONLINE;
 
             // A smaller latest event number means the companion started a new event log, so read it from the start
             if (response.latest < lastCompanionEvent) {
                 lastCompanionEvent = 0;
                 ReactNativeOnyx.set(ONYXKEYS.TODO.COMPANION_EVENT, 0);
-                return true;
+                return companionStatus;
             }
             if (!wasOnline) {
                 sendToBackground({action: 'todo-companion-list', items});
@@ -208,11 +231,43 @@ function pollCompanion() {
                 lastCompanionEvent = response.latest;
                 ReactNativeOnyx.set(ONYXKEYS.TODO.COMPANION_EVENT, response.latest);
             }
-            return true;
+            return companionStatus;
         })
         .finally(() => {
             isPolling = false;
         });
+}
+
+/**
+ * The AI chats the companion saw in the last few days, newest first
+ *
+ * @returns {Promise<Object[]|null>} null when the companion can't be reached
+ */
+function getRecentChats() {
+    return sendToBackground({action: 'todo-companion-chats'}).then(response =>
+        response && response.chats ? response.chats : null,
+    );
+}
+
+/**
+ * Links a chat the user picked to a task
+ *
+ * @param {String} id
+ * @param {Object} chat One of getRecentChats()
+ */
+function linkChat(id, chat) {
+    const now = new Date();
+    const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    saveItems(TodoList.linkChat(items, id, chat, time));
+}
+
+/**
+ * Opens a K2 page in a new tab where the user can allow the site access a feature needs
+ *
+ * @param {String} feature companion or chronos
+ */
+function requestPermission(feature) {
+    sendToBackground({action: 'request-permission', feature});
 }
 
 /**
@@ -289,7 +344,7 @@ function formatPlan(isMarkdown) {
 /**
  * Sends today's plan to Chronos as the user's 10am, through new.expensify.com
  *
- * @returns {Promise<Object>} {success, url} or {success: false, error}
+ * @returns {Promise<Object>} {success, url}, or {success: false, error} or {success: false, needsPermission: true}
  */
 function send10am() {
     return sendToBackground({action: 'send-10am', html: formatPlan(false)}).then(
@@ -298,16 +353,20 @@ function send10am() {
 }
 
 export {
+    COMPANION_STATUS,
     addToPlan,
     deleteItem,
     dropEarlierDone,
     formatPlan,
     getItems,
+    getRecentChats,
     getToday,
     insertItem,
+    linkChat,
     moveBlock,
     pollCompanion,
     refreshGitHubPriorities,
+    requestPermission,
     send10am,
     shiftBlock,
     subscribe,

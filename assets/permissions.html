@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>K2 for GitHub</title>
+        <style>
+            body {
+                color: #1f2328;
+                font:
+                    15px/1.5 -apple-system,
+                    BlinkMacSystemFont,
+                    'Segoe UI',
+                    Helvetica,
+                    Arial,
+                    sans-serif;
+                margin: 64px auto;
+                max-width: 520px;
+                padding: 0 16px;
+            }
+            h1 {
+                font-size: 22px;
+            }
+            button {
+                background: #1f883d;
+                border: none;
+                border-radius: 6px;
+                color: #fff;
+                cursor: pointer;
+                font-size: 15px;
+                font-weight: 600;
+                padding: 8px 16px;
+            }
+            #result {
+                color: #656d76;
+            }
+            @media (prefers-color-scheme: dark) {
+                body {
+                    background: #0d1117;
+                    color: #e6edf3;
+                }
+                #result {
+                    color: #8d96a0;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <h1 id="title">K2 for GitHub</h1>
+        <p id="reason"></p>
+        <button type="button" id="allow">Allow</button>
+        <p id="result"></p>
+        <script src="permissions.js"></script>
+    </body>
+</html>

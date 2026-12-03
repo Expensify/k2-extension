@@ -354,6 +354,49 @@ describe('AI chat links', () => {
         ]);
     });
 
+    test('linking a chat from K2 moves it to the task, dropping the status note it leaves empty', () => {
+        const other = {session: 'other', client: 'claude', time: '08:00'};
+        let items = [
+            item('Slack ask'),
+            item('creating an issue', {indent: 1, auto: true, chats: [chat]}),
+            item('Issue', {chats: [other]}),
+            item('my note', {indent: 1, chats: [chat]}),
+        ];
+
+        items = TodoList.linkChat(
+            items,
+            'Issue',
+            {
+                ...chat,
+                title: 'iPad selection issue',
+                state: 'ready',
+                stateAt: '2026-12-03T09:10:00',
+                lastActive: '2026-12-03T09:10:00',
+            },
+            '14:30',
+        );
+        items = TodoList.linkChat(items, 'missing', other, '14:31');
+
+        expect(outline(items)).toEqual([
+            ['Slack ask', 0, false],
+            ['Issue', 0, false],
+            ['my note', 1, false],
+        ]);
+        expect(items[1].chats).toEqual([
+            other,
+            {...chat, time: '14:30', state: 'ready', stateAt: '2026-12-03T09:10:00'},
+        ]);
+        expect(items[2].chats).toEqual([]);
+        expect(TodoList.getChatTask(items, SESSION).id).toBe('Issue');
+        expect(TodoList.getChatTask(items, 'nowhere')).toBeUndefined();
+        expect(
+            TodoList.getChatTask(
+                [item('Task'), item('its status', {indent: 1, auto: true, chats: [chat]})],
+                SESSION,
+            ).id,
+        ).toBe('Task');
+    });
+
     test('state applies to every link of the chat unless a newer state was set', () => {
         let items = [
             item('A', {chats: [chat]}),

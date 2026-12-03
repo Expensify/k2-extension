@@ -1,15 +1,16 @@
 import React, {useState} from 'react';
 import PropTypes from 'prop-types';
+import * as Todo from '../../lib/actions/Todo';
 
 const propTypes = {
-    /** Whether the AI chat companion is running, or null while K2 is still checking */
-    isCompanionOnline: PropTypes.bool,
+    /** One of Todo.COMPANION_STATUS, or null while K2 is still checking */
+    companionStatus: PropTypes.string,
 
     /** Closes the guide */
     onClose: PropTypes.func.isRequired,
 };
 const defaultProps = {
-    isCompanionOnline: null,
+    companionStatus: null,
 };
 
 const COMPANION_URL = 'https://raw.githubusercontent.com/Expensify/k2-extension/main/companion';
@@ -55,33 +56,54 @@ function TodoGuide(props) {
                 </li>
                 <li>
                     <strong>Link your AI chats (optional).</strong> With the K2 companion installed,
-                    a Claude Code or OpenCode chat whose first prompt has a GitHub or Slack link
-                    shows on that task. Its chip shows whether the chat is working, ready, or
-                    waiting on you, and clicking it takes you back to the chat.{' '}
-                    {props.isCompanionOnline ? (
-                        <span className="k2-todo-guide-ok">The companion is running.</span>
+                    Claude Code (in VS Code or a terminal) and OpenCode chats show on your tasks. A
+                    chat links itself to the first GitHub issue, PR, or Slack message you send it,
+                    or click <strong>+💬</strong> on a task to pick one of your recent chats. Its
+                    chip shows whether the chat is working, ready, or waiting on you, and clicking
+                    it takes you back to the chat.
+                    {props.companionStatus === Todo.COMPANION_STATUS.ONLINE ? (
+                        <p className="k2-todo-guide-ok">The companion is running.</p>
                     ) : (
-                        <>
-                            To install it, run this in a terminal (macOS or Linux, Python 3):
-                            <code className="k2-todo-guide-command">{INSTALL_COMMAND}</code>
-                            <button
-                                type="button"
-                                className="btn btn-sm"
-                                onClick={copyInstallCommand}
-                            >
-                                Copy command
-                            </button>{' '}
-                            <a
-                                href={COMPANION_README_URL}
-                                target="_blank"
-                                rel="noreferrer noopener"
-                            >
-                                More about the companion
-                            </a>
-                            {copyResult && (
-                                <span className="k2-todo-guide-copied"> {copyResult}</span>
+                        <ol className="k2-todo-guide-steps">
+                            <li>
+                                {props.companionStatus === Todo.COMPANION_STATUS.OUTDATED
+                                    ? 'Your companion is out of date. Update it by running this in a terminal:'
+                                    : 'Install it by running this in a terminal (macOS or Linux, Python 3):'}
+                                <code className="k2-todo-guide-command">{INSTALL_COMMAND}</code>
+                                <button
+                                    type="button"
+                                    className="btn btn-sm"
+                                    onClick={copyInstallCommand}
+                                >
+                                    Copy command
+                                </button>{' '}
+                                <a
+                                    href={COMPANION_README_URL}
+                                    target="_blank"
+                                    rel="noreferrer noopener"
+                                >
+                                    More about the companion
+                                </a>
+                                {copyResult && (
+                                    <span className="k2-todo-guide-copied"> {copyResult}</span>
+                                )}
+                            </li>
+                            {props.companionStatus === Todo.COMPANION_STATUS.NEEDS_PERMISSION && (
+                                <li>
+                                    Let K2 connect to it:{' '}
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        onClick={() => Todo.requestPermission('companion')}
+                                    >
+                                        Allow
+                                    </button>
+                                </li>
                             )}
-                        </>
+                            <li>
+                                Restart chats that were open before, so they load the companion.
+                            </li>
+                        </ol>
                     )}
                 </li>
             </ol>

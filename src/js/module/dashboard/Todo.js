@@ -39,7 +39,7 @@ function getPlainText(html) {
 
 function TodoPanel(props) {
     const items = useSyncExternalStore(Todo.subscribe, Todo.getItems);
-    const [isCompanionOnline, setIsCompanionOnline] = useState(null);
+    const [companionStatus, setCompanionStatus] = useState(null);
     const [focusRequest, setFocusRequest] = useState(null);
     const [draggingID, setDraggingID] = useState(null);
     const [notice, setNotice] = useState('');
@@ -58,7 +58,7 @@ function TodoPanel(props) {
                 return;
             }
             Todo.dropEarlierDone();
-            Todo.pollCompanion().then(setIsCompanionOnline);
+            Todo.pollCompanion().then(setCompanionStatus);
         };
         poll();
         const interval = setInterval(poll, COMPANION_POLL_MS);
@@ -96,13 +96,15 @@ function TodoPanel(props) {
 
     function send() {
         setTenAM({isOpen: true, phase: 'sending'});
-        Todo.send10am().then(result =>
-            setTenAM(
-                result.success
-                    ? {isOpen: true, phase: 'sent', url: result.url}
-                    : {isOpen: true, phase: 'failed', error: result.error},
-            ),
-        );
+        Todo.send10am().then(result => {
+            if (result.success) {
+                setTenAM({isOpen: true, phase: 'sent', url: result.url});
+            } else if (result.needsPermission) {
+                setTenAM({isOpen: true, phase: 'needsPermission'});
+            } else {
+                setTenAM({isOpen: true, phase: 'failed', error: result.error});
+            }
+        });
     }
 
     function copy() {
@@ -142,6 +144,7 @@ function TodoPanel(props) {
                 draggingID={draggingID}
                 onDrag={setDraggingID}
                 onNotice={showNotice}
+                canLinkChats={companionStatus === Todo.COMPANION_STATUS.ONLINE}
             />
         );
     };
@@ -186,7 +189,7 @@ function TodoPanel(props) {
             <div className="k2-todo-body">
                 {isGuideShown ? (
                     <TodoGuide
-                        isCompanionOnline={isCompanionOnline}
+                        companionStatus={companionStatus}
                         onClose={() => {
                             setIsGuideOpen(false);
                             Preferences.dismissTodoGuide();
@@ -239,6 +242,19 @@ function TodoPanel(props) {
                                     Copied. Paste it in your Chronos chat.
                                 </span>
                             )}
+                            {tenAM.phase === 'needsPermission' && (
+                                <span className="k2-todo-preview-status">
+                                    K2 needs your OK to post on new.expensify.com.{' '}
+                                    <button
+                                        type="button"
+                                        className="btn-link"
+                                        onClick={() => Todo.requestPermission('chronos')}
+                                    >
+                                        Allow it
+                                    </button>
+                                    , then click Send to Chronos again.
+                                </span>
+                            )}
                             {tenAM.phase === 'failed' && (
                                 <span className="k2-todo-preview-status error">
                                     Couldn&apos;t send it: {tenAM.error} You can copy it instead.
@@ -284,18 +300,21 @@ function TodoPanel(props) {
                                 Enter: new task · Tab / Shift+Tab: indent · ⌥↑ / ⌥↓: move · drag ⋮⋮
                                 to reorder · ⌥-click a link to edit it
                             </span>
-                            {isCompanionOnline === false && (
-                                <span>
-                                    {' · '}
-                                    <button
-                                        type="button"
-                                        className="btn-link"
-                                        onClick={() => setIsGuideOpen(true)}
-                                    >
-                                        Link your AI chats to this list
-                                    </button>
-                                </span>
-                            )}
+                            {companionStatus &&
+                                companionStatus !== Todo.COMPANION_STATUS.ONLINE && (
+                                    <span>
+                                        {' · '}
+                                        <button
+                                            type="button"
+                                            className="btn-link"
+                                            onClick={() => setIsGuideOpen(true)}
+                                        >
+                                            {companionStatus === Todo.COMPANION_STATUS.OUTDATED
+                                                ? 'Update the AI chat companion'
+                                                : 'Link your AI chats to this list'}
+                                        </button>
+                                    </span>
+                                )}
                         </>
                     )}
                 </div>

@@ -139,6 +139,22 @@ async function getValidOAuthToken(request) {
 // The local companion that reports AI chat activity for the to-do list, see companion/README.md
 const COMPANION_URL = 'http://127.0.0.1:4767';
 
+// Site access the to-do list asks for only when someone uses the feature, from the page in permissions.html
+const OPTIONAL_ORIGINS = {
+    companion: ['http://127.0.0.1/*'],
+    chronos: ['https://new.expensify.com/*'],
+};
+
+/**
+ * @param {String} feature companion or chronos
+ * @returns {Promise<Boolean>}
+ */
+function hasPermission(feature) {
+    return Promise.resolve(
+        ksBrowser.permissions.contains({origins: OPTIONAL_ORIGINS[feature]}),
+    ).catch(() => false);
+}
+
 /**
  * Calls the to-do companion. The custom header keeps web pages from calling it, since they can't send it
  * without a CORS preflight the companion never approves.
@@ -171,6 +187,18 @@ function wait(milliseconds) {
 }
 
 /**
+ * Adds K2's NewDot script to a tab. It only runs there to send a 10am, so it isn't a content script.
+ *
+ * @param {Number} tabID
+ * @returns {Promise<void>}
+ */
+function injectNewDotScript(tabID) {
+    return Promise.resolve(
+        ksBrowser.scripting.executeScript({target: {tabId: tabID}, files: ['newdot.js']}),
+    ).then(() => undefined);
+}
+
+/**
  * Asks a NewDot tab to send the 10am, retrying while a new tab loads
  *
  * @param {Number} tabID
@@ -182,9 +210,11 @@ async function askTabToSendToChronos(tabID, html, attempts) {
     for (let attempt = 0; attempt < attempts; attempt++) {
         try {
             // eslint-disable-next-line no-await-in-loop -- Each attempt waits for the tab to load, so they run in turn
+            await injectNewDotScript(tabID);
+            // eslint-disable-next-line no-await-in-loop -- Sent once the script is in the tab
             return await ksBrowser.tabs.sendMessage(tabID, {action: 'k2-send-chronos', html});
         } catch (error) {
-            // The tab has no K2 listener yet, either because it is still loading or was opened before K2 was installed
+            // The tab is still loading, so the script couldn't be added or hasn't answered yet
             // eslint-disable-next-line no-await-in-loop -- Waits before the next attempt
             await wait(500);
         }
@@ -259,9 +289,15 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
 
     if (request.action === 'todo-companion-events') {
-        callCompanion(`/api/events?after=${request.after === null ? '' : request.after}`)
-            .then(result => sendResponse({isOnline: true, ...result}))
-            .catch(() => sendResponse({isOnline: false}));
+        hasPermission('companion').then(isAllowed => {
+            if (!isAllowed) {
+                sendResponse({isOnline: false, needsPermission: true});
+                return;
+            }
+            callCompanion(`/api/events?after=${request.after === null ? '' : request.after}`)
+                .then(result => sendResponse({isOnline: true, ...result}))
+                .catch(() => sendResponse({isOnline: false}));
+        });
         return true;
     }
 
@@ -272,10 +308,34 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
         return true;
     }
 
-    if (request.action === 'send-10am') {
-        sendToChronos(request.html)
+    if (request.action === 'todo-companion-chats') {
+        callCompanion('/api/chats')
             .then(sendResponse)
-            .catch(error => sendResponse({success: false, error: error.message}));
+            .catch(() => sendResponse(null));
+        return true;
+    }
+
+    if (request.action === 'request-permission') {
+        if (!OPTIONAL_ORIGINS[request.feature]) {
+            return false;
+        }
+        ksBrowser.tabs.create({
+            url: ksBrowser.runtime.getURL(`permissions.html?for=${request.feature}`),
+        });
+        sendResponse({success: true});
+        return false;
+    }
+
+    if (request.action === 'send-10am') {
+        hasPermission('chronos').then(isAllowed => {
+            if (!isAllowed) {
+                sendResponse({success: false, needsPermission: true});
+                return;
+            }
+            sendToChronos(request.html)
+                .then(sendResponse)
+                .catch(error => sendResponse({success: false, error: error.message}));
+        });
         return true;
     }
 

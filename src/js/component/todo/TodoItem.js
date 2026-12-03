@@ -1,10 +1,11 @@
-import React, {useLayoutEffect, useEffect, useRef} from 'react';
+import React, {useCallback, useLayoutEffect, useEffect, useRef, useState} from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
 import * as FormatPlan from '../../lib/todo/formatPlan';
 import * as TodoList from '../../lib/todo/todoList';
 import * as Todo from '../../lib/actions/Todo';
 import ChatChip from './ChatChip';
+import ChatPicker from './ChatPicker';
 
 const propTypes = {
     /** The to-do item */
@@ -19,6 +20,9 @@ const propTypes = {
 
     /** Whether the item is in the Done section, where items can't be added, nested, or reordered */
     isInDoneSection: PropTypes.bool,
+
+    /** Whether the AI chat companion is running, so a chat can be linked to this task */
+    canLinkChats: PropTypes.bool,
 
     /** The IDs of the items above and below this one, for moving the keyboard focus */
     previousID: PropTypes.string,
@@ -48,6 +52,7 @@ const propTypes = {
 
 const defaultProps = {
     isInDoneSection: false,
+    canLinkChats: false,
     previousID: null,
     nextID: null,
     focusRequest: null,
@@ -63,7 +68,9 @@ function TodoItem(props) {
     // Whether the user changed the text since it was last saved. Only their changes are saved, so leaving a row
     // never writes back text that a newer update, such as an AI chat's status, has replaced.
     const isDirty = useRef(false);
-    const [dropPosition, setDropPosition] = React.useState(null);
+    const [dropPosition, setDropPosition] = useState(null);
+    const [isPickingChat, setIsPickingChat] = useState(false);
+    const closeChatPicker = useCallback(() => setIsPickingChat(false), []);
     const {item} = props;
     const isHeading = TodoList.isHeading(item);
 
@@ -253,6 +260,20 @@ function TodoItem(props) {
             {_.map(item.chats, chat => (
                 <ChatChip key={chat.session} chat={chat} onNotice={props.onNotice} />
             ))}
+            {props.canLinkChats && !isHeading && !props.isInDoneSection && (
+                <button
+                    type="button"
+                    className={`k2-todo-link-chat${isPickingChat ? ' open' : ''}`}
+                    title="Link an AI chat to this task"
+                    aria-expanded={isPickingChat}
+                    // The picker closes on any press outside it, so this press shouldn't reopen it
+                    onMouseDown={event => isPickingChat && event.stopPropagation()}
+                    onClick={() => setIsPickingChat(!isPickingChat)}
+                >
+                    +💬
+                </button>
+            )}
+            {isPickingChat && <ChatPicker itemID={item.id} onClose={closeChatPicker} />}
             {!isHeading && (
                 <span
                     className={`k2-todo-priority${priority ? '' : ' unset'}`}

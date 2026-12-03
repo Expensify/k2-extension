@@ -1164,6 +1164,14 @@ body:not(.k2-page-active) .k2-dashboard-host {
 
 // The to-do list at the top of the dashboard. Colors come from GitHub's theme variables so it follows dark mode.
 .k2-todo {
+    // The chat picker opens below a task and may reach past the panel, so the panel doesn't clip what overflows
+    // it, and its title keeps the panel's rounded corners on its own
+    overflow: visible;
+
+    > .panel-title {
+        border-radius: 8px 8px 0 0;
+    }
+
     .k2-todo-actions {
         align-items: center;
         display: flex;
@@ -1215,6 +1223,11 @@ body:not(.k2-page-active) .k2-dashboard-host {
 
         .k2-todo-guide-ok {
             color: var(--fgColor-success, #1a7f37);
+            margin: 4px 0 0;
+        }
+
+        .k2-todo-guide-steps {
+            margin: 4px 0 0;
         }
 
         .k2-todo-guide-copied,
@@ -1316,8 +1329,13 @@ body:not(.k2-page-active) .k2-dashboard-host {
         }
     }
 
+    .k2-todo-item {
+        position: relative;
+    }
+
     .k2-todo-handle,
-    .k2-todo-delete {
+    .k2-todo-delete,
+    .k2-todo-link-chat {
         color: var(--fgColor-muted, #656d76);
         opacity: 0;
         user-select: none;
@@ -1343,8 +1361,91 @@ body:not(.k2-page-active) .k2-dashboard-host {
     .k2-todo-item:focus-within {
         .k2-todo-handle,
         .k2-todo-delete,
+        .k2-todo-link-chat,
         .k2-todo-priority.unset {
             opacity: 1;
+        }
+    }
+
+    .k2-todo-link-chat {
+        background: none;
+        border: none;
+        cursor: pointer;
+        flex: none;
+        font-size: 12px;
+        padding: 1px 4px;
+
+        &.open {
+            opacity: 1;
+        }
+    }
+
+    // Recent AI chats to link to a task, shown under the task's row
+    .k2-todo-chat-picker {
+        background: var(--overlay-bgColor, var(--bgColor-default, #fff));
+        border: 1px solid var(--borderColor-default, #d0d7de);
+        border-radius: 8px;
+        box-shadow: var(--shadow-floating-small, 0 8px 24px rgba(140, 149, 159, 0.2));
+        max-height: 360px;
+        overflow-y: auto;
+        position: absolute;
+        right: 0;
+        top: 100%;
+        width: 420px;
+        z-index: 20;
+
+        .k2-todo-chat-picker-heading {
+            border-bottom: 1px solid var(--borderColor-muted, #d8dee4);
+            font-size: 12px;
+            font-weight: 600;
+            padding: 8px 12px;
+        }
+
+        .k2-todo-chat-picker-message {
+            color: var(--fgColor-muted, #656d76);
+            font-size: 12px;
+            margin: 0;
+            padding: 8px 12px;
+        }
+
+        ul {
+            list-style: none;
+            margin: 0;
+            padding: 4px 0;
+        }
+
+        button {
+            background: none;
+            border: none;
+            color: inherit;
+            cursor: pointer;
+            display: block;
+            padding: 6px 12px;
+            text-align: left;
+            width: 100%;
+
+            &:hover:not(:disabled),
+            &:focus-visible {
+                background: var(--bgColor-muted, #f6f8fa);
+            }
+
+            &:disabled {
+                cursor: default;
+                opacity: 0.6;
+            }
+        }
+
+        .k2-todo-chat-picker-title {
+            display: block;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .k2-todo-chat-picker-details {
+            color: var(--fgColor-muted, #656d76);
+            display: block;
+            font-size: 12px;
         }
     }
 
