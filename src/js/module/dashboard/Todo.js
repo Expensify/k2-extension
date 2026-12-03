@@ -5,6 +5,8 @@ import {withOnyx} from 'react-native-onyx';
 import ONYXKEYS from '../../ONYXKEYS';
 import * as Todo from '../../lib/actions/Todo';
 import * as TodoList from '../../lib/todo/todoList';
+import * as Preferences from '../../lib/actions/Preferences';
+import TodoGuide from '../../component/todo/TodoGuide';
 import TodoItem from '../../component/todo/TodoItem';
 
 const propTypes = {
@@ -15,6 +17,9 @@ const propTypes = {
     preferences: PropTypes.shape({
         /** Whether the to-do list is shown */
         showTodo: PropTypes.bool,
+
+        /** Whether the user closed the getting-started guide */
+        todoGuideDismissed: PropTypes.bool,
     }),
 };
 const defaultProps = {
@@ -31,8 +36,6 @@ const COMPANION_POLL_MS = 2000;
 function getPlainText(html) {
     return new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html').body.textContent;
 }
-const COMPANION_SETUP_URL =
-    'https://github.com/Expensify/k2-extension/blob/main/companion/README.md';
 
 function TodoPanel(props) {
     const items = useSyncExternalStore(Todo.subscribe, Todo.getItems);
@@ -41,8 +44,10 @@ function TodoPanel(props) {
     const [draggingID, setDraggingID] = useState(null);
     const [notice, setNotice] = useState('');
     const [tenAM, setTenAM] = useState({isOpen: false, phase: 'idle'});
+    const [isGuideOpen, setIsGuideOpen] = useState(false);
     const noticeTimer = useRef(null);
     const isShown = props.preferences.showTodo !== false;
+    const isGuideShown = isGuideOpen || !props.preferences.todoGuideDismissed;
 
     useEffect(() => {
         if (!isShown) {
@@ -157,23 +162,42 @@ function TodoPanel(props) {
         <div className="panel k2-todo mb-3">
             <h3 className="panel-title panel-title-with-actions">
                 <span>To do</span>
-                <button
-                    type="button"
-                    className="btn btn-sm btn-primary"
-                    disabled={!items.length}
-                    aria-expanded={tenAM.isOpen}
-                    onClick={() => setTenAM({isOpen: !tenAM.isOpen, phase: 'idle'})}
-                >
-                    Preview 10am
-                </button>
+                <span className="k2-todo-actions">
+                    <button
+                        type="button"
+                        className="btn btn-sm"
+                        aria-expanded={isGuideShown}
+                        onClick={() => setIsGuideOpen(!isGuideShown)}
+                    >
+                        Help
+                    </button>
+                    <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        disabled={!items.length}
+                        aria-expanded={tenAM.isOpen}
+                        onClick={() => setTenAM({isOpen: !tenAM.isOpen, phase: 'idle'})}
+                    >
+                        Preview 10am
+                    </button>
+                </span>
             </h3>
 
             <div className="k2-todo-body">
-                <p className="k2-todo-prompt">
-                    Write your plan for the day in priority order and work through it from the top.
-                    Start a line with # to make a section, like <code># PR reviews</code>. Indented
-                    lines are notes for you, and stay out of your 10am. Checked tasks move to Done.
-                </p>
+                {isGuideShown ? (
+                    <TodoGuide
+                        isCompanionOnline={isCompanionOnline}
+                        onClose={() => {
+                            setIsGuideOpen(false);
+                            Preferences.dismissTodoGuide();
+                        }}
+                    />
+                ) : (
+                    <p className="k2-todo-prompt">
+                        Write your plan for the day, most important first, and work through it from
+                        the top. <code># PR reviews</code> starts a section, and Tab indents a note.
+                    </p>
+                )}
 
                 {tenAM.isOpen && (
                     <div className="k2-todo-preview">
@@ -263,13 +287,13 @@ function TodoPanel(props) {
                             {isCompanionOnline === false && (
                                 <span>
                                     {' · '}
-                                    <a
-                                        href={COMPANION_SETUP_URL}
-                                        target="_blank"
-                                        rel="noreferrer noopener"
+                                    <button
+                                        type="button"
+                                        className="btn-link"
+                                        onClick={() => setIsGuideOpen(true)}
                                     >
                                         Link your AI chats to this list
-                                    </a>
+                                    </button>
                                 </span>
                             )}
                         </>

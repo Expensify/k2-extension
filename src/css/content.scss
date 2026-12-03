@@ -1181,6 +1181,53 @@ body:not(.k2-page-active) .k2-dashboard-host {
         margin: 0 0 $gutter;
     }
 
+    .k2-todo-guide {
+        background: var(--bgColor-muted, #f6f8fa);
+        border: 1px solid var(--borderColor-default, #d0d7de);
+        border-radius: 6px;
+        margin-bottom: ($gutter * 2);
+        padding: ($gutter * 2);
+
+        h4 {
+            font-size: 14px;
+            margin: 0 0 $gutter;
+        }
+
+        ol {
+            margin: 0 0 ($gutter * 2);
+            padding-left: 20px;
+        }
+
+        li {
+            margin-bottom: $gutter;
+        }
+
+        code {
+            white-space: nowrap;
+        }
+
+        .k2-todo-guide-command {
+            display: block;
+            margin: 4px 0;
+            overflow-wrap: anywhere;
+            white-space: normal;
+        }
+
+        .k2-todo-guide-ok {
+            color: var(--fgColor-success, #1a7f37);
+        }
+
+        .k2-todo-guide-copied,
+        .k2-todo-guide-hint {
+            color: var(--fgColor-muted, #656d76);
+            font-size: 12px;
+        }
+
+        .k2-todo-guide-hint {
+            margin-left: $gutter;
+        }
+    }
+
     .k2-todo-preview {
         margin-bottom: ($gutter * 2);
 

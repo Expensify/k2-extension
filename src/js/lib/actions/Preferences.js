@@ -164,6 +164,13 @@ function setShowTodo(value) {
 }
 
 /**
+ * Records that the user closed the to-do list's getting-started guide, so it no longer opens on its own
+ */
+function dismissTodoGuide() {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {todoGuideDismissed: true});
+}
+
+/**
  * @param {Boolean} value
  */
 function setShouldShowPRNumbers(value) {
@@ -192,6 +199,7 @@ export {
     setAutoLoadMoreComments,
     getShowOpenAllButtons,
     setShowOpenAllButtons,
+    dismissTodoGuide,
     getShowTodo,
     setShowTodo,
     setShouldShowPRNumbers,
