@@ -593,5 +593,13 @@
         "rulesdir/no-use-state-initializer-functions": "error",
         "react/rules-of-hooks": "error",
         "react/exhaustive-deps": "warn"
-    }
+    },
+    "overrides": [
+        {
+            "files": ["tests/**"],
+            "env": {
+                "jest": true
+            }
+        }
+    ]
 }

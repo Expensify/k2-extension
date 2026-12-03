@@ -1,0 +1,437 @@
+import _ from 'underscore';
+
+/**
+ * The to-do list is a flat array of items in display order. An item's `indent` (0-2) nests it under the
+ * closest earlier item with a smaller indent, so an item and the items after it with a larger indent form
+ * a block that moves together.
+ *
+ * Item: {id, html, done, doneAt, indent, chats, auto, priority}
+ * Chat: {session, client, cwd, time, state, stateAt, statusAt}
+ */
+
+const MAX_INDENT = 2;
+const GITHUB_URL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(pull|issues)\/(\d+)/i;
+const SLACK_URL = /^https:\/\/[\w.-]+\.slack\.com\/archives\/([A-Z0-9]+)\/p(\d{16})/i;
+const BARE_URL = /https?:\/\/[^\s<>"]+/g;
+const SAFE_HREF = /^(https?:|vscode:|mailto:)/i;
+const INLINE_TAGS = {
+    B: 'b',
+    STRONG: 'b',
+    I: 'i',
+    EM: 'i',
+    S: 's',
+    DEL: 's',
+    STRIKE: 's',
+    CODE: 'code',
+};
+
+/**
+ * @param {String} text
+ * @returns {String}
+ */
+function escapeHTML(text) {
+    return text.replace(
+        /[&<>"]/g,
+        character => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[character],
+    );
+}
+
+/**
+ * @returns {String}
+ */
+function generateID() {
+    return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
+ * @param {String} [html]
+ * @param {Number} [indent]
+ * @param {Object[]} [chats]
+ * @returns {Object}
+ */
+function createItem(html = '', indent = 0, chats = []) {
+    return {id: generateID(), html, done: false, indent, chats};
+}
+
+/**
+ * @param {Object[]} items
+ * @returns {Object[]}
+ */
+function cloneItems(items) {
+    return _.map(items, item => ({...item, chats: _.map(item.chats, chat => ({...chat}))}));
+}
+
+/**
+ * The index just past the item's sub-items
+ *
+ * @param {Object[]} items
+ * @param {Number} index
+ * @returns {Number}
+ */
+function getBlockEnd(items, index) {
+    let end = index + 1;
+    while (end < items.length && items[end].indent > items[index].indent) {
+        end++;
+    }
+    return end;
+}
+
+/**
+ * Identifies the same issue, PR, or Slack message across URL variants like #top or ?thread_ts
+ *
+ * @param {String} url
+ * @returns {String}
+ */
+function getLinkKey(url) {
+    const github = url.match(GITHUB_URL);
+    if (github) {
+        return `github:${github[1].toLowerCase()}/${github[2].toLowerCase()}/${github[4]}`;
+    }
+    const slack = url.match(SLACK_URL);
+    if (slack) {
+        return `slack:${slack[1].toUpperCase()}/${slack[2]}`;
+    }
+    return `url:${url.split('#')[0].replace(/\/+$/, '')}`;
+}
+
+/**
+ * @param {Object} item
+ * @returns {String[]}
+ */
+function getItemLinks(item) {
+    return _.map([...item.html.matchAll(/href="([^"]*)"/g)], match =>
+        match[1].replace(/&amp;/g, '&'),
+    );
+}
+
+/**
+ * The first GitHub issue or PR the item links to, without anchors or query strings
+ *
+ * @param {Object} item
+ * @returns {String|null}
+ */
+function getGitHubURL(item) {
+    const match = _.find(_.map(getItemLinks(item), href => href.match(GITHUB_URL)));
+    return match ? match[0] : null;
+}
+
+/**
+ * A short name for a GitHub link, such as App#123
+ *
+ * @param {String} url
+ * @returns {String|null}
+ */
+function getGitHubShortName(url) {
+    const match = url.match(GITHUB_URL);
+    return match ? `${match[2]}#${match[4]}` : null;
+}
+
+/**
+ * Escapes text and turns bare URLs in it into links, naming GitHub links like App#123
+ *
+ * @param {String} text
+ * @returns {String}
+ */
+function linkify(text) {
+    let html = '';
+    let position = 0;
+    _.each([...text.matchAll(BARE_URL)], match => {
+        const url = match[0].replace(/[.,;:!?)\]]+$/, '');
+        html += escapeHTML(text.slice(position, match.index));
+        html += `<a href="${escapeHTML(url)}">${escapeHTML(getGitHubShortName(url) || url)}</a>`;
+        position = match.index + url.length;
+    });
+    return html + escapeHTML(text.slice(position));
+}
+
+/**
+ * Keeps text, safe links, and bold/italic/strikethrough/code from pasted or stored HTML, on one line
+ *
+ * @param {String} fragment
+ * @returns {String}
+ */
+function sanitizeHTML(fragment) {
+    const body = new DOMParser().parseFromString(`<body>${fragment}</body>`, 'text/html').body;
+    const walk = (node, isInLink) =>
+        _.map(node.childNodes, child => {
+            if (child.nodeType === 3) {
+                return isInLink ? escapeHTML(child.textContent) : linkify(child.textContent);
+            }
+            if (child.nodeType !== 1 || child.nodeName === 'SCRIPT' || child.nodeName === 'STYLE') {
+                return '';
+            }
+            if (child.nodeName === 'BR') {
+                return ' ';
+            }
+            const href = child.getAttribute('href') || '';
+            if (child.nodeName === 'A' && !isInLink && SAFE_HREF.test(href)) {
+                return `<a href="${escapeHTML(href)}">${walk(child, true)}</a>`;
+            }
+            const tag = INLINE_TAGS[child.nodeName];
+            const inner = walk(child, isInLink);
+            return tag && inner ? `<${tag}>${inner}</${tag}>` : inner;
+        }).join('');
+    return walk(body, false).replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * @param {Object[]} items
+ * @param {String|null} afterID Insert at the top when null
+ * @param {String} html
+ * @param {Number} indent
+ * @returns {{items: Object[], id: String}}
+ */
+function insertItem(items, afterID, html, indent) {
+    const next = cloneItems(items);
+    const item = createItem(sanitizeHTML(html), Math.max(0, Math.min(MAX_INDENT, indent)));
+    const index = afterID ? _.findIndex(next, {id: afterID}) + 1 : 0;
+    next.splice(index, 0, item);
+    return {items: next, id: item.id};
+}
+
+/**
+ * Applies edits to one item. Like Apple Notes, checking an item sinks it below its unchecked siblings, taking
+ * its sub-items along, and unchecking it moves it back above the checked ones.
+ *
+ * @param {Object[]} items
+ * @param {String} id
+ * @param {Object} changes Any of html, done, indent, priority
+ * @param {String} today YYYY-MM-DD, recorded as the day the item was checked
+ * @returns {Object[]}
+ */
+function updateItem(items, id, changes, today) {
+    const next = cloneItems(items);
+    const index = _.findIndex(next, {id});
+    if (index === -1) {
+        return next;
+    }
+    const item = next[index];
+    if (_.has(changes, 'html')) {
+        item.html = sanitizeHTML(changes.html);
+    }
+    if (_.has(changes, 'priority')) {
+        item.priority = changes.priority;
+    }
+    if (_.has(changes, 'done') && !!changes.done !== item.done) {
+        item.done = !!changes.done;
+        item.doneAt = item.done ? today : null;
+        const indent = item.indent;
+        let start = index;
+        while (start > 0 && next[start - 1].indent >= indent) {
+            start--;
+        }
+        const block = next.splice(index, getBlockEnd(next, index) - index);
+        let end = index;
+        while (end < next.length && next[end].indent >= indent) {
+            end++;
+        }
+        let target = end;
+        if (!item.done) {
+            const firstChecked = _.findIndex(
+                next.slice(start, end),
+                sibling => sibling.indent === indent && sibling.done,
+            );
+            target = firstChecked === -1 ? end : start + firstChecked;
+        }
+        next.splice(target, 0, ...block);
+    }
+    if (_.has(changes, 'indent')) {
+        item.indent = Math.max(0, Math.min(MAX_INDENT, changes.indent));
+    }
+    return next;
+}
+
+/**
+ * @param {Object[]} items
+ * @param {String} id
+ * @param {Number} index
+ * @returns {Object[]}
+ */
+function moveItem(items, id, index) {
+    const next = cloneItems(items);
+    const from = _.findIndex(next, {id});
+    if (from === -1) {
+        return next;
+    }
+    const [item] = next.splice(from, 1);
+    next.splice(Math.max(0, Math.min(next.length, index)), 0, item);
+    return next;
+}
+
+/**
+ * @param {Object[]} items
+ * @param {String} id
+ * @returns {Object[]}
+ */
+function deleteItem(items, id) {
+    return _.reject(cloneItems(items), {id});
+}
+
+/**
+ * Shows what an AI chat is doing in the indented sub-item that holds its chat link. That sub-item is created
+ * under the chat's task, or under `parentID` for a chat that isn't on the list yet. Statuses are summarized in
+ * parallel, so an older one that finishes last is ignored.
+ *
+ * @param {Object[]} items
+ * @param {String} session
+ * @param {String} status
+ * @param {String} statusAt
+ * @param {String} [parentID]
+ * @param {Object} [chat] The chat to link when it isn't on the list yet
+ * @returns {Object[]}
+ */
+function setChatStatus(items, session, status, statusAt, parentID, chat) {
+    const next = cloneItems(items);
+    let candidates = _.range(next.length);
+    const parentIndexForNewChat = parentID ? _.findIndex(next, {id: parentID}) : -1;
+    if (parentIndexForNewChat !== -1) {
+        candidates = _.range(parentIndexForNewChat, getBlockEnd(next, parentIndexForNewChat));
+    }
+    const holderIndex = _.find(candidates, index => _.some(next[index].chats, {session}));
+    const html = escapeHTML(status);
+
+    let parentIndex = parentIndexForNewChat;
+    let movingChat = chat ? {...chat, statusAt} : null;
+    if (holderIndex !== undefined) {
+        const holder = next[holderIndex];
+        movingChat = _.findWhere(holder.chats, {session});
+        if ((movingChat.statusAt || '') > statusAt) {
+            return next;
+        }
+        movingChat.statusAt = statusAt;
+        if (holder.auto) {
+            holder.html = html;
+            return holder.done ? updateItem(next, holder.id, {done: false}) : next;
+        }
+        holder.chats = _.without(holder.chats, movingChat);
+        parentIndex = holderIndex;
+    }
+    if (parentIndex === -1 || !movingChat) {
+        return next;
+    }
+
+    const indent = Math.min(MAX_INDENT, next[parentIndex].indent + 1);
+    const end = getBlockEnd(next, parentIndex);
+    const firstChecked = _.findIndex(
+        next.slice(parentIndex + 1, end),
+        sibling => sibling.indent === indent && sibling.done,
+    );
+    const statusItem = {...createItem(html, indent, [movingChat]), auto: true};
+    next.splice(firstChecked === -1 ? end : parentIndex + 1 + firstChecked, 0, statusItem);
+    return next;
+}
+
+/**
+ * Adds a link to the top of the list, or finds the item that already links to it. A chat is linked on that
+ * item, or with a status, on a sub-item saying what the chat is doing.
+ *
+ * @param {Object[]} items
+ * @param {Object} link
+ * @param {String} link.url
+ * @param {String} link.title
+ * @param {Object} [link.chat]
+ * @param {String} [link.status]
+ * @param {String} [link.statusAt]
+ * @returns {Object[]}
+ */
+function addLink(items, {url, title, chat, status, statusAt}) {
+    const next = cloneItems(items);
+    const wanted = getLinkKey(url);
+    const existing = _.find(next, item =>
+        _.some(getItemLinks(item), href => getLinkKey(href) === wanted),
+    );
+    if (existing) {
+        if (!chat) {
+            return next;
+        }
+        if (status) {
+            return setChatStatus(next, chat.session, status, statusAt, existing.id, chat);
+        }
+        if (!_.some(existing.chats, {session: chat.session})) {
+            existing.chats.push(chat);
+        }
+        return next;
+    }
+
+    const parent = createItem(
+        `<a href="${escapeHTML(url)}">${escapeHTML(title || getGitHubShortName(url) || url)}</a>`,
+        0,
+        chat && !status ? [chat] : [],
+    );
+    next.unshift(parent);
+    return chat && status
+        ? setChatStatus(next, chat.session, status, statusAt, parent.id, chat)
+        : next;
+}
+
+/**
+ * Records whether a chat is working or waiting on the user on every link to it, unless a later event
+ * already set it
+ *
+ * @param {Object[]} items
+ * @param {String} session
+ * @param {String} state working, ready, or needs_input
+ * @param {String} stateAt
+ * @returns {Object[]}
+ */
+function setChatState(items, session, state, stateAt) {
+    return _.map(items, item => ({
+        ...item,
+        chats: _.map(item.chats, chat =>
+            chat.session !== session || (chat.stateAt || '') > stateAt
+                ? {...chat}
+                : {...chat, state, stateAt},
+        ),
+    }));
+}
+
+/**
+ * Applies one event from the local AI chat companion
+ *
+ * @param {Object[]} items
+ * @param {Object} event
+ * @returns {Object[]}
+ */
+function applyCompanionEvent(items, event) {
+    const chat = event.session ? _.pick(event, 'session', 'client', 'cwd', 'time') : null;
+    switch (event.type) {
+        case 'link':
+            return addLink(items, {...event, chat});
+        case 'status':
+            return setChatStatus(items, event.session, event.status, event.statusAt);
+        case 'state':
+            return setChatState(items, event.session, event.state, event.stateAt);
+        case 'item': {
+            const item = {
+                ...createItem(
+                    sanitizeHTML(event.html),
+                    Math.max(0, Math.min(MAX_INDENT, event.indent || 0)),
+                    event.chats || [],
+                ),
+                done: !!event.done,
+                doneAt: event.done ? event.doneAt || null : null,
+            };
+            return [item, ...cloneItems(items)];
+        }
+        default:
+            return cloneItems(items);
+    }
+}
+
+export {
+    applyCompanionEvent,
+    addLink,
+    deleteItem,
+    escapeHTML,
+    getBlockEnd,
+    getGitHubShortName,
+    getGitHubURL,
+    getItemLinks,
+    getLinkKey,
+    insertItem,
+    moveItem,
+    sanitizeHTML,
+    setChatState,
+    setChatStatus,
+    updateItem,
+};
