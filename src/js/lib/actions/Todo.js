@@ -107,6 +107,24 @@ function sendToBackground(message) {
 }
 
 /**
+ * Opens a link from the list in a new tab. A GitHub issue or PR that's already open in a tab is shown there instead.
+ *
+ * @param {String} url
+ */
+function openLink(url) {
+    if (!TodoList.getGitHubShortName(url)) {
+        window.open(url, '_blank', 'noopener');
+        return;
+    }
+    sendToBackground({action: 'open-github-link', url}).then(response => {
+        if (response && response.success) {
+            return;
+        }
+        window.open(url, '_blank', 'noopener');
+    });
+}
+
+/**
  * Saves the list and shares it with the companion, which uses it to describe chats on the list
  *
  * @param {Object[]} nextItems
@@ -365,6 +383,7 @@ export {
     getToday,
     insertItem,
     linkChat,
+    openLink,
     pollCompanion,
     refreshGitHubPriorities,
     requestPermission,

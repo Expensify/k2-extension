@@ -1,3 +1,4 @@
+import _ from 'underscore';
 import * as messenger from './lib/messenger';
 import * as GitHubOAuth from './lib/GitHubOAuth';
 import ksBrowser from './lib/browser';
@@ -250,6 +251,45 @@ messenger.startNavEventPublisher();
 // Listen for OAuth events from content scripts. The background script owns
 // extension-wide OAuth storage and refresh coordination; messages wake the MV3
 // service worker when Chrome has suspended it.
+const GITHUB_ITEM_URL =
+    /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)(?=$|[/?#])/i;
+
+/**
+ * Switches to a tab that's already open on a GitHub issue or PR, preferring one in the sender's window, or opens
+ * the link in a new tab next to the sender. GitHub serves a PR at its issue URL too, so either URL matches, as
+ * does any page of it, like a PR's Files tab.
+ *
+ * @param {String} url
+ * @param {Object} [senderTab]
+ */
+async function openGitHubLink(url, senderTab) {
+    const getKey = tabURL => {
+        const match = (tabURL || '').match(GITHUB_ITEM_URL);
+        return match ? `${match[1].toLowerCase()}#${match[2]}` : null;
+    };
+    const key = getKey(url);
+    const tabs = await ksBrowser.tabs.query({url: '*://github.com/*'});
+    const openTabs = _.filter(tabs, tab => key && getKey(tab.url) === key);
+    const tab =
+        _.find(openTabs, openTab => senderTab && openTab.windowId === senderTab.windowId) ||
+        openTabs[0];
+    if (tab) {
+        await ksBrowser.tabs.update(tab.id, {active: true});
+        await ksBrowser.windows.update(tab.windowId, {focused: true});
+        return;
+    }
+    await ksBrowser.tabs.create(
+        senderTab
+            ? {
+                  url,
+                  windowId: senderTab.windowId,
+                  index: senderTab.index + 1,
+                  openerTabId: senderTab.id,
+              }
+            : {url},
+    );
+}
+
 ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.action === 'initiate-oauth') {
         GitHubOAuth.handleOAuthFlow()
@@ -324,6 +364,13 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
         });
         sendResponse({success: true});
         return false;
+    }
+
+    if (request.action === 'open-github-link') {
+        openGitHubLink(request.url, sender.tab)
+            .then(() => sendResponse({success: true}))
+            .catch(error => sendResponse({success: false, error: error.message}));
+        return true;
     }
 
     if (request.action === 'send-10am') {
