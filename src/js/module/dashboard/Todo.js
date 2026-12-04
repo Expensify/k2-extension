@@ -418,9 +418,9 @@ function TodoPanel(props) {
                     ) : (
                         <>
                             <span>
-                                Enter: new task · Tab / Shift+Tab: indent · ⌥↑ / ⌥↓: move · drag ⋮⋮
-                                to reorder · drag across tasks to select several, then Tab to indent
-                                them or drag to move them · ⌥-click a link to edit it
+                                Enter: new task · Tab / Shift+Tab: indent · drag ⋮⋮ to reorder ·
+                                drag across tasks to select several, then Tab to indent them or drag
+                                to move them · ⌥-click a link to edit it
                             </span>
                             {companionStatus &&
                                 companionStatus !== Todo.COMPANION_STATUS.ONLINE && (
