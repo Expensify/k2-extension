@@ -34,6 +34,14 @@ const defaultProps = {
     preferences: {},
 };
 
+// Shown the same way as on the issue rows above
+const PRIORITY_LABELS = [
+    {name: 'Hourly', letter: 'H'},
+    {name: 'Daily', letter: 'D'},
+    {name: 'Weekly', letter: 'W'},
+    {name: 'Monthly', letter: 'M'},
+];
+
 class ListPRsAssigned extends React.Component {
     constructor(props) {
         super(props);
@@ -138,13 +146,29 @@ class ListPRsAssigned extends React.Component {
                         {shouldGroupPRsByIssue && (
                             <h4 className="pr-issue-group-title">
                                 {group.issue ? (
-                                    <a
-                                        href={group.issue.url}
-                                        target="_blank"
-                                        rel="noreferrer noopener"
-                                    >
-                                        {group.issue.title}
-                                    </a>
+                                    <span className="pr-issue-group-issue">
+                                        {_.map(
+                                            _.filter(PRIORITY_LABELS, ({name}) =>
+                                                _.findWhere(group.issue.labels, {name}),
+                                            ),
+                                            ({name, letter}) => (
+                                                <span
+                                                    key={name}
+                                                    className={`label ${name.toLowerCase()}`}
+                                                    title={name}
+                                                >
+                                                    {letter}
+                                                </span>
+                                            ),
+                                        )}
+                                        <a
+                                            href={group.issue.url}
+                                            target="_blank"
+                                            rel="noreferrer noopener"
+                                        >
+                                            {group.issue.title}
+                                        </a>
+                                    </span>
                                 ) : (
                                     <span>No linked issue</span>
                                 )}

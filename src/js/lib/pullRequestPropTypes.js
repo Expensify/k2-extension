@@ -21,6 +21,9 @@ export default PropTypes.shape({
 
             /** The URL to the linked issue */
             url: PropTypes.string.isRequired,
+
+            /** The linked issue's labels, which include its priority */
+            labels: PropTypes.arrayOf(PropTypes.shape({name: PropTypes.string})),
         }),
     ),
 
