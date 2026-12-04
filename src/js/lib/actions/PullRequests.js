@@ -7,43 +7,49 @@ import ActionThrottle from '../ActionThrottle';
 import getPullRequestIssueURLs from '../getPullRequestIssueURLs';
 
 /**
- * Resolve each issue once, even when several PRs address it.
+ * Resolve each issue once, even when several PRs address it, with the labels that show its priority.
  *
  * @param {Object} prs
  * @returns {Promise<Object>}
  */
 function getLinkedIssues(prs) {
     const issueURLsByPR = _.mapObject(prs, getPullRequestIssueURLs);
-    const issuesByURL = {};
+
+    // Titles GitHub already sent with the PRs, for issues the lookup below can't resolve
+    const closingIssuesByURL = {};
     _.each(prs, pr => {
         _.each(pr.closingIssuesReferences && pr.closingIssuesReferences.nodes, issue => {
-            issuesByURL[issue.url.toLowerCase()] = issue;
+            closingIssuesByURL[issue.url.toLowerCase()] = issue;
         });
     });
 
     const issueURLs = _.uniq(_.flatten(_.values(issueURLsByPR)));
-    return Promise.all(
-        _.map(issueURLs, url => {
-            if (issuesByURL[url]) {
-                return Promise.resolve();
-            }
+    const lookup = issueURLs.length ? API.getIssuesByURL(issueURLs) : Promise.resolve([]);
+    return lookup
+        .catch(() => [])
+        .then(issues => {
+            const issuesByURL = {};
+            _.each(issueURLs, (url, index) => {
+                if (issues[index]) {
+                    issuesByURL[url] = issues[index];
+                    return;
+                }
 
-            return API.getIssueByURL(url)
-                .catch(() => {
-                    // Keep the issue link usable when its title is unavailable, including for private issues.
-                    const [, owner, repo, , number] = new URL(url).pathname.split('/');
-                    return {url, title: `${owner}/${repo} #${number}`};
-                })
-                .then(issue => {
-                    issuesByURL[url] = issue;
-                });
-        }),
-    ).then(() =>
-        _.mapObject(prs, pr => ({
-            ...pr,
-            linkedIssues: _.map(issueURLsByPR[pr.id], url => issuesByURL[url]),
-        })),
-    );
+                // Keep the issue link usable when its title is unavailable, including for private issues
+                const [, owner, repo, , number] = new URL(url).pathname.split('/');
+                issuesByURL[url] = {
+                    url,
+                    title: closingIssuesByURL[url]
+                        ? closingIssuesByURL[url].title
+                        : `${owner}/${repo} #${number}`,
+                    labels: [],
+                };
+            });
+            return _.mapObject(prs, pr => ({
+                ...pr,
+                linkedIssues: _.map(issueURLsByPR[pr.id], url => issuesByURL[url]),
+            }));
+        });
 }
 
 function getChecks(prs, onyxKey) {
