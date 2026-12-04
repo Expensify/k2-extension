@@ -728,23 +728,30 @@ function addToPlan(items, url, title, issueURLs) {
 
 /**
  * Adds a link to the top of the list, or finds the item that already links to it. A chat is linked on that
- * item, or with a status, on a sub-item saying what the chat is doing.
+ * item, or with a status, on a sub-item saying what the chat is doing. A chat the companion matched to a task
+ * without a link names the task by its ID instead.
  *
  * @param {Object[]} items
  * @param {Object} link
- * @param {String} link.url
- * @param {String} link.title
+ * @param {String} [link.url]
+ * @param {String} [link.itemID] The task to link the chat on, in place of a URL
+ * @param {String} [link.title]
  * @param {Object} [link.chat]
  * @param {String} [link.status]
  * @param {String} [link.statusAt]
  * @returns {Object[]}
  */
-function addLink(items, {url, title, chat, status, statusAt}) {
+function addLink(items, {url, itemID, title, chat, status, statusAt}) {
     const next = cloneItems(items);
-    if (!/^https?:/i.test(url)) {
+    if (!itemID && !/^https?:/i.test(url)) {
         return next;
     }
-    const existing = findItemWithLink(next, url);
+    const existing = itemID ? _.findWhere(next, {id: itemID}) : findItemWithLink(next, url);
+
+    // The task may have been deleted since the companion read the list
+    if (itemID && !existing) {
+        return next;
+    }
     if (existing) {
         if (!chat) {
             return next;

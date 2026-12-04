@@ -420,6 +420,32 @@ describe('AI chat links', () => {
         expect(items[2].chats).toEqual([chat]);
     });
 
+    test('a chat matched to a task without a link', () => {
+        let items = [item('Other'), item('Check GH notifications')];
+
+        items = TodoList.applyCompanionEvent(items, {
+            type: 'link',
+            itemID: 'Check GH notifications',
+            ...chat,
+            status: 'triaging GitHub notifications',
+            statusAt: '2026-12-04T07:30:00',
+        });
+        expect(outline(items)).toEqual([
+            ['Other', 0, false],
+            ['Check GH notifications', 0, false],
+            ['triaging GitHub notifications', 1, false],
+        ]);
+        expect(items[2].chats).toEqual([{...chat, statusAt: '2026-12-04T07:30:00'}]);
+
+        // A task deleted before the event arrives isn't added back
+        const unchanged = TodoList.applyCompanionEvent(items, {
+            type: 'link',
+            itemID: 'Deleted',
+            ...chat,
+        });
+        expect(outline(unchanged)).toEqual(outline(items));
+    });
+
     test('a new link with a status puts the chat on a status sub-item', () => {
         const url = 'https://github.com/Expensify/App/pull/107174';
 

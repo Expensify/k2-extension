@@ -42,7 +42,11 @@ VERSION = 2
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
+# The most open tasks offered when matching a chat that has no link to one of them
+MAX_MATCH_TASKS = 60
+
 GITHUB = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+)/(pull|issues)/(\d+)[^\s<>\"')\]]*", re.I)
+HEADING = re.compile(r"#{1,6}\s")
 SLACK = re.compile(r"https://[\w.-]+\.slack\.com/archives/([A-Z0-9]+)/p(\d{16})[^\s<>\"')\]]*", re.I)
 
 
@@ -148,6 +152,20 @@ def is_linked(session):
     return load_json(session_path(session), {}).get("linked") or chat_context(session) != (None, None)
 
 
+def open_tasks():
+    """The unchecked tasks and notes on the list K2 last shared, as (id, text), for matching a chat without a link.
+    Section headings, status sub-items, and anything in a checked task's block are left out."""
+    tasks = []
+    is_in_done_block = False
+    for item in load_json(STATE_DIR / "list.json", {}).get("items", []):
+        if item["indent"] == 0:
+            is_in_done_block = bool(item.get("done"))
+        text = plain_text(item["html"])
+        if text and not is_in_done_block and not item.get("done") and not item.get("auto") and not HEADING.match(text):
+            tasks.append((item["id"], text))
+    return tasks[:MAX_MATCH_TASKS]
+
+
 STATUS_INSTRUCTIONS = """You write the one-line status a person keeps under a task on their to-do list. It says what their AI coding agent is doing for them in one chat, based on their latest message to that agent.
 
 Write 2 to 8 words, starting lowercase with a present participle, with no trailing period and without "AI is" or "Claude is". Name the concrete action. Examples:
@@ -159,26 +177,32 @@ Write 2 to 8 words, starting lowercase with a present participle, with no traili
 
 Set keep to true and status to "" when there is a current status and the message does not change what the agent is working on, such as a short go-ahead, thanks, or a slash command with no request.
 
-When asked for a title, also write the to-do item for the linked task: a verb and the task in a few words, naming the person for a Slack ask, e.g. "Help Greg with the tag picker not saving". Otherwise set title to ""."""
+When asked for a title, also write the to-do item for the linked task: a verb and the task in a few words, naming the person for a Slack ask, e.g. "Help Greg with the tag picker not saving". Otherwise set title to "".
+
+When the request lists open tasks, set task to the number of the task the message starts work on. Only pick one when the message clearly names the same work, e.g. "/gh-notification-triage" starts "Check GH notifications". Otherwise set task to 0."""
 
 
-def summarize_prompt(prompt, task, previous, wants_title):
-    """Asks Haiku for the chat's new status line, and a task title when linking a new task.
-    Returns (status or None to keep the current one, title or None). Needs the claude CLI."""
+def summarize_prompt(prompt, task, previous, wants_title, tasks=()):
+    """Asks Haiku for the chat's new status line, a task title when linking a new task, and which of `tasks`, the
+    open (id, text) tasks, the chat is about. Returns (status or None to keep the current one, title or None,
+    matching task ID or None). Needs the claude CLI."""
     prompt = clean_prompt(prompt)
     claude = shutil.which("claude")
     if not prompt or not claude:
-        return None, None
+        return None, None, None
     request = (
         f"Task on the to-do list: {task or 'not added yet'}\n"
         f"Current status: {previous or 'none'}\n"
         f"Title wanted: {'yes' if wants_title else 'no'}\n\n"
         f"The person's latest message to the agent:\n<message>\n{prompt[:4000]}\n</message>"
     )
+    if tasks:
+        request += "\n\nOpen tasks:\n" + "\n".join(f"{number}. {text}" for number, (_, text) in enumerate(tasks, 1))
     schema = {
         "type": "object",
-        "properties": {"status": {"type": "string"}, "keep": {"type": "boolean"}, "title": {"type": "string"}},
-        "required": ["status", "keep", "title"],
+        "properties": {"status": {"type": "string"}, "keep": {"type": "boolean"}, "title": {"type": "string"},
+                       "task": {"type": "integer"}},
+        "required": ["status", "keep", "title", "task"],
     }
     try:
         result = subprocess.run(
@@ -191,10 +215,12 @@ def summarize_prompt(prompt, task, previous, wants_title):
         )
         output = json.loads(result.stdout).get("structured_output") or {}
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        return None, None
+        return None, None, None
     clean = lambda text: re.sub(r"\s+", " ", text or "").strip().rstrip(".")[:120] or None
     status = None if output.get("keep") else clean(output.get("status"))
-    return status, clean(output.get("title")) if wants_title else None
+    number = output.get("task")
+    task_id = tasks[number - 1][0] if isinstance(number, int) and 0 < number <= len(tasks) else None
+    return status, clean(output.get("title")) if wants_title else None, task_id
 
 
 def github_title(url):
@@ -219,10 +245,11 @@ def update_session(session, **fields):
     return state
 
 
-def link_chat(url, title, session, client, cwd, status=None, status_at=None):
-    """Adds the link to the top of the K2 list, with the chat linked on it when there is a session."""
+def link_chat(url, title, session, client, cwd, status=None, status_at=None, item_id=None):
+    """Adds the link to the top of the K2 list, with the chat linked on it when there is a session. With item_id,
+    links the chat on that task instead, and title is the task's text."""
     now = datetime.datetime.now()
-    event = {"type": "link", "url": url, "title": title}
+    event = {"type": "link", "itemID": item_id} if item_id else {"type": "link", "url": url, "title": title}
     if session:
         event.update({"session": session, "client": client, "cwd": cwd, "time": f"{now:%H:%M}"})
         if status:
@@ -321,10 +348,14 @@ def handle_prompt(session, client, cwd, prompt, in_background=True, transcript=N
 
     # Once a chat is on a task, links in later prompts are usually examples or side references, so it stays there.
     url = None if linked else first_work_link(prompt)
+
+    # A chat without a link may still start a task on the list, like "/gh-notification-triage" for "Check GH
+    # notifications". Only its first prompt is matched, so a chat about something else doesn't ask on every prompt.
+    tasks = open_tasks() if not linked and not url and not state.get("firstPrompt") else []
     update_session(session, id=session, seen=True, client=client, cwd=cwd,
                    firstPrompt=state.get("firstPrompt") or clean_prompt(prompt)[:200] or None,
                    **({"transcript": transcript} if transcript else {}))
-    if not url and not linked:
+    if not url and not linked and not tasks:
         return
 
     # Summarizing takes seconds, so finish after the hook returns to keep from delaying the prompt.
@@ -337,14 +368,18 @@ def handle_prompt(session, client, cwd, prompt, in_background=True, transcript=N
         os.dup2(log.fileno(), 1)
         os.dup2(log.fileno(), 2)
     try:
-        status, title = summarize_prompt(prompt, *chat_context(session), wants_title=bool(url))
-        print(f"{prompt_at[:16].replace('T', ' ')} {client} {session} {url or 'status'}: {status or '(kept)'}", flush=True)
-        if url:
+        status, title, task_id = summarize_prompt(prompt, *chat_context(session), wants_title=bool(url), tasks=tasks)
+        print(f"{prompt_at[:16].replace('T', ' ')} {client} {session} {url or task_id or 'status'}: {status or '(kept)'}",
+              flush=True)
+        if url or task_id:
             ensure_server()
-            link_chat(url, github_title(url) or title, session, client, cwd, status, prompt_at)
+            if url:
+                link_chat(url, github_title(url) or title, session, client, cwd, status, prompt_at)
+            else:
+                link_chat(None, dict(tasks)[task_id], session, client, cwd, status, prompt_at, item_id=task_id)
             # A short turn may already have ended, and then this older time leaves "ready" alone.
             set_state(session, "working", prompt_at)
-        elif status:
+        elif status and linked:
             update_session(session, status=status)
             append_event({"type": "status", "session": session, "status": status, "statusAt": prompt_at})
     except (OSError, ValueError, KeyError) as error:

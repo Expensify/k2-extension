@@ -78,7 +78,7 @@ class EventLogTest(CompanionTestCase):
 class ClaudeHookTest(CompanionTestCase):
     def test_first_prompt_link_links_the_chat_and_later_events_set_its_state(self):
         url = "https://github.com/Expensify/App/pull/107174"
-        with mock.patch.object(k2_todo, "summarize_prompt", return_value=("running the manual tests", "Test App#107174")):
+        with mock.patch.object(k2_todo, "summarize_prompt", return_value=("running the manual tests", "Test App#107174", None)):
             self.hook(hook_event_name="UserPromptSubmit", prompt=f"Please manually test {url}")
         self.hook(hook_event_name="PreToolUse", tool_name="AskUserQuestion")
         self.hook(hook_event_name="PostToolUse", tool_name="AskUserQuestion")
@@ -96,11 +96,11 @@ class ClaudeHookTest(CompanionTestCase):
 
     def test_an_unlinked_chat_links_on_its_first_work_link_and_then_stays_on_that_task(self):
         with mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": "cli"}):
-            with mock.patch.object(k2_todo, "summarize_prompt", return_value=(None, None)):
+            with mock.patch.object(k2_todo, "summarize_prompt", return_value=(None, None, None)):
                 self.hook(hook_event_name="UserPromptSubmit", prompt="What does this function do?")
                 self.assertEqual(self.events(), [])
                 self.hook(hook_event_name="UserPromptSubmit", prompt="Now look at https://github.com/Expensify/App/issues/5")
-            with mock.patch.object(k2_todo, "summarize_prompt", return_value=("checking CI", None)):
+            with mock.patch.object(k2_todo, "summarize_prompt", return_value=("checking CI", None, None)):
                 self.hook(hook_event_name="UserPromptSubmit", prompt="check CI on https://github.com/Expensify/App/issues/6")
 
         self.assertEqual(self.events(), [
@@ -109,6 +109,38 @@ class ClaudeHookTest(CompanionTestCase):
             {"type": "state", "session": SESSION, "state": "working"},
             {"type": "status", "session": SESSION, "status": "checking CI"},
         ])
+
+    def test_first_prompt_without_a_link_links_to_the_open_task_it_matches(self):
+        k2_todo.write_json(k2_todo.STATE_DIR / "list.json", {"items": [
+            {"id": "h", "html": "# PR reviews", "indent": 0, "done": False, "chats": []},
+            {"id": "n", "html": "Check <b>GH</b> notifications", "indent": 0, "done": False, "chats": []},
+            {"id": "s", "html": "reviewing a PR", "indent": 1, "done": False, "chats": [], "auto": True},
+            {"id": "d", "html": "Check Slack", "indent": 0, "done": True, "chats": []},
+            {"id": "dn", "html": "a note on a done task", "indent": 1, "done": False, "chats": []},
+        ]})
+        summarize = mock.Mock(return_value=("triaging GitHub notifications", None, "n"))
+        with mock.patch.object(k2_todo, "summarize_prompt", summarize):
+            self.hook(hook_event_name="UserPromptSubmit", prompt="/gh-notification-triage")
+            self.hook(hook_event_name="Stop")
+
+        self.assertEqual(summarize.call_args.kwargs["tasks"], [("n", "Check GH notifications")])
+        self.assertEqual(self.events(), [
+            {"type": "link", "itemID": "n", "session": SESSION, "client": "vscode", "cwd": "/repo", "status": "triaging GitHub notifications"},
+            {"type": "state", "session": SESSION, "state": "working"},
+            {"type": "state", "session": SESSION, "state": "ready"},
+        ])
+
+    def test_only_the_first_prompt_is_matched_to_a_task(self):
+        k2_todo.write_json(k2_todo.STATE_DIR / "list.json", {"items": [
+            {"id": "n", "html": "Check GH notifications", "indent": 0, "done": False, "chats": []},
+        ]})
+        summarize = mock.Mock(return_value=("explaining a function", None, None))
+        with mock.patch.object(k2_todo, "summarize_prompt", summarize):
+            self.hook(hook_event_name="UserPromptSubmit", prompt="What does this function do?")
+            self.hook(hook_event_name="UserPromptSubmit", prompt="And this one?")
+
+        self.assertEqual(summarize.call_count, 1)
+        self.assertEqual(self.events(), [])
 
     def test_unlinked_and_headless_chats_are_ignored(self):
         self.hook(hook_event_name="Stop")
@@ -127,7 +159,7 @@ class RecentChatsTest(CompanionTestCase):
             {"type": "custom-title", "customTitle": "iPad selection issue"},
         ]) + "\n")
         opencode = "ses_f6e0e5c80ffeOxh92wXkl39r57"
-        with mock.patch.object(k2_todo, "summarize_prompt", return_value=(None, None)):
+        with mock.patch.object(k2_todo, "summarize_prompt", return_value=(None, None, None)):
             self.hook(hook_event_name="UserPromptSubmit", transcript_path=str(transcript),
                       prompt="<ide_selection>x</ide_selection>  Why does the   picker close on iPad?")
             self.hook(hook_event_name="Notification", notification_type="permission_prompt")
@@ -154,7 +186,7 @@ class OpenCodeTest(CompanionTestCase):
     def test_opencode_prompts_and_states(self):
         session = "ses_f6e0e5c80ffeOxh92wXkl39r57"
         with mock.patch.object(k2_todo, "handle_prompt", side_effect=in_foreground):
-            with mock.patch.object(k2_todo, "summarize_prompt", return_value=(None, None)):
+            with mock.patch.object(k2_todo, "summarize_prompt", return_value=(None, None, None)):
                 k2_todo.opencode_event({"kind": "prompt", "session": session, "cwd": "/repo", "prompt": "Fix https://github.com/Expensify/App/issues/3"})
         k2_todo.opencode_event({"kind": "state", "session": session, "state": "needs_input"})
         k2_todo.opencode_event({"kind": "state", "session": "not-opencode", "state": "ready"})
