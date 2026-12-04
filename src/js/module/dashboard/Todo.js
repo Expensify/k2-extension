@@ -45,6 +45,10 @@ function TodoPanel(props) {
     const [notice, setNotice] = useState('');
     const [tenAM, setTenAM] = useState({isOpen: false, phase: 'idle'});
     const [isGuideOpen, setIsGuideOpen] = useState(false);
+
+    // Rows selected by dragging across them: from the row the drag started on to the row under the pointer
+    const [rowSelection, setRowSelection] = useState(null);
+    const listRef = useRef(null);
     const noticeTimer = useRef(null);
     const isShown = props.preferences.showTodo !== false;
     const isGuideShown = isGuideOpen || !props.preferences.todoGuideDismissed;
@@ -84,6 +88,37 @@ function TodoPanel(props) {
 
     useEffect(() => () => clearTimeout(noticeTimer.current), []);
 
+    // Tab and Shift+Tab indent the selected rows. Nothing is focused while rows are selected, so these listen on
+    // the page, before GitHub's own shortcuts. Any other key or click ends the selection.
+    useEffect(() => {
+        if (!rowSelection) {
+            return undefined;
+        }
+        const onKeyDown = event => {
+            if (event.key === 'Tab') {
+                event.preventDefault();
+                event.stopPropagation();
+                Todo.indentItems(
+                    TodoList.getRangeIDs(
+                        Todo.getItems(),
+                        rowSelection.anchorID,
+                        rowSelection.focusID,
+                    ),
+                    event.shiftKey ? -1 : 1,
+                );
+            } else if (!_.contains(['Shift', 'Alt', 'Control', 'Meta'], event.key)) {
+                setRowSelection(null);
+            }
+        };
+        const onMouseDown = () => setRowSelection(null);
+        document.addEventListener('keydown', onKeyDown, true);
+        document.addEventListener('mousedown', onMouseDown, true);
+        return () => {
+            document.removeEventListener('keydown', onKeyDown, true);
+            document.removeEventListener('mousedown', onMouseDown, true);
+        };
+    }, [rowSelection]);
+
     if (!isShown) {
         return null;
     }
@@ -92,6 +127,48 @@ function TodoPanel(props) {
         clearTimeout(noticeTimer.current);
         setNotice(message);
         noticeTimer.current = setTimeout(() => setNotice(''), 6000);
+    }
+
+    // Each row is edited on its own, and the browser keeps a text selection inside the row it started in. So a
+    // drag that crosses into another row selects whole rows instead.
+    function startRowSelection(event) {
+        const row = event.target.closest('.k2-todo-item');
+        if (
+            event.button !== 0 ||
+            !row ||
+            event.target.closest('.k2-todo-handle, input, select, button')
+        ) {
+            return;
+        }
+        const anchorID = row.dataset.id;
+        let isSelectingRows = false;
+        const onMouseMove = moveEvent => {
+            const overRow = moveEvent.target.closest('.k2-todo-item');
+            if (!overRow || !listRef.current || !listRef.current.contains(overRow)) {
+                return;
+            }
+            const focusID = overRow.dataset.id;
+            const next = focusID === anchorID ? null : {anchorID, focusID};
+            isSelectingRows = !!next;
+            setRowSelection(current =>
+                next && current && current.focusID === focusID ? current : next,
+            );
+        };
+        const onMouseUp = () => {
+            document.removeEventListener('mousemove', onMouseMove);
+            document.removeEventListener('mouseup', onMouseUp);
+            if (!isSelectingRows) {
+                return;
+            }
+            // Drops the hidden text selection left in the first row, so typing can't change it. This waits for
+            // the browser to finish handling the mouseup, which can still move the selection.
+            setTimeout(() => {
+                window.getSelection().removeAllRanges();
+                document.activeElement.blur();
+            });
+        };
+        document.addEventListener('mousemove', onMouseMove);
+        document.addEventListener('mouseup', onMouseUp);
     }
 
     function send() {
@@ -130,6 +207,9 @@ function TodoPanel(props) {
         draggingIndex === -1
             ? []
             : _.pluck(items.slice(draggingIndex, TodoList.getBlockEnd(items, draggingIndex)), 'id');
+    const selectedIDs = rowSelection
+        ? TodoList.getRangeIDs(items, rowSelection.anchorID, rowSelection.focusID)
+        : [];
     const renderItem = item => {
         const index = _.indexOf(rows, item);
         const isInDoneSection = index >= doneStart;
@@ -145,6 +225,7 @@ function TodoPanel(props) {
                 onRequestFocus={(id, isAtStart) => setFocusRequest(id ? {id, isAtStart} : null)}
                 draggingID={draggingID}
                 isInDraggedBlock={_.contains(draggedIDs, item.id)}
+                isSelected={_.contains(selectedIDs, item.id)}
                 onDrag={setDraggingID}
                 onNotice={showNotice}
                 canLinkChats={companionStatus === Todo.COMPANION_STATUS.ONLINE}
@@ -268,7 +349,14 @@ function TodoPanel(props) {
                     </div>
                 )}
 
-                <ul className="k2-todo-items">{_.map(items.slice(0, doneStart), renderItem)}</ul>
+                {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Selecting rows by dragging is a mouse shortcut. From the keyboard, each row indents with Tab. */}
+                <ul
+                    ref={listRef}
+                    className={`k2-todo-items${selectedIDs.length ? ' selecting-rows' : ''}`}
+                    onMouseDown={startRowSelection}
+                >
+                    {_.map(items.slice(0, doneStart), renderItem)}
+                </ul>
 
                 <input
                     className="form-control input-sm k2-todo-add"
@@ -301,8 +389,9 @@ function TodoPanel(props) {
                     ) : (
                         <>
                             <span>
-                                Enter: new task · Tab / Shift+Tab: indent · ⌥↑ / ⌥↓: move · drag ⋮⋮
-                                to reorder · ⌥-click a link to edit it
+                                Enter: new task · Tab / Shift+Tab: indent, or drag across tasks to
+                                indent several · ⌥↑ / ⌥↓: move · drag ⋮⋮ to reorder · ⌥-click a link
+                                to edit it
                             </span>
                             {companionStatus &&
                                 companionStatus !== Todo.COMPANION_STATUS.ONLINE && (

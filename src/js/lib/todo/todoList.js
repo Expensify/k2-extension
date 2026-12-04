@@ -498,6 +498,41 @@ function updateItem(items, id, changes, today) {
 }
 
 /**
+ * The IDs of the unchecked items from one item to another, in list order, for a selection of rows
+ *
+ * @param {Object[]} items
+ * @param {String} fromID
+ * @param {String} toID
+ * @returns {String[]}
+ */
+function getRangeIDs(items, fromID, toID) {
+    const toDoItems = items.slice(0, getDoneStart(items));
+    const from = _.findIndex(toDoItems, {id: fromID});
+    const to = _.findIndex(toDoItems, {id: toID});
+    if (from === -1 || to === -1) {
+        return [];
+    }
+    return _.pluck(toDoItems.slice(Math.min(from, to), Math.max(from, to) + 1), 'id');
+}
+
+/**
+ * Indents or outdents each of the listed items by `shift`, like Tab on a selection of rows. Section headings
+ * stay top-level.
+ *
+ * @param {Object[]} items
+ * @param {String[]} ids
+ * @param {Number} shift
+ * @returns {Object[]}
+ */
+function indentItems(items, ids, shift) {
+    return _.map(cloneItems(items), item =>
+        _.contains(ids, item.id) && !isHeading(item)
+            ? {...item, indent: Math.max(0, Math.min(MAX_INDENT, item.indent + shift))}
+            : item,
+    );
+}
+
+/**
  * Moves an item with its sub-items so it sits just before another item, or at the end
  *
  * @param {Object[]} items
@@ -864,8 +899,10 @@ export {
     getGitHubShortName,
     getGitHubURL,
     getItemLinks,
+    getRangeIDs,
     getLinkKey,
     getSectionName,
+    indentItems,
     insertItem,
     isHeading,
     isTask,

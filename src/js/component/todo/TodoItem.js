@@ -24,6 +24,9 @@ const propTypes = {
     /** Whether this item moves with the item being dragged, as it or one of its sub-items */
     isInDraggedBlock: PropTypes.bool,
 
+    /** Whether this item is one of several rows selected by dragging across them */
+    isSelected: PropTypes.bool,
+
     /** Whether the AI chat companion is running, so a chat can be linked to this task */
     canLinkChats: PropTypes.bool,
 
@@ -56,6 +59,7 @@ const propTypes = {
 const defaultProps = {
     isInDoneSection: false,
     isInDraggedBlock: false,
+    isSelected: false,
     canLinkChats: false,
     previousID: null,
     nextID: null,
@@ -219,7 +223,8 @@ function TodoItem(props) {
 
     return (
         <li
-            className={`k2-todo-item${item.done ? ' done' : ''}${isHeading ? ' heading' : ''}${props.isInDraggedBlock ? ' dragging' : ''}${dropPosition ? ` drop-${dropPosition}` : ''}`}
+            className={`k2-todo-item${item.done ? ' done' : ''}${isHeading ? ' heading' : ''}${props.isSelected ? ' selected' : ''}${props.isInDraggedBlock ? ' dragging' : ''}${dropPosition ? ` drop-${dropPosition}` : ''}`}
+            data-id={item.id}
             data-indent={item.indent || 0}
             onDragOver={onDragOver}
             onDragLeave={() => setDropPosition(null)}

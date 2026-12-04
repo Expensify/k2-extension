@@ -1327,6 +1327,11 @@ body:not(.k2-page-active) .k2-dashboard-host {
             text-decoration: line-through;
         }
 
+        &.selected,
+        &.selected:hover {
+            background: var(--bgColor-accent-muted, #ddf4ff);
+        }
+
         // The item being dragged and its sub-items, which move with it
         &.dragging {
             opacity: 0.4;
@@ -1349,6 +1354,15 @@ body:not(.k2-page-active) .k2-dashboard-host {
 
     .k2-todo-item {
         position: relative;
+    }
+
+    // While whole rows are selected, the text selection the browser keeps in the first row is hidden
+    .k2-todo-items.selecting-rows {
+        caret-color: transparent;
+
+        ::selection {
+            background: transparent;
+        }
     }
 
     .k2-todo-handle,

@@ -46,6 +46,43 @@ describe('editing', () => {
         expect(TodoList.getSectionName('## <b>PR</b> reviews')).toBe('<b>PR</b> reviews');
     });
 
+    test('indenting several selected rows', () => {
+        let items = [
+            item('# PR reviews'),
+            item('A', {indent: 1}),
+            item('a note', {indent: 2}),
+            item('B'),
+            item('C', {indent: 3}),
+            item('Untouched'),
+            item('Finished', {done: true}),
+        ];
+
+        // Dragging up from C to the heading selects the rows between them, and a range can't reach into Done
+        expect(TodoList.getRangeIDs(items, 'C', '# PR reviews')).toEqual([
+            '# PR reviews',
+            'A',
+            'a note',
+            'B',
+            'C',
+        ]);
+        expect(TodoList.getRangeIDs(items, 'B', 'Finished')).toEqual([]);
+
+        items = TodoList.indentItems(items, TodoList.getRangeIDs(items, 'C', '# PR reviews'), 1);
+        expect(outline(items)).toEqual([
+            ['# PR reviews', 0, false],
+            ['A', 2, false],
+            ['a note', 3, false],
+            ['B', 1, false],
+            ['C', 3, false],
+            ['Untouched', 0, false],
+            ['Finished', 0, true],
+        ]);
+
+        items = TodoList.indentItems(items, ['A', 'a note', 'B'], -1);
+        items = TodoList.indentItems(items, ['B'], -1);
+        expect(_.pluck(items, 'indent')).toEqual([0, 1, 2, 0, 3, 0, 0]);
+    });
+
     test('checked tasks move to Done, and show there under their section in list order', () => {
         let items = [
             item('Urgent'),

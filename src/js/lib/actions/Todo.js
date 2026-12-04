@@ -170,6 +170,14 @@ function updateItem(id, changes) {
 }
 
 /**
+ * @param {String[]} ids
+ * @param {Number} shift 1 to indent, -1 to outdent
+ */
+function indentItems(ids, shift) {
+    saveItems(TodoList.indentItems(items, ids, shift));
+}
+
+/**
  * Moves a dragged item with its sub-items next to the item it was dropped on
  *
  * @param {String} id
@@ -381,6 +389,7 @@ export {
     getItems,
     getRecentChats,
     getToday,
+    indentItems,
     insertItem,
     linkChat,
     openLink,
