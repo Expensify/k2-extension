@@ -293,15 +293,15 @@ describe('moving', () => {
             item('D'),
             item('d note', {indent: 1}),
         ];
-        items = TodoList.dropBlock(items, 'C', 'B', true);
+        items = TodoList.dropRows(items, ['C'], 'B', true);
         expect(order()).toEqual(['B', 'b note', 'C', 'D', 'd note']);
-        items = TodoList.dropBlock(items, 'C', 'd note', true);
+        items = TodoList.dropRows(items, ['C'], 'd note', true);
         expect(order()).toEqual(['B', 'b note', 'D', 'd note', 'C']);
-        items = TodoList.dropBlock(items, 'D', 'b note', false);
+        items = TodoList.dropRows(items, ['D'], 'b note', false);
         expect(order()).toEqual(['D', 'd note', 'B', 'b note', 'C']);
 
         // A note can still be dropped between other notes
-        items = TodoList.dropBlock(items, 'd note', 'b note', false);
+        items = TodoList.dropRows(items, ['d note'], 'b note', false);
         expect(order()).toEqual(['D', 'B', 'd note', 'b note', 'C']);
 
         // A task dropped next to a section's task joins the section, and one dropped next to a top-level task leaves it
@@ -314,7 +314,7 @@ describe('moving', () => {
             item('PR 2', {indent: 1}),
             item('Later'),
         ];
-        items = TodoList.dropBlock(items, 'Triage', 'pr note', true);
+        items = TodoList.dropRows(items, ['Triage'], 'pr note', true);
         expect(outline(items)).toEqual([
             ['# Update PRs', 0, false],
             ['PR 1', 1, false],
@@ -324,15 +324,15 @@ describe('moving', () => {
             ['PR 2', 1, false],
             ['Later', 0, false],
         ]);
-        items = TodoList.dropBlock(items, 'PR 1', 'Later', true);
+        items = TodoList.dropRows(items, ['PR 1'], 'Later', true);
         expect(outline(items).slice(-2)).toEqual([
             ['PR 1', 0, false],
             ['pr note', 1, false],
         ]);
 
         // Dropped just below a heading, a task becomes the section's first task; just above it, it's outside
-        items = TodoList.dropBlock(items, 'Later', '# Update PRs', true);
-        items = TodoList.dropBlock(items, 'PR 2', '# Update PRs', false);
+        items = TodoList.dropRows(items, ['Later'], '# Update PRs', true);
+        items = TodoList.dropRows(items, ['PR 2'], '# Update PRs', false);
         expect(outline(items)).toEqual([
             ['PR 2', 0, false],
             ['# Update PRs', 0, false],
@@ -344,7 +344,7 @@ describe('moving', () => {
         ]);
 
         // A dragged heading takes its section's tasks with it, and ⌥↑/⌥↓ keep a task inside its section
-        items = TodoList.dropBlock(items, '# Update PRs', 'pr note', true);
+        items = TodoList.dropRows(items, ['# Update PRs'], 'pr note', true);
         expect(order()).toEqual([
             'PR 2',
             'PR 1',
@@ -365,6 +365,41 @@ describe('moving', () => {
             'Triage',
             'triage note',
         ]);
+
+        // Several selected rows move together with their notes, in order, keeping their levels relative to each other
+        items = [
+            item('A'),
+            item('B'),
+            item('b note', {indent: 1}),
+            item('C'),
+            item('# Section'),
+            item('S1', {indent: 1}),
+            item('Later'),
+        ];
+        items = TodoList.dropRows(items, ['B', 'C'], 'Later', true);
+        expect(outline(items)).toEqual([
+            ['A', 0, false],
+            ['# Section', 0, false],
+            ['S1', 1, false],
+            ['Later', 0, false],
+            ['B', 0, false],
+            ['b note', 1, false],
+            ['C', 0, false],
+        ]);
+        items = TodoList.dropRows(items, ['B', 'b note', 'C'], 'S1', true);
+        expect(outline(items)).toEqual([
+            ['A', 0, false],
+            ['# Section', 0, false],
+            ['S1', 1, false],
+            ['B', 1, false],
+            ['b note', 2, false],
+            ['C', 1, false],
+            ['Later', 0, false],
+        ]);
+
+        // A drop on one of the moving rows, or right next to them, leaves the list as it is
+        expect(TodoList.dropRows(items, ['B', 'C'], 'b note', true)).toEqual(items);
+        expect(TodoList.dropRows(items, ['B', 'C'], 'S1', true)).toEqual(items);
 
         // Moving down never carries an item into the Done section
         items = [item('Q'), item('q', {indent: 1}), item('R'), item('P'), item('c', {indent: 1})];

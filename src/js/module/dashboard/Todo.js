@@ -41,7 +41,7 @@ function TodoPanel(props) {
     const items = useSyncExternalStore(Todo.subscribe, Todo.getItems);
     const [companionStatus, setCompanionStatus] = useState(null);
     const [focusRequest, setFocusRequest] = useState(null);
-    const [draggingID, setDraggingID] = useState(null);
+    const [draggingIDs, setDraggingIDs] = useState([]);
     const [notice, setNotice] = useState('');
     const [tenAM, setTenAM] = useState({isOpen: false, phase: 'idle'});
     const [isGuideOpen, setIsGuideOpen] = useState(false);
@@ -89,7 +89,9 @@ function TodoPanel(props) {
     useEffect(() => () => clearTimeout(noticeTimer.current), []);
 
     // Tab and Shift+Tab indent the selected rows. Nothing is focused while rows are selected, so these listen on
-    // the page, before GitHub's own shortcuts. Any other key or click ends the selection.
+    // the page, before GitHub's own shortcuts. Any other key or click ends the selection. A press on a selected
+    // row may start dragging the selection, so there the selection ends on the click instead, which also puts
+    // the caret in that row.
     useEffect(() => {
         if (!rowSelection) {
             return undefined;
@@ -110,12 +112,31 @@ function TodoPanel(props) {
                 setRowSelection(null);
             }
         };
-        const onMouseDown = () => setRowSelection(null);
+        const onMouseDown = event => {
+            if (
+                event.button === 0 &&
+                event.target.closest('.k2-todo-item.selected') &&
+                !event.target.closest('input, select, button, a')
+            ) {
+                return;
+            }
+            setRowSelection(null);
+        };
+        const onClick = event => {
+            const row = event.target.closest('.k2-todo-item.selected');
+            if (!row) {
+                return;
+            }
+            setRowSelection(null);
+            setFocusRequest({id: row.dataset.id, isAtStart: false});
+        };
         document.addEventListener('keydown', onKeyDown, true);
         document.addEventListener('mousedown', onMouseDown, true);
+        document.addEventListener('click', onClick, true);
         return () => {
             document.removeEventListener('keydown', onKeyDown, true);
             document.removeEventListener('mousedown', onMouseDown, true);
+            document.removeEventListener('click', onClick, true);
         };
     }, [rowSelection]);
 
@@ -143,7 +164,7 @@ function TodoPanel(props) {
         if (
             event.button !== 0 ||
             !row ||
-            event.target.closest('.k2-todo-handle, input, select, button')
+            event.target.closest('.k2-todo-handle, .k2-todo-item.selected, input, select, button')
         ) {
             return;
         }
@@ -209,11 +230,7 @@ function TodoPanel(props) {
         ),
     ];
     const lastToDoID = doneStart ? items[doneStart - 1].id : null;
-    const draggingIndex = draggingID ? _.findIndex(items, {id: draggingID}) : -1;
-    const draggedIDs =
-        draggingIndex === -1
-            ? []
-            : _.pluck(items.slice(draggingIndex, TodoList.getBlockEnd(items, draggingIndex)), 'id');
+    const draggedIDs = TodoList.getMovingIDs(items, draggingIDs);
     const selectedIDs = rowSelection
         ? TodoList.getRangeIDs(items, rowSelection.anchorID, rowSelection.focusID)
         : [];
@@ -230,10 +247,16 @@ function TodoPanel(props) {
                 gitHubPriorities={props.gitHubPriorities}
                 focusRequest={focusRequest}
                 onRequestFocus={(id, isAtStart) => setFocusRequest(id ? {id, isAtStart} : null)}
-                draggingID={draggingID}
+                draggingIDs={draggingIDs}
                 isInDraggedBlock={_.contains(draggedIDs, item.id)}
                 isSelected={_.contains(selectedIDs, item.id)}
-                onDrag={setDraggingID}
+                onDrag={id => {
+                    if (!id) {
+                        setDraggingIDs([]);
+                        return;
+                    }
+                    setDraggingIDs(_.contains(selectedIDs, id) ? selectedIDs : [id]);
+                }}
                 onNotice={showNotice}
                 canLinkChats={companionStatus === Todo.COMPANION_STATUS.ONLINE}
             />
@@ -395,9 +418,9 @@ function TodoPanel(props) {
                     ) : (
                         <>
                             <span>
-                                Enter: new task · Tab / Shift+Tab: indent, or drag across tasks to
-                                indent several · ⌥↑ / ⌥↓: move · drag ⋮⋮ to reorder · ⌥-click a link
-                                to edit it
+                                Enter: new task · Tab / Shift+Tab: indent · ⌥↑ / ⌥↓: move · drag ⋮⋮ to
+                                reorder · drag across tasks to select several, then Tab to indent them
+                                or drag to move them · ⌥-click a link to edit it
                             </span>
                             {companionStatus &&
                                 companionStatus !== Todo.COMPANION_STATUS.ONLINE && (

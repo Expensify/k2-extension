@@ -46,10 +46,10 @@ const propTypes = {
     /** Asks the list to focus an item after the next render */
     onRequestFocus: PropTypes.func.isRequired,
 
-    /** The ID of the item being dragged, if any */
-    draggingID: PropTypes.string,
+    /** The IDs of the items being dragged: one item, or the selected rows */
+    draggingIDs: PropTypes.arrayOf(PropTypes.string),
 
-    /** Called when dragging starts or ends, with the dragged item's ID or null */
+    /** Called when dragging starts or ends, with the ID of the item the drag started on, or null */
     onDrag: PropTypes.func.isRequired,
 
     /** Shows a short message to the user */
@@ -64,7 +64,7 @@ const defaultProps = {
     previousID: null,
     nextID: null,
     focusRequest: null,
-    draggingID: null,
+    draggingIDs: [],
 };
 
 const PRIORITY_LETTERS = {Hourly: 'H', Daily: 'D', Weekly: 'W', Monthly: 'M'};
@@ -190,8 +190,51 @@ function TodoItem(props) {
         Todo.openLink(link.getAttribute('href'));
     }
 
+    // A drag starts on the ⋮⋮ handle, or anywhere on a selected row, and moves all the selected rows
+    function onDragStart(event) {
+        const isOnHandle =
+            event.target instanceof Element && event.target.closest('.k2-todo-handle');
+        if (props.isInDoneSection || (!isOnHandle && !props.isSelected)) {
+            return;
+        }
+        event.dataTransfer.setData('text/plain', item.id);
+
+        // Pressing a selected row focuses its text, and nothing stays focused while rows are selected
+        if (props.isSelected) {
+            document.activeElement.blur();
+        }
+
+        // The image under the cursor shows every row that moves: the dragged items with their sub-items. The
+        // browser takes its picture right away, so the copy can be removed on the next tick.
+        const row = event.currentTarget;
+        const image = document.createElement('ul');
+        image.className = 'k2-todo-items k2-todo-drag-image';
+        image.style.width = `${row.offsetWidth}px`;
+        const heads = props.isSelected
+            ? [...row.parentNode.querySelectorAll('.k2-todo-item.selected')]
+            : [row];
+        const movingRows = new Set();
+        heads.forEach(head => {
+            let blockRow = head;
+            do {
+                movingRows.add(blockRow);
+                blockRow = blockRow.nextElementSibling;
+            } while (blockRow && Number(blockRow.dataset.indent) > Number(head.dataset.indent));
+        });
+        _.each([...row.parentNode.children], listRow => {
+            if (!movingRows.has(listRow)) {
+                return;
+            }
+            image.appendChild(listRow.cloneNode(true));
+        });
+        row.closest('.k2-todo').appendChild(image);
+        event.dataTransfer.setDragImage(image, 10, 10);
+        setTimeout(() => image.remove());
+        props.onDrag(item.id);
+    }
+
     function onDragOver(event) {
-        if (!props.draggingID || props.isInDoneSection) {
+        if (!props.draggingIDs.length || props.isInDoneSection) {
             return;
         }
         event.preventDefault();
@@ -203,10 +246,10 @@ function TodoItem(props) {
         event.preventDefault();
         const isAfter = dropPosition === 'after';
         setDropPosition(null);
-        if (!props.draggingID || props.draggingID === item.id) {
+        if (!props.draggingIDs.length) {
             return;
         }
-        Todo.dropBlock(props.draggingID, item.id, isAfter);
+        Todo.dropRows(props.draggingIDs, item.id, isAfter);
         props.onDrag(null);
     }
 
@@ -226,6 +269,9 @@ function TodoItem(props) {
             className={`k2-todo-item${item.done ? ' done' : ''}${isHeading ? ' heading' : ''}${props.isSelected ? ' selected' : ''}${props.isInDraggedBlock ? ' dragging' : ''}${dropPosition ? ` drop-${dropPosition}` : ''}`}
             data-id={item.id}
             data-indent={item.indent || 0}
+            draggable={props.isSelected}
+            onDragStart={onDragStart}
+            onDragEnd={() => props.onDrag(null)}
             onDragOver={onDragOver}
             onDragLeave={() => setDropPosition(null)}
             onDrop={onDrop}
@@ -234,26 +280,6 @@ function TodoItem(props) {
                 className="k2-todo-handle"
                 draggable={!props.isInDoneSection}
                 title={props.isInDoneSection ? undefined : 'Drag to reorder'}
-                onDragStart={event => {
-                    event.dataTransfer.setData('text/plain', item.id);
-
-                    // The image under the cursor shows the item with its sub-items, since they all move together.
-                    // The browser takes its picture right away, so the copy can be removed on the next tick.
-                    const row = event.currentTarget.parentNode;
-                    const image = document.createElement('ul');
-                    image.className = 'k2-todo-items k2-todo-drag-image';
-                    image.style.width = `${row.offsetWidth}px`;
-                    let blockRow = row;
-                    do {
-                        image.appendChild(blockRow.cloneNode(true));
-                        blockRow = blockRow.nextElementSibling;
-                    } while (blockRow && Number(blockRow.dataset.indent) > (item.indent || 0));
-                    row.closest('.k2-todo').appendChild(image);
-                    event.dataTransfer.setDragImage(image, 10, 10);
-                    setTimeout(() => image.remove());
-                    props.onDrag(item.id);
-                }}
-                onDragEnd={() => props.onDrag(null)}
             >
                 {props.isInDoneSection ? '' : '⋮⋮'}
             </span>
@@ -268,7 +294,8 @@ function TodoItem(props) {
             <div
                 ref={textRef}
                 className="k2-todo-text"
-                contentEditable
+                // A selected row can be dragged from anywhere, so its text can't be edited until the selection ends
+                contentEditable={!props.isSelected}
                 suppressContentEditableWarning
                 spellCheck
                 role="textbox"

@@ -557,20 +557,44 @@ function moveBlock(items, id, beforeID) {
 }
 
 /**
- * Moves a dragged item with its sub-items to just before or after the row it was dropped on. A drop on another
- * item's sub-item counts as a drop on that item, and a drop after an item lands after its sub-items, so a move
- * never splits another item from its sub-items. A dragged task takes the level of the task it's dropped next to,
- * so it can move into or out of a section, and a task dropped just after a heading becomes that section's first
- * task. A dragged heading takes its section's tasks with it.
+ * The IDs of the listed items and their sub-items, in list order: the rows that move when they're dragged
  *
  * @param {Object[]} items
- * @param {String} id The dragged item
- * @param {String} targetID The item it was dropped on
- * @param {Boolean} isAfter Whether it was dropped on the lower half of that row
+ * @param {String[]} ids
+ * @returns {String[]}
+ */
+function getMovingIDs(items, ids) {
+    const moving = new Set();
+    _.each(items, (item, index) => {
+        if (!_.contains(ids, item.id)) {
+            return;
+        }
+        _.each(items.slice(index, getBlockEnd(items, index)), row => moving.add(row.id));
+    });
+    return _.pluck(
+        _.filter(items, item => moving.has(item.id)),
+        'id',
+    );
+}
+
+/**
+ * Moves dragged items with their sub-items to just before or after the row they were dropped on, in their order
+ * and keeping their levels relative to each other. A drop on another item's sub-item counts as a drop on that
+ * item, and a drop after an item lands after its sub-items, so a move never splits another item from its
+ * sub-items. The first dragged item decides the level: a dragged task takes the level of the task it's dropped
+ * next to, so it can move into or out of a section, and a task dropped just after a heading becomes that
+ * section's first task. A dragged heading takes its section's tasks with it.
+ *
+ * @param {Object[]} items
+ * @param {String[]} ids The dragged items, such as the rows the user selected
+ * @param {String} targetID The item they were dropped on
+ * @param {Boolean} isAfter Whether they were dropped on the lower half of that row
  * @returns {Object[]}
  */
-function dropBlock(items, id, targetID, isAfter) {
-    const from = _.findIndex(items, {id});
+function dropRows(items, ids, targetID, isAfter) {
+    const movingIDs = getMovingIDs(items, ids);
+    const isMoving = index => _.contains(movingIDs, items[index].id);
+    const from = _.findIndex(items, {id: movingIDs[0]});
     let target = _.findIndex(items, {id: targetID});
     if (from === -1 || target === -1) {
         return cloneItems(items);
@@ -585,7 +609,7 @@ function dropBlock(items, id, targetID, isAfter) {
             target = getParentIndex(items, target);
         }
     }
-    if (target >= from && target < getBlockEnd(items, from)) {
+    if (isMoving(target)) {
         return cloneItems(items);
     }
 
@@ -595,11 +619,19 @@ function dropBlock(items, id, targetID, isAfter) {
         before = target + 1;
         indent = items[target].indent + 1;
     }
-    // The block's size is measured before the move, since next to its new neighbors its end can't be told apart
-    const size = getBlockEnd(items, from) - from;
-    const next = moveBlock(items, id, before < items.length ? items[before].id : null);
-    const moved = _.findIndex(next, {id});
-    return shiftIndent(next, moved, indent - items[from].indent, moved + size);
+    // The moving rows can't be where they land, so they go before the first row after that which stays put
+    while (before < items.length && isMoving(before)) {
+        before++;
+    }
+    const shift = indent - items[from].indent;
+    const moved = _.map(
+        _.filter(items, (item, index) => isMoving(index)),
+        item => ({...item, indent: Math.max(0, Math.min(MAX_INDENT, item.indent + shift))}),
+    );
+    const next = cloneItems(_.filter(items, (item, index) => !isMoving(index)));
+    const landing = before < items.length ? _.findIndex(next, {id: items[before].id}) : next.length;
+    next.splice(landing, 0, ...cloneItems(moved));
+    return next;
 }
 
 /**
@@ -895,7 +927,7 @@ export {
     addLink,
     addToPlan,
     deleteItem,
-    dropBlock,
+    dropRows,
     dropEarlierDone,
     escapeHTML,
     findItemWithLink,
@@ -908,6 +940,7 @@ export {
     getItemLinks,
     getRangeIDs,
     getLinkKey,
+    getMovingIDs,
     getSectionName,
     indentItems,
     insertItem,

@@ -178,14 +178,14 @@ function indentItems(ids, shift) {
 }
 
 /**
- * Moves a dragged item with its sub-items next to the item it was dropped on
+ * Moves dragged items with their sub-items next to the item they were dropped on
  *
- * @param {String} id
+ * @param {String[]} ids
  * @param {String} targetID
  * @param {Boolean} isAfter
  */
-function dropBlock(id, targetID, isAfter) {
-    saveItems(TodoList.dropBlock(items, id, targetID, isAfter));
+function dropRows(ids, targetID, isAfter) {
+    saveItems(TodoList.dropRows(items, ids, targetID, isAfter));
 }
 
 /**
@@ -383,7 +383,7 @@ export {
     COMPANION_STATUS,
     addToPlan,
     deleteItem,
-    dropBlock,
+    dropRows,
     dropEarlierDone,
     formatPlan,
     getItems,

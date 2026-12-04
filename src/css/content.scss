@@ -1331,9 +1331,15 @@ body:not(.k2-page-active) .k2-dashboard-host {
             text-decoration: line-through;
         }
 
+        // Selected rows can be dragged from anywhere, to move them together
         &.selected,
         &.selected:hover {
             background: var(--bgColor-accent-muted, #ddf4ff);
+            cursor: grab;
+
+            .k2-todo-text {
+                cursor: grab;
+            }
         }
 
         // The item being dragged and its sub-items, which move with it
