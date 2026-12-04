@@ -114,3 +114,35 @@ test('a refresh already in progress does not restore a signed-out session', asyn
     await refresh;
     assert.equal((await GitHubOAuth.getAuthState()).authenticated, false);
 });
+
+test('uses the browser redirect URI for authorization and token exchange', async t => {
+    const redirectUri = 'https://goponelbopkkdppllniggobmpndhbpba.chromiumapp.org/';
+    let authorizationURL;
+    globalThis.chrome.identity = {
+        getRedirectURL: () => redirectUri,
+        launchWebAuthFlow: (options, callback) => {
+            authorizationURL = new URL(options.url);
+            const callbackURL = new URL(redirectUri);
+            callbackURL.searchParams.set('code', 'test-code');
+            callbackURL.searchParams.set('state', authorizationURL.searchParams.get('state'));
+            callback(callbackURL.toString());
+        },
+    };
+    t.after(() => {
+        delete globalThis.chrome.identity;
+    });
+    const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(refreshed));
+
+    const result = await GitHubOAuth.handleOAuthFlow();
+    assert.equal(
+        authorizationURL.origin + authorizationURL.pathname,
+        'https://github.com/login/oauth/authorize',
+    );
+    assert.equal(authorizationURL.searchParams.get('redirect_uri'), redirectUri);
+    assert.ok(authorizationURL.searchParams.get('state'));
+    assert.equal(fetch.mock.callCount(), 1);
+    const [url, options] = fetch.mock.calls[0].arguments;
+    assert.equal(url, 'https://ksv2.exfy.io/oauth/github/exchange');
+    assert.deepEqual(JSON.parse(options.body), {code: 'test-code', redirect_uri: redirectUri});
+    assert.deepEqual(result.tokenData, refreshed);
+});
