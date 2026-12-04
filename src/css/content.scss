@@ -1309,6 +1309,10 @@ body:not(.k2-page-active) .k2-dashboard-host {
             margin-left: 56px;
         }
 
+        &[data-indent='3'] {
+            margin-left: 84px;
+        }
+
         // A section heading has no checkbox, so its name lines up with the checkboxes of the tasks below it
         &.heading {
             margin-top: $gutter;

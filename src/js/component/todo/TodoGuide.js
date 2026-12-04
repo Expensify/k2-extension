@@ -40,7 +40,8 @@ function TodoGuide(props) {
                 <li>
                     <strong>Write your plan for the day</strong>, most important first, one task per
                     line. Start a line with <code>#</code> to make a section, like{' '}
-                    <code># PR reviews</code>. Press Tab to indent a note under a task. Notes are
+                    <code># PR reviews</code>. The tasks indented under it are in the section, and
+                    you can drag tasks in or out. Press Tab to indent a note under a task. Notes are
                     for you, and stay out of your 10am.
                 </li>
                 <li>

@@ -50,11 +50,12 @@ describe('editing', () => {
         let items = [
             item('Urgent'),
             item('# PR reviews'),
-            item('A'),
-            item('B'),
-            item('B note', {indent: 1}),
+            item('A', {indent: 1}),
+            item('B', {indent: 1}),
+            item('B note', {indent: 2}),
             item('# Tasks'),
-            item('Task'),
+            item('Task', {indent: 1}),
+            item('Later'),
         ];
         const order = () => _.map(items, ({html, done}) => `${done ? 'x ' : ''}${html}`);
         const groups = () =>
@@ -67,6 +68,7 @@ describe('editing', () => {
         items = TodoList.updateItem(items, 'Task', {done: true}, TODAY);
         items = TodoList.updateItem(items, 'Urgent', {done: true}, TODAY);
         items = TodoList.updateItem(items, 'A', {done: true}, TODAY);
+        items = TodoList.updateItem(items, 'Later', {done: true}, TODAY);
         expect(order()).toEqual([
             '# PR reviews',
             '# Tasks',
@@ -75,11 +77,13 @@ describe('editing', () => {
             'x Task',
             'x Urgent',
             'x A',
+            'x Later',
         ]);
         expect(TodoList.getDoneStart(items)).toBe(2);
         expect(items[2].doneAt).toBe(TODAY);
+        expect(_.pluck(items, 'indent')).toEqual([0, 0, 0, 1, 0, 0, 0, 0]);
         expect(groups()).toEqual([
-            [null, [['Urgent']]],
+            [null, [['Urgent'], ['Later']]],
             ['# PR reviews', [['B', 'B note'], ['A']]],
             ['# Tasks', [['Task']]],
         ]);
@@ -97,7 +101,8 @@ describe('editing', () => {
         items = TodoList.updateItem(items, 'A', {done: false}, TODAY);
         items = TodoList.updateItem(items, 'Urgent', {done: false}, TODAY);
         items = TodoList.updateItem(items, 'Task', {done: false}, TODAY);
-        expect(order()).toEqual(['Urgent', 'Task', '# Reviews', 'A', 'x B', 'B note']);
+        expect(order()).toEqual(['Urgent', 'Task', '# Reviews', 'A', 'x B', 'B note', 'x Later']);
+        expect(_.pluck(items, 'indent')).toEqual([0, 0, 0, 1, 0, 1, 0]);
         expect(items[3].doneSectionID).toBeUndefined();
     });
 
@@ -125,9 +130,9 @@ describe('editing', () => {
     test('earlier lists are settled into the Done section, and days before today are cleared', () => {
         let items = [
             item('# PR reviews'),
-            item('A', {done: true, doneAt: TODAY}),
-            item('B'),
-            item('step', {indent: 1, done: true, doneAt: TODAY}),
+            item('A', {indent: 1, done: true, doneAt: TODAY}),
+            item('B', {indent: 1}),
+            item('step', {indent: 2, done: true, doneAt: TODAY}),
             item('Old', {done: true, doneAt: '2026-12-02'}),
             item('its note', {indent: 1}),
             item('Task'),
@@ -144,6 +149,7 @@ describe('editing', () => {
             'its note',
         ]);
         expect(items[4].doneSectionID).toBe('# PR reviews');
+        expect(items[5].doneSectionID).toBeUndefined();
 
         items = TodoList.dropEarlierDone(items, TODAY);
         expect(_.pluck(items, 'html')).toEqual(['# PR reviews', 'B', 'step', 'Task', 'A']);
@@ -260,6 +266,68 @@ describe('moving', () => {
         // A note can still be dropped between other notes
         items = TodoList.dropBlock(items, 'd note', 'b note', false);
         expect(order()).toEqual(['D', 'B', 'd note', 'b note', 'C']);
+
+        // A task dropped next to a section's task joins the section, and one dropped next to a top-level task leaves it
+        items = [
+            item('Triage'),
+            item('triage note', {indent: 1}),
+            item('# Update PRs'),
+            item('PR 1', {indent: 1}),
+            item('pr note', {indent: 2}),
+            item('PR 2', {indent: 1}),
+            item('Later'),
+        ];
+        items = TodoList.dropBlock(items, 'Triage', 'pr note', true);
+        expect(outline(items)).toEqual([
+            ['# Update PRs', 0, false],
+            ['PR 1', 1, false],
+            ['pr note', 2, false],
+            ['Triage', 1, false],
+            ['triage note', 2, false],
+            ['PR 2', 1, false],
+            ['Later', 0, false],
+        ]);
+        items = TodoList.dropBlock(items, 'PR 1', 'Later', true);
+        expect(outline(items).slice(-2)).toEqual([
+            ['PR 1', 0, false],
+            ['pr note', 1, false],
+        ]);
+
+        // Dropped just below a heading, a task becomes the section's first task; just above it, it's outside
+        items = TodoList.dropBlock(items, 'Later', '# Update PRs', true);
+        items = TodoList.dropBlock(items, 'PR 2', '# Update PRs', false);
+        expect(outline(items)).toEqual([
+            ['PR 2', 0, false],
+            ['# Update PRs', 0, false],
+            ['Later', 1, false],
+            ['Triage', 1, false],
+            ['triage note', 2, false],
+            ['PR 1', 0, false],
+            ['pr note', 1, false],
+        ]);
+
+        // A dragged heading takes its section's tasks with it, and ⌥↑/⌥↓ keep a task inside its section
+        items = TodoList.dropBlock(items, '# Update PRs', 'pr note', true);
+        expect(order()).toEqual([
+            'PR 2',
+            'PR 1',
+            'pr note',
+            '# Update PRs',
+            'Later',
+            'Triage',
+            'triage note',
+        ]);
+        items = TodoList.shiftBlock(items, 'Later', true);
+        items = TodoList.shiftBlock(items, 'Triage', false);
+        expect(order()).toEqual([
+            'PR 2',
+            'PR 1',
+            'pr note',
+            '# Update PRs',
+            'Later',
+            'Triage',
+            'triage note',
+        ]);
 
         // Moving down never carries an item into the Done section
         items = [item('Q'), item('q', {indent: 1}), item('R'), item('P'), item('c', {indent: 1})];

@@ -201,7 +201,8 @@ function TodoPanel(props) {
                 ) : (
                     <p className="k2-todo-prompt">
                         Write your plan for the day, most important first, and work through it from
-                        the top. <code># PR reviews</code> starts a section, and Tab indents a note.
+                        the top. <code># PR reviews</code> starts a section, with its tasks indented
+                        under it. Tab indents a note under a task.
                     </p>
                 )}
 

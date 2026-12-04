@@ -16,7 +16,7 @@ import _ from 'underscore';
  * Chat: {session, client, cwd, time, state, stateAt, statusAt}
  */
 
-const MAX_INDENT = 2;
+const MAX_INDENT = 3;
 const HEADING = /^#{1,6}\s/;
 const GITHUB_URL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(pull|issues)\/(\d+)/i;
 const SLACK_URL = /^https:\/\/[\w.-]+\.slack\.com\/archives\/([A-Z0-9]+)\/p(\d{16})/i;
@@ -134,6 +134,22 @@ function getTopLevelIndex(items, index) {
 }
 
 /**
+ * Whether the item is a task: a top-level item, or one indented directly under a section heading. Anything
+ * indented under a task is a note.
+ *
+ * @param {Object[]} items
+ * @param {Number} index
+ * @returns {Boolean}
+ */
+function isTask(items, index) {
+    if (isHeading(items[index])) {
+        return false;
+    }
+    const parent = getParentIndex(items, index);
+    return parent === -1 || isHeading(items[parent]);
+}
+
+/**
  * Where the Done section starts: the index of the first of the checked top-level blocks at the end of the list
  *
  * @param {Object[]} items
@@ -148,14 +164,32 @@ function getDoneStart(items) {
 }
 
 /**
- * The index of the heading of the section the item is in, or -1 when no heading is above it
+ * The index of the section heading the item is indented under, or -1 when it isn't in a section
  *
  * @param {Object[]} items
  * @param {Number} index
  * @returns {Number}
  */
 function getSectionIndex(items, index) {
-    return _.findLastIndex(items.slice(0, index), isHeading);
+    const parent = getParentIndex(items, index);
+    return parent !== -1 && isHeading(items[parent]) ? parent : -1;
+}
+
+/**
+ * Shifts the indent of the item at `index` and its sub-items by `shift`
+ *
+ * @param {Object[]} items
+ * @param {Number} index
+ * @param {Number} shift
+ * @param {Number} [end] Just past the last item to shift, when it isn't the end of the item's block
+ * @returns {Object[]}
+ */
+function shiftIndent(items, index, shift, end = getBlockEnd(items, index)) {
+    return _.map(items, (item, position) =>
+        position >= index && position < end
+            ? {...item, indent: Math.max(0, Math.min(MAX_INDENT, item.indent + shift))}
+            : item,
+    );
 }
 
 /**
@@ -173,7 +207,8 @@ function getBlocks(doneItems) {
 }
 
 /**
- * Moves a checked top-level task, with its notes, to the end of the Done section, remembering its section
+ * Moves a checked task, with its notes, to the end of the Done section as a top-level task, remembering its
+ * section
  *
  * @param {Object[]} items
  * @param {Number} index
@@ -182,24 +217,19 @@ function getBlocks(doneItems) {
 function moveToDone(items, index) {
     const end = getBlockEnd(items, index);
     const sectionIndex = getSectionIndex(items, index);
+    const block = shiftIndent(items, index, -items[index].indent).slice(index, end);
     const head = {
-        ..._.omit(
-            items[index],
-            'doneSectionID',
-            'doneSectionHTML',
-            'doneParentID',
-            'doneParentHTML',
-        ),
+        ..._.omit(block[0], 'doneSectionID', 'doneSectionHTML', 'doneParentID', 'doneParentHTML'),
         ...(sectionIndex === -1
             ? {}
             : {doneSectionID: items[sectionIndex].id, doneSectionHTML: items[sectionIndex].html}),
     };
-    return [...items.slice(0, index), ...items.slice(end), head, ...items.slice(index + 1, end)];
+    return [...items.slice(0, index), ...items.slice(end), head, ...block.slice(1)];
 }
 
 /**
- * Keeps section headings unchecked and top-level, and moves every checked top-level task that isn't in the Done
- * section yet into it, such as checked tasks in a list from the companion
+ * Keeps section headings unchecked and top-level, and moves every checked task that isn't in the Done section
+ * yet into it, such as checked tasks in a list from the companion
  *
  * @param {Object[]} items
  * @returns {Object[]}
@@ -213,7 +243,7 @@ function settleDone(items) {
     const doneStart = getDoneStart(next);
     const index = _.findIndex(
         next.slice(0, doneStart),
-        (item, position) => item.done && getParentIndex(next, position) === -1,
+        (item, position) => item.done && isTask(next, position),
     );
     return index === -1 ? next : settleDone(moveToDone(next, index));
 }
@@ -270,7 +300,7 @@ function dropEarlierDone(items, today) {
 
 /**
  * Unchecks an item. A task in the Done section goes back, with its notes, to the end of its section, or above
- * the first section when it has none. A note is unchecked in place.
+ * the first section when it wasn't in one or its section was deleted. A note is unchecked in place.
  *
  * @param {Object[]} items
  * @param {Number} index
@@ -284,19 +314,25 @@ function uncheckItem(items, index) {
     }
 
     const end = getBlockEnd(items, index);
-    const head = {
-        ..._.omit(items[index], 'doneSectionID', 'doneSectionHTML'),
-        done: false,
-        doneAt: null,
-    };
     const rest = [...items.slice(0, index), ...items.slice(end)];
     const doneStart = getDoneStart(rest);
     const sectionIndex = items[index].doneSectionID
         ? _.findIndex(rest.slice(0, doneStart), {id: items[index].doneSectionID})
         : -1;
-    const nextHeading = _.findIndex(rest.slice(sectionIndex + 1, doneStart), isHeading);
-    const target = nextHeading === -1 ? doneStart : sectionIndex + 1 + nextHeading;
-    return [...rest.slice(0, target), head, ...items.slice(index + 1, end), ...rest.slice(target)];
+    const firstHeading = _.findIndex(rest.slice(0, doneStart), isHeading);
+    let target = firstHeading === -1 ? doneStart : firstHeading;
+    let shift = 0;
+    if (sectionIndex !== -1) {
+        target = getBlockEnd(rest, sectionIndex);
+        shift = rest[sectionIndex].indent + 1;
+    }
+    const block = shiftIndent(items, index, shift).slice(index, end);
+    const head = {
+        ..._.omit(block[0], 'doneSectionID', 'doneSectionHTML'),
+        done: false,
+        doneAt: null,
+    };
+    return [...rest.slice(0, target), head, ...block.slice(1), ...rest.slice(target)];
 }
 
 /**
@@ -425,7 +461,7 @@ function insertItem(items, afterID, html, indent) {
 }
 
 /**
- * Applies edits to one item. Checking a top-level task moves it, with its notes, to the Done section; unchecking
+ * Applies edits to one item. Checking a task moves it, with its notes, to the Done section; unchecking
  * it moves it back. Notes are checked in place, and section headings can't be checked.
  *
  * @param {Object[]} items
@@ -456,7 +492,7 @@ function updateItem(items, id, changes, today) {
     if (changes.done) {
         item.done = true;
         item.doneAt = today;
-        return getParentIndex(next, index) === -1 ? settleDone(moveToDone(next, index)) : next;
+        return isTask(next, index) ? settleDone(moveToDone(next, index)) : next;
     }
     return settleDone(uncheckItem(next, index));
 }
@@ -488,7 +524,9 @@ function moveBlock(items, id, beforeID) {
 /**
  * Moves a dragged item with its sub-items to just before or after the row it was dropped on. A drop on another
  * item's sub-item counts as a drop on that item, and a drop after an item lands after its sub-items, so a move
- * never splits another item from its sub-items.
+ * never splits another item from its sub-items. A dragged task takes the level of the task it's dropped next to,
+ * so it can move into or out of a section, and a task dropped just after a heading becomes that section's first
+ * task. A dragged heading takes its section's tasks with it.
  *
  * @param {Object[]} items
  * @param {String} id The dragged item
@@ -502,11 +540,31 @@ function dropBlock(items, id, targetID, isAfter) {
     if (from === -1 || target === -1) {
         return cloneItems(items);
     }
-    while (items[target].indent > items[from].indent && getParentIndex(items, target) !== -1) {
-        target = getParentIndex(items, target);
+    const isMovingTask = isTask(items, from);
+    if (isMovingTask) {
+        while (!isTask(items, target) && !isHeading(items[target])) {
+            target = getParentIndex(items, target);
+        }
+    } else {
+        while (items[target].indent > items[from].indent && getParentIndex(items, target) !== -1) {
+            target = getParentIndex(items, target);
+        }
     }
-    const before = isAfter ? getBlockEnd(items, target) : target;
-    return moveBlock(items, id, before < items.length ? items[before].id : null);
+    if (target >= from && target < getBlockEnd(items, from)) {
+        return cloneItems(items);
+    }
+
+    let before = isAfter ? getBlockEnd(items, target) : target;
+    let indent = isMovingTask ? items[target].indent : items[from].indent;
+    if (isMovingTask && isAfter && isHeading(items[target])) {
+        before = target + 1;
+        indent = items[target].indent + 1;
+    }
+    // The block's size is measured before the move, since next to its new neighbors its end can't be told apart
+    const size = getBlockEnd(items, from) - from;
+    const next = moveBlock(items, id, before < items.length ? items[before].id : null);
+    const moved = _.findIndex(next, {id});
+    return shiftIndent(next, moved, indent - items[from].indent, moved + size);
 }
 
 /**
@@ -523,14 +581,21 @@ function shiftBlock(items, id, isUp) {
         return cloneItems(items);
     }
     const end = getBlockEnd(items, index);
+    // A section's tasks stay in their section, which they can leave by Shift+Tab or drag
+    const sectionIndex = isTask(items, index) ? getSectionIndex(items, index) : -1;
     if (isUp) {
         let previous = index - 1;
         while (previous > 0 && items[previous].indent > items[index].indent) {
             previous--;
         }
-        return previous < 0 ? cloneItems(items) : moveBlock(items, id, items[previous].id);
+        return previous < 0 || previous === sectionIndex
+            ? cloneItems(items)
+            : moveBlock(items, id, items[previous].id);
     }
-    if (end >= getDoneStart(items)) {
+    if (
+        end >= getDoneStart(items) ||
+        (sectionIndex !== -1 && end >= getBlockEnd(items, sectionIndex))
+    ) {
         return cloneItems(items);
     }
     const afterNext = getBlockEnd(items, end);
@@ -803,6 +868,7 @@ export {
     getSectionName,
     insertItem,
     isHeading,
+    isTask,
     linkChat,
     moveBlock,
     sanitizeHTML,

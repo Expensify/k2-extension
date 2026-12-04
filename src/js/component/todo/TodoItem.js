@@ -133,7 +133,11 @@ function TodoItem(props) {
         if (event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault();
             saveText();
-            props.onRequestFocus(Todo.insertItem(item.id, '', indent), false);
+            // A new line under a heading starts the section's first task
+            props.onRequestFocus(
+                Todo.insertItem(item.id, '', isHeading ? indent + 1 : indent),
+                false,
+            );
         } else if (
             event.key === 'Backspace' &&
             textRef.current.textContent === '' &&
@@ -179,7 +183,7 @@ function TodoItem(props) {
             return;
         }
         event.preventDefault();
-        window.open(link.getAttribute('href'), '_blank', 'noopener');
+        Todo.openLink(link.getAttribute('href'));
     }
 
     function onDragOver(event) {

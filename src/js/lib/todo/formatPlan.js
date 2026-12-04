@@ -130,24 +130,30 @@ function formatPlan(items, gitHubPriorities, today, isMarkdown) {
         ]),
     );
 
-    // A section's name is written just before its first task, so a section with nothing left is skipped
+    // A section is numbered like a task, with its tasks listed under it. Its name is written just before its
+    // first task, so a section with nothing left is skipped.
     let number = 0;
     let unwrittenSection = null;
     const todoLines = [];
-    _.each(plan.slice(0, doneStart), item => {
+    _.each(plan.slice(0, doneStart), (item, index) => {
         if (TodoList.isHeading(item)) {
             unwrittenSection = item.html;
             return;
         }
-        if (item.indent) {
+        if (!TodoList.isTask(plan, index)) {
+            return;
+        }
+        if (!item.indent) {
+            number++;
+            todoLines.push(`${number}. ${describe(item)}`);
             return;
         }
         if (unwrittenSection) {
-            todoLines.push(describeSection(unwrittenSection));
+            number++;
+            todoLines.push(`${number}. ${describeSection(unwrittenSection)}`);
             unwrittenSection = null;
         }
-        number++;
-        todoLines.push(`${number}. ${describe(item)}`);
+        todoLines.push(`- ${describe(item)}`);
     });
 
     const lines = doneLines.length
