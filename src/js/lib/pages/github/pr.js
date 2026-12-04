@@ -9,9 +9,14 @@ import * as commitCheckStatuses from '../../commitCheckStatuses';
 import * as prFavicon from '../../prFavicon';
 
 // "Merge pull request" buttons and the merge method dropdowns next to them. GitHub shows them in the merge
-// box and in the "Recommended action" row at the top of the conversation.
-const MERGE_BUTTONS_SELECTOR =
-    'button[data-dd-action-name="pull_requests.merge.open"], button[data-dd-action-name="pull_requests.merge.open_method"]';
+// box and in the "Recommended action" row at the top of the conversation. Also the "Confirm merge" and
+// "Enable auto-merge" buttons shown after clicking "Merge pull request".
+const MERGE_BUTTONS_SELECTOR = [
+    'button[data-dd-action-name="pull_requests.merge.open"]',
+    'button[data-dd-action-name="pull_requests.merge.open_method"]',
+    'button[data-dd-action-name="pull_requests.merge.confirm_merge"]',
+    'button[data-dd-action-name="pull_requests.merge.enable_auto_merge"]',
+].join(', ');
 
 /**
  * Replaces all `- [ ]` with `- [x]` in textareas with specific names
@@ -89,19 +94,30 @@ const refreshSidebar = function () {
     }
 };
 
-const refreshHold = function () {
-    const prTitle = $('[data-component="PH_Title"] .markdown-title, h1 .markdown-title')
+/**
+ * Whether the PR has [HOLD or [WIP in its title
+ * @returns {Boolean}
+ */
+const isPrHeld = function () {
+    // GitHub renders the title in a span with a hashed "markdownTitle__" class, or with "markdown-title" in older layouts
+    const prTitle = $(
+        '[data-component="PH_Title"] [class*="markdownTitle"], h1 [class*="markdownTitle"], [data-component="PH_Title"] .markdown-title, h1 .markdown-title',
+    )
         .first()
         .text();
 
+    // The page title also starts with the PR title, so the check still works if GitHub changes its markup again
+    const titles = `${prTitle} ${document.title}`.toLowerCase();
+    return titles.indexOf('[hold') > -1 || titles.indexOf('[wip') > -1;
+};
+
+const refreshHold = function () {
+    const isHeld = isPrHeld();
     const isNewMergeUI = $(MERGE_BUTTONS_SELECTOR).length;
 
     // Classic merge experience
     if (!isNewMergeUI) {
-        if (
-            prTitle.toLowerCase().indexOf('[hold') > -1 ||
-            prTitle.toLowerCase().indexOf('[wip') > -1
-        ) {
+        if (isHeld) {
             $('.branch-action') // Entire PR merge section
                 .removeClass('branch-action-state-clean')
                 .addClass('branch-action-state-dirty');
@@ -128,7 +144,7 @@ const refreshHold = function () {
         return;
     }
 
-    if (prTitle.toLowerCase().indexOf('[hold') > -1 || prTitle.toLowerCase().indexOf('[wip') > -1) {
+    if (isHeld) {
         // "Merging status" section, which says whether the branch has conflicts
         const mergeStatusSection =
             'div[data-testid="mergebox-border-container"] > section[aria-label="Conflicts"]';
