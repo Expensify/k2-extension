@@ -97,9 +97,9 @@ function convertItemHTML(html, isMarkdown) {
 }
 
 /**
- * Formats today's plan as a 10am update for Chronos: the tasks done so far, under the names of their sections,
- * then the tasks left in priority order, numbered. Notes on tasks and sections with nothing left to do are left
- * out.
+ * Formats today's plan as a 10am update for Chronos: bulleted lists of the tasks done so far, then the tasks left
+ * in priority order, with each section's tasks nested under its name. Notes on tasks and sections with nothing
+ * left to do are left out.
  *
  * @param {Object[]} items
  * @param {Object} gitHubPriorities
@@ -123,43 +123,75 @@ function formatPlan(items, gitHubPriorities, today, isMarkdown) {
         return isMarkdown ? `*${name}*` : `<strong>${_.escape(name)}</strong>`;
     };
 
-    const doneLines = _.flatten(
-        _.map(TodoList.getDoneGroups(plan), group => [
-            ...(group.sectionHTML ? [describeSection(group.sectionHTML)] : []),
-            ..._.map(group.blocks, block => `[x] ${describe(block[0])}`),
-        ]),
-    );
+    // Each list entry is a task, or a section with its tasks nested under it
+    const writeList = entries => {
+        if (isMarkdown) {
+            return _.flatten(
+                _.map(entries, entry => [
+                    `- ${entry.text}`,
+                    ..._.map(entry.children, child => `  - ${child.text}`),
+                ]),
+            ).join('\n');
+        }
+        const writeItems = list =>
+            _.map(list, entry => {
+                const children = entry.children.length
+                    ? `<ul>${writeItems(entry.children)}</ul>`
+                    : '';
+                return `<li>${entry.text}${children}</li>`;
+            }).join('');
+        return `<ul>${writeItems(entries)}</ul>`;
+    };
+    const toEntry = text => ({text, children: []});
 
-    // A section is numbered like a task, with its tasks listed under it. Its name is written just before its
-    // first task, so a section with nothing left is skipped.
-    let number = 0;
+    const doneEntries = [];
+    _.each(TodoList.getDoneGroups(plan), group => {
+        const tasks = _.map(group.blocks, block => toEntry(describe(block[0])));
+        if (group.sectionHTML) {
+            doneEntries.push({text: describeSection(group.sectionHTML), children: tasks});
+            return;
+        }
+        doneEntries.push(...tasks);
+    });
+
+    // A section's name is written just before its first task, so a section with nothing left is skipped
     let unwrittenSection = null;
-    const todoLines = [];
+    let section = null;
+    const todoEntries = [];
     _.each(plan.slice(0, doneStart), (item, index) => {
         if (TodoList.isHeading(item)) {
             unwrittenSection = item.html;
+            section = null;
             return;
         }
         if (!TodoList.isTask(plan, index)) {
             return;
         }
         if (!item.indent) {
-            number++;
-            todoLines.push(`${number}. ${describe(item)}`);
+            todoEntries.push(toEntry(describe(item)));
+            unwrittenSection = null;
+            section = null;
             return;
         }
         if (unwrittenSection) {
-            number++;
-            todoLines.push(`${number}. ${describeSection(unwrittenSection)}`);
+            section = toEntry(describeSection(unwrittenSection));
+            todoEntries.push(section);
             unwrittenSection = null;
         }
-        todoLines.push(`- ${describe(item)}`);
+        (section ? section.children : todoEntries).push(toEntry(describe(item)));
     });
 
-    const lines = doneLines.length
-        ? ['10am', 'Done:', ...doneLines, 'To do:', ...todoLines]
-        : ['10am', ...todoLines];
-    return lines.join(isMarkdown ? '\n' : '<br />');
+    if (isMarkdown) {
+        const parts = doneEntries.length
+            ? ['10am', 'Done:', writeList(doneEntries), 'To do:', writeList(todoEntries)]
+            : ['10am', writeList(todoEntries)];
+        return parts.join('\n');
+    }
+
+    // Lists are blocks in NewDot, so the text around them needs no line break
+    return doneEntries.length
+        ? `10am<br />Done:${writeList(doneEntries)}To do:${writeList(todoEntries)}`
+        : `10am${writeList(todoEntries)}`;
 }
 
 export {PRIORITIES, formatPlan, getItemPriority, getPriorityFromLabels};

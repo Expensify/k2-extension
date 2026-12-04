@@ -29,7 +29,7 @@ describe('priorities', () => {
 describe('formatPlan', () => {
     const url = 'https://github.com/Expensify/App/pull/107174';
 
-    test('lists what is done under its section, then what is left in order, without notes, in plain ASCII', () => {
+    test('lists what is done under its section, then what is left in order, as bullets without notes, in plain ASCII', () => {
         const done = {done: true, doneAt: TODAY};
         const inReviews = {doneSectionID: '# PR reviews', doneSectionHTML: '# PR reviews'};
         const items = [
@@ -59,45 +59,46 @@ describe('formatPlan', () => {
             [
                 '10am',
                 'Done:',
-                '[x] Shipped this morning',
-                '*PR reviews*',
-                '[x] First review',
-                '[x] Second review',
-                '*Old*',
-                '[x] From a deleted section',
+                '- Shipped this morning',
+                '- *PR reviews*',
+                '  - First review',
+                '  - Second review',
+                '- *Old*',
+                '  - From a deleted section',
                 'To do:',
-                `1. Review [App#107174](${url}) & *test* (Daily)`,
-                '2. *PR reviews*',
-                '- Reply to Ionatan\'s cafe - "today"',
-                '- Second review left',
-                '3. Outside any section',
-                '4. *Tasks*',
-                '- Last task',
+                `- Review [App#107174](${url}) & *test* (Daily)`,
+                '- *PR reviews*',
+                '  - Reply to Ionatan\'s cafe - "today"',
+                '  - Second review left',
+                '- Outside any section',
+                '- *Tasks*',
+                '  - Last task',
             ].join('\n'),
         );
-        expect(FormatPlan.formatPlan(items, {}, TODAY, false).split('<br />')).toEqual([
-            '10am',
-            'Done:',
-            '[x] Shipped this morning',
-            '<strong>PR reviews</strong>',
-            '[x] First review',
-            '[x] Second review',
-            '<strong>Old</strong>',
-            '[x] From a deleted section',
-            'To do:',
-            `1. Review <a href="${url}" target="_blank" rel="noreferrer noopener">App#107174</a> &amp; <strong>test</strong> (Daily)`,
-            '2. <strong>PR reviews</strong>',
-            '- Reply to Ionatan&#x27;s cafe - &quot;today&quot;',
-            '- Second review left',
-            '3. Outside any section',
-            '4. <strong>Tasks</strong>',
-            '- Last task',
-        ]);
+        expect(FormatPlan.formatPlan(items, {}, TODAY, false)).toBe(
+            [
+                '10am<br />Done:<ul>',
+                '<li>Shipped this morning</li>',
+                '<li><strong>PR reviews</strong><ul><li>First review</li><li>Second review</li></ul></li>',
+                '<li><strong>Old</strong><ul><li>From a deleted section</li></ul></li>',
+                '</ul>To do:<ul>',
+                `<li>Review <a href="${url}" target="_blank" rel="noreferrer noopener">App#107174</a> &amp; <strong>test</strong> (Daily)</li>`,
+                '<li><strong>PR reviews</strong><ul>',
+                '<li>Reply to Ionatan&#x27;s cafe - &quot;today&quot;</li><li>Second review left</li>',
+                '</ul></li>',
+                '<li>Outside any section</li>',
+                '<li><strong>Tasks</strong><ul><li>Last task</li></ul></li>',
+                '</ul>',
+            ].join(''),
+        );
     });
 
     test('a plan with nothing done yet has no section headings', () => {
         expect(FormatPlan.formatPlan([item('Only task')], {}, TODAY, true)).toBe(
-            '10am\n1. Only task',
+            '10am\n- Only task',
+        );
+        expect(FormatPlan.formatPlan([item('Only task')], {}, TODAY, false)).toBe(
+            '10am<ul><li>Only task</li></ul>',
         );
     });
 });
