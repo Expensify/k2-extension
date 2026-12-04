@@ -90,6 +90,7 @@ describe('editing', () => {
             item('A', {indent: 1}),
             item('B', {indent: 1}),
             item('B note', {indent: 2}),
+            item('C', {indent: 1}),
             item('# Tasks'),
             item('Task', {indent: 1}),
             item('Later'),
@@ -101,6 +102,7 @@ describe('editing', () => {
                 _.map(group.blocks, block => _.pluck(block, 'html')),
             ]);
 
+        // Checking off a section's last task finishes the section, so its heading leaves the list
         items = TodoList.updateItem(items, 'B', {done: true}, TODAY);
         items = TodoList.updateItem(items, 'Task', {done: true}, TODAY);
         items = TodoList.updateItem(items, 'Urgent', {done: true}, TODAY);
@@ -108,7 +110,7 @@ describe('editing', () => {
         items = TodoList.updateItem(items, 'Later', {done: true}, TODAY);
         expect(order()).toEqual([
             '# PR reviews',
-            '# Tasks',
+            'C',
             'x B',
             'B note',
             'x Task',
@@ -118,29 +120,40 @@ describe('editing', () => {
         ]);
         expect(TodoList.getDoneStart(items)).toBe(2);
         expect(items[2].doneAt).toBe(TODAY);
-        expect(_.pluck(items, 'indent')).toEqual([0, 0, 0, 1, 0, 0, 0, 0]);
+        expect(_.pluck(items, 'indent')).toEqual([0, 1, 0, 1, 0, 0, 0, 0]);
         expect(groups()).toEqual([
             [null, [['Urgent'], ['Later']]],
             ['# PR reviews', [['B', 'B note'], ['A']]],
             ['# Tasks', [['Task']]],
         ]);
 
-        // A renamed section shows its new name, and a deleted one its last name, after the others
+        // A renamed section shows its new name, and a finished one its last name, after the others
         items = TodoList.updateItem(items, '# PR reviews', {html: '# Reviews'}, TODAY);
-        items = TodoList.deleteItem(items, '# Tasks');
         expect(_.pluck(TodoList.getDoneGroups(items), 'sectionHTML')).toEqual([
             null,
             '# Reviews',
             '# Tasks',
         ]);
 
-        // Unchecked tasks go back to the end of their section, or above the first section
+        // Unchecked tasks go back to the end of their section, or above the first section without one. A task
+        // from a section that's no longer on the list brings the section back at the end of the list.
         items = TodoList.updateItem(items, 'A', {done: false}, TODAY);
         items = TodoList.updateItem(items, 'Urgent', {done: false}, TODAY);
         items = TodoList.updateItem(items, 'Task', {done: false}, TODAY);
-        expect(order()).toEqual(['Urgent', 'Task', '# Reviews', 'A', 'x B', 'B note', 'x Later']);
-        expect(_.pluck(items, 'indent')).toEqual([0, 0, 0, 1, 0, 1, 0]);
+        expect(order()).toEqual([
+            'Urgent',
+            '# Reviews',
+            'C',
+            'A',
+            '# Tasks',
+            'Task',
+            'x B',
+            'B note',
+            'x Later',
+        ]);
+        expect(_.pluck(items, 'indent')).toEqual([0, 0, 1, 1, 0, 1, 0, 1, 0]);
         expect(items[3].doneSectionID).toBeUndefined();
+        expect(items[4].id).toBe('# Tasks');
     });
 
     test('indented notes are checked in place', () => {

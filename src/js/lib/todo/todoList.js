@@ -300,7 +300,8 @@ function dropEarlierDone(items, today) {
 
 /**
  * Unchecks an item. A task in the Done section goes back, with its notes, to the end of its section, or above
- * the first section when it wasn't in one or its section was deleted. A note is unchecked in place.
+ * the first section when it wasn't in one. A section that's no longer on the list, because it was finished or
+ * deleted, comes back at the end of the list with the task in it. A note is unchecked in place.
  *
  * @param {Object[]} items
  * @param {Number} index
@@ -315,10 +316,16 @@ function uncheckItem(items, index) {
 
     const end = getBlockEnd(items, index);
     const rest = [...items.slice(0, index), ...items.slice(end)];
-    const doneStart = getDoneStart(rest);
-    const sectionIndex = items[index].doneSectionID
-        ? _.findIndex(rest.slice(0, doneStart), {id: items[index].doneSectionID})
+    let doneStart = getDoneStart(rest);
+    const {doneSectionID, doneSectionHTML} = items[index];
+    let sectionIndex = doneSectionID
+        ? _.findIndex(rest.slice(0, doneStart), {id: doneSectionID})
         : -1;
+    if (doneSectionID && sectionIndex === -1) {
+        rest.splice(doneStart, 0, {...createItem(doneSectionHTML), id: doneSectionID});
+        sectionIndex = doneStart;
+        doneStart++;
+    }
     const firstHeading = _.findIndex(rest.slice(0, doneStart), isHeading);
     let target = firstHeading === -1 ? doneStart : firstHeading;
     let shift = 0;
@@ -492,7 +499,21 @@ function updateItem(items, id, changes, today) {
     if (changes.done) {
         item.done = true;
         item.doneAt = today;
-        return isTask(next, index) ? settleDone(moveToDone(next, index)) : next;
+        if (!isTask(next, index)) {
+            return next;
+        }
+        const sectionIndex = getSectionIndex(next, index);
+        const moved = settleDone(moveToDone(next, index));
+        if (sectionIndex === -1) {
+            return moved;
+        }
+
+        // Checking off a section's last task finishes the section, so its heading leaves the list. The section
+        // still names its tasks' group in Done, and comes back if one of them is unchecked.
+        const headingIndex = _.findIndex(moved, {id: next[sectionIndex].id});
+        return getBlockEnd(moved, headingIndex) === headingIndex + 1
+            ? _.reject(moved, {id: next[sectionIndex].id})
+            : moved;
     }
     return settleDone(uncheckItem(next, index));
 }
