@@ -6,6 +6,21 @@ import ksBrowser from './lib/browser';
 const CHRONOS_ACCOUNT_ID = '10027416';
 
 /**
+ * The API server NewDot itself calls. Staging NewDot uses the staging server unless its "Use staging server"
+ * switch is off, which NewDot stores as activeServer 'production'. Production NewDot always uses production.
+ *
+ * @param {String} hostname
+ * @param {String} [activeServer]
+ * @returns {String}
+ */
+function getAPIRoot(hostname, activeServer) {
+    if (hostname === 'staging.new.expensify.com' && activeServer !== 'production') {
+        return 'https://staging.expensify.com/';
+    }
+    return 'https://www.expensify.com/';
+}
+
+/**
  * Opens NewDot's Onyx database without creating it. NewDot expects to create the database itself, so when
  * this browser has never signed in to NewDot the open is cancelled instead of leaving an empty database behind.
  *
@@ -95,6 +110,7 @@ async function sendToChronos(html) {
         if (!session || !session.authToken) {
             throw new Error(`Sign in to ${window.location.host} in this browser first.`);
         }
+        const activeServer = await readOnyxKey(db, 'activeServer');
         const reportID = await findChronosReportID(db);
         if (!reportID) {
             throw new Error(
@@ -117,11 +133,14 @@ async function sendToChronos(html) {
             },
             (value, key) => body.append(key, value),
         );
-        const response = await fetch(`${window.location.origin}/api/AddComment?`, {
-            method: 'POST',
-            body,
-            credentials: 'omit',
-        });
+        const response = await fetch(
+            `${getAPIRoot(window.location.hostname, activeServer)}api/AddComment?`,
+            {
+                method: 'POST',
+                body,
+                credentials: 'omit',
+            },
+        );
         const result = await response.json();
         if (result.jsonCode !== 200) {
             throw new Error(
@@ -149,3 +168,5 @@ if (!window.k2IsListeningForChronos) {
         return true;
     });
 }
+
+export {getAPIRoot};

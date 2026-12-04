@@ -1,7 +1,9 @@
 import ksBrowser from '../src/js/lib/browser';
 import sendToChronos from '../src/js/lib/sendToChronos';
+import {getAPIRoot} from '../src/js/newdot';
 
 jest.mock('../src/js/lib/browser', () => ({
+    runtime: {onMessage: {addListener: jest.fn()}},
     scripting: {executeScript: jest.fn()},
     tabs: {query: jest.fn(), sendMessage: jest.fn(), create: jest.fn(), remove: jest.fn()},
 }));
@@ -70,5 +72,20 @@ describe('sendToChronos', () => {
         expect(ksBrowser.tabs.create).toHaveBeenCalledTimes(1);
         expect(ksBrowser.tabs.create).toHaveBeenCalledWith({url: `${STAGING}/`, active: false});
         expect(ksBrowser.tabs.remove).toHaveBeenCalledWith(7);
+    });
+});
+
+describe('getAPIRoot', () => {
+    test('uses the API server the NewDot site calls', () => {
+        expect(getAPIRoot('staging.new.expensify.com')).toBe('https://staging.expensify.com/');
+        expect(getAPIRoot('staging.new.expensify.com', 'staging')).toBe(
+            'https://staging.expensify.com/',
+        );
+
+        // Staging NewDot with its staging server switch turned off
+        expect(getAPIRoot('staging.new.expensify.com', 'production')).toBe(
+            'https://www.expensify.com/',
+        );
+        expect(getAPIRoot('new.expensify.com')).toBe('https://www.expensify.com/');
     });
 });
