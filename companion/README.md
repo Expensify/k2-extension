@@ -8,6 +8,8 @@ With it installed:
 - A chat links itself to the first GitHub issue or PR, or Slack message, you send it. The link goes to the top of
   your list, or the chat joins the task that already has it, with a 💬 chip for the chat. Once a chat is on a
   task it stays there, so links you mention later don't move it.
+- A chat whose first message has no link joins the open task it clearly starts, if there is one. For example,
+  `/gh-notification-triage` joins "Check GH notifications". This uses the `claude` CLI.
 - To link any other chat, click +💬 on a task and pick from the chats you used in the last 7 days. They're named
   the way Claude Code or OpenCode names them, including names you gave them.
 - Each prompt in a linked chat updates a sub-item saying what the chat is doing, such as "running the manual
