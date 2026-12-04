@@ -130,9 +130,16 @@ function TodoPanel(props) {
     }
 
     // Each row is edited on its own, and the browser keeps a text selection inside the row it started in. So a
-    // drag that crosses into another row selects whole rows instead.
+    // drag that crosses into another row selects whole rows instead. Rows are found by the pointer's height, so
+    // a drag can start or pass anywhere across the panel's width, like in the space left of an indented row.
     function startRowSelection(event) {
-        const row = event.target.closest('.k2-todo-item');
+        const getRowAt = clientY =>
+            listRef.current &&
+            _.find(listRef.current.children, listRow => {
+                const rect = listRow.getBoundingClientRect();
+                return clientY >= rect.top && clientY < rect.bottom;
+            });
+        const row = getRowAt(event.clientY);
         if (
             event.button !== 0 ||
             !row ||
@@ -143,8 +150,8 @@ function TodoPanel(props) {
         const anchorID = row.dataset.id;
         let isSelectingRows = false;
         const onMouseMove = moveEvent => {
-            const overRow = moveEvent.target.closest('.k2-todo-item');
-            if (!overRow || !listRef.current || !listRef.current.contains(overRow)) {
+            const overRow = getRowAt(moveEvent.clientY);
+            if (!overRow) {
                 return;
             }
             const focusID = overRow.dataset.id;
@@ -270,7 +277,8 @@ function TodoPanel(props) {
                 </span>
             </h3>
 
-            <div className="k2-todo-body">
+            {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- Selecting rows by dragging is a mouse shortcut. From the keyboard, each row indents with Tab. */}
+            <div className="k2-todo-body" onMouseDown={startRowSelection}>
                 {isGuideShown ? (
                     <TodoGuide
                         companionStatus={companionStatus}
@@ -349,11 +357,9 @@ function TodoPanel(props) {
                     </div>
                 )}
 
-                {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Selecting rows by dragging is a mouse shortcut. From the keyboard, each row indents with Tab. */}
                 <ul
                     ref={listRef}
                     className={`k2-todo-items${selectedIDs.length ? ' selecting-rows' : ''}`}
-                    onMouseDown={startRowSelection}
                 >
                     {_.map(items.slice(0, doneStart), renderItem)}
                 </ul>
