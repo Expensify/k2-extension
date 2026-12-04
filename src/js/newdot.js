@@ -169,4 +169,4 @@ if (!window.k2IsListeningForChronos) {
     });
 }
 
-export {getAPIRoot};
+export default getAPIRoot;

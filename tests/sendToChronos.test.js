@@ -1,6 +1,6 @@
 import ksBrowser from '../src/js/lib/browser';
 import sendToChronos from '../src/js/lib/sendToChronos';
-import {getAPIRoot} from '../src/js/newdot';
+import getAPIRoot from '../src/js/newdot';
 
 jest.mock('../src/js/lib/browser', () => ({
     runtime: {onMessage: {addListener: jest.fn()}},
