@@ -9,6 +9,7 @@ import ListItemPull from '../../component/list-item/ListItemPull';
 import * as PullRequests from '../../lib/actions/PullRequests';
 import * as Preferences from '../../lib/actions/Preferences';
 import openAllUrls from '../../lib/openAllUrls';
+import getPullRequestGroups from '../../lib/getPullRequestGroups';
 
 const propTypes = {
     /** The number of milliseconds to refresh the data */
@@ -24,6 +25,9 @@ const propTypes = {
 
         /** Whether PRs are grouped under the issues they address */
         shouldGroupPRsByIssue: PropTypes.bool,
+
+        /** Whether PRs, or their issue groups, are sorted from Hourly to Monthly first */
+        shouldSortPRsByPriority: PropTypes.bool,
 
         /** Whether the Open All buttons are shown */
         showOpenAllButtons: PropTypes.bool,
@@ -60,38 +64,6 @@ class ListPRsAssigned extends React.Component {
         clearInterval(this.interval);
     }
 
-    /**
-     * Order groups by their most recently updated PR, with unlinked PRs last.
-     * PRs addressing multiple issues appear in each issue's group.
-     *
-     * @returns {Object[]}
-     */
-    getGroups() {
-        const prs = _.sortBy(this.props.prs, 'updatedAt').reverse();
-        const unlinkedGroup = {issue: null, prs: []};
-        if (!this.props.preferences.shouldGroupPRsByIssue) {
-            return [{issue: null, prs}];
-        }
-
-        const groups = {};
-        _.each(prs, pr => {
-            if (!_.size(pr.linkedIssues)) {
-                unlinkedGroup.prs.push(pr);
-                return;
-            }
-
-            _.each(pr.linkedIssues, issue => {
-                const key = issue.url.toLowerCase();
-                if (!groups[key]) {
-                    groups[key] = {issue, prs: []};
-                }
-                groups[key].prs.push(pr);
-            });
-        });
-
-        return [..._.values(groups), ...(unlinkedGroup.prs.length ? [unlinkedGroup] : [])];
-    }
-
     fetch() {
         PullRequests.getAssigned();
 
@@ -108,6 +80,7 @@ class ListPRsAssigned extends React.Component {
         // Defaults to true so the numbers show until the user turns them off.
         const shouldShowPRNumbers = this.props.preferences.shouldShowPRNumbers !== false;
         const shouldGroupPRsByIssue = !!this.props.preferences.shouldGroupPRsByIssue;
+        const shouldSortPRsByPriority = !!this.props.preferences.shouldSortPRsByPriority;
         const shouldShowOpenAllButtons = this.props.preferences.showOpenAllButtons !== false;
 
         return (
@@ -131,6 +104,13 @@ class ListPRsAssigned extends React.Component {
                             onChange: () =>
                                 Preferences.setShouldGroupPRsByIssue(!shouldGroupPRsByIssue),
                         },
+                        {
+                            id: 'shouldSortPRsByPriority',
+                            label: 'Sort by priority',
+                            isChecked: shouldSortPRsByPriority,
+                            onChange: () =>
+                                Preferences.setShouldSortPRsByPriority(!shouldSortPRsByPriority),
+                        },
                     ]}
                 />
 
@@ -138,66 +118,73 @@ class ListPRsAssigned extends React.Component {
                     <div className="blankslate capped clean-background">Loading</div>
                 )}
 
-                {_.map(this.getGroups(), group => (
-                    <div
-                        key={group.issue ? group.issue.url : 'unlinked'}
-                        className={shouldGroupPRsByIssue ? 'pr-issue-group' : undefined}
-                    >
-                        {shouldGroupPRsByIssue && (
-                            <h4 className="pr-issue-group-title">
-                                {group.issue ? (
-                                    <span className="pr-issue-group-issue">
-                                        {_.map(
-                                            _.filter(PRIORITY_LABELS, ({name}) =>
-                                                _.findWhere(group.issue.labels, {name}),
-                                            ),
-                                            ({name, letter}) => (
-                                                <span
-                                                    key={name}
-                                                    className={`label ${name.toLowerCase()}`}
-                                                    title={name}
-                                                >
-                                                    {letter}
-                                                </span>
-                                            ),
-                                        )}
-                                        <a
-                                            href={group.issue.url}
-                                            target="_blank"
-                                            rel="noreferrer noopener"
-                                        >
-                                            {group.issue.title}
-                                        </a>
-                                    </span>
-                                ) : (
-                                    <span>No linked issue</span>
-                                )}
-                                <span className="pr-issue-group-actions">
-                                    <span className="Counter pr-issue-group-count">
-                                        {`${group.prs.length} ${group.prs.length === 1 ? 'PR' : 'PRs'}`}
-                                    </span>
-                                    {shouldShowOpenAllButtons && (
-                                        <button
-                                            type="button"
-                                            className="btn btn-sm"
-                                            onClick={() => openAllUrls(group.prs)}
-                                            title={`Open all ${group.prs.length} PRs in new tabs`}
-                                        >
-                                            Open All
-                                        </button>
+                {_.map(
+                    getPullRequestGroups(
+                        this.props.prs,
+                        shouldGroupPRsByIssue,
+                        shouldSortPRsByPriority,
+                    ),
+                    group => (
+                        <div
+                            key={group.issue ? group.issue.url : 'unlinked'}
+                            className={shouldGroupPRsByIssue ? 'pr-issue-group' : undefined}
+                        >
+                            {shouldGroupPRsByIssue && (
+                                <h4 className="pr-issue-group-title">
+                                    {group.issue ? (
+                                        <span className="pr-issue-group-issue">
+                                            {_.map(
+                                                _.filter(PRIORITY_LABELS, ({name}) =>
+                                                    _.findWhere(group.issue.labels, {name}),
+                                                ),
+                                                ({name, letter}) => (
+                                                    <span
+                                                        key={name}
+                                                        className={`label ${name.toLowerCase()}`}
+                                                        title={name}
+                                                    >
+                                                        {letter}
+                                                    </span>
+                                                ),
+                                            )}
+                                            <a
+                                                href={group.issue.url}
+                                                target="_blank"
+                                                rel="noreferrer noopener"
+                                            >
+                                                {group.issue.title}
+                                            </a>
+                                        </span>
+                                    ) : (
+                                        <span>No linked issue</span>
                                     )}
-                                </span>
-                            </h4>
-                        )}
-                        {_.map(group.prs, pr => (
-                            <ListItemPull
-                                key={pr.id}
-                                pr={pr}
-                                shouldShowNumber={shouldShowPRNumbers}
-                            />
-                        ))}
-                    </div>
-                ))}
+                                    <span className="pr-issue-group-actions">
+                                        <span className="Counter pr-issue-group-count">
+                                            {`${group.prs.length} ${group.prs.length === 1 ? 'PR' : 'PRs'}`}
+                                        </span>
+                                        {shouldShowOpenAllButtons && (
+                                            <button
+                                                type="button"
+                                                className="btn btn-sm"
+                                                onClick={() => openAllUrls(group.prs)}
+                                                title={`Open all ${group.prs.length} PRs in new tabs`}
+                                            >
+                                                Open All
+                                            </button>
+                                        )}
+                                    </span>
+                                </h4>
+                            )}
+                            {_.map(group.prs, pr => (
+                                <ListItemPull
+                                    key={pr.id}
+                                    pr={pr}
+                                    shouldShowNumber={shouldShowPRNumbers}
+                                />
+                            ))}
+                        </div>
+                    ),
+                )}
             </div>
         );
     }

@@ -184,6 +184,13 @@ function setShouldGroupPRsByIssue(value) {
     ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {shouldGroupPRsByIssue: value});
 }
 
+/**
+ * @param {Boolean} value
+ */
+function setShouldSortPRsByPriority(value) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {shouldSortPRsByPriority: value});
+}
+
 export {
     getGitHubToken,
     setGitHubToken,
@@ -204,4 +211,5 @@ export {
     setShowTodo,
     setShouldShowPRNumbers,
     setShouldGroupPRsByIssue,
+    setShouldSortPRsByPriority,
 };
