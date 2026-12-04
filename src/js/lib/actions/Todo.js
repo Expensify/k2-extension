@@ -10,8 +10,8 @@ import * as TodoList from '../todo/todoList';
 // GitHub labels change rarely, so each issue's priority is looked up again after this long
 const PRIORITY_MAX_AGE_MS = 15 * 60 * 1000;
 
-// The oldest companion that has everything this version of K2 uses, such as the list of recent chats
-const REQUIRED_COMPANION_VERSION = 2;
+// The oldest companion that has everything this version of K2 uses, such as subagent counts on chats
+const REQUIRED_COMPANION_VERSION = 3;
 
 /**
  * How the AI chat companion is doing: online, outdated (running, but needs updating), offline (not running), or

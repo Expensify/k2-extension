@@ -16,6 +16,8 @@ const propTypes = {
 const CLIENT_NAMES = {
     vscode: 'VS Code',
     claude: 'Claude Code in a terminal',
+    desktop: 'Claude app',
+    codex: 'Codex',
     opencode: 'OpenCode',
 };
 

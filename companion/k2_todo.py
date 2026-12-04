@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """K2 to-do companion: links your AI chats to the to-do list on the K2 dashboard.
 
-Claude Code hooks and an OpenCode plugin run this script on chat events. It writes those events to a log that
-the K2 extension reads from http://127.0.0.1:4767, and starts that local server when it isn't running.
+Claude Code and Codex hooks and an OpenCode plugin run this script on chat events. It writes those events to a log
+that the K2 extension reads from http://127.0.0.1:4767, and starts that local server when it isn't running.
 
 Usage:
-  k2_todo.py install          Register the Claude Code hooks and the OpenCode plugin
+  k2_todo.py install          Register the Claude Code and Codex hooks and the OpenCode plugin
   k2_todo.py add URL [--title TEXT] [--session ID] [--status TEXT]
   k2_todo.py show             Print the to-do list as K2 last shared it
   k2_todo.py serve [--port N]
-  k2_todo.py hook             Claude Code hook; reads the hook JSON on stdin
+  k2_todo.py hook [--client codex]   Claude Code or Codex hook; reads the hook JSON on stdin
   k2_todo.py opencode         OpenCode plugin event; reads JSON on stdin
 """
 
@@ -36,14 +36,21 @@ STATE_DIR = Path(os.environ.get("K2_TODO_DIR", Path.home() / ".k2-todo"))
 PORT = int(os.environ.get("K2_TODO_PORT", "4767"))
 MAX_EVENTS = 1000
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
+CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+
+# Where the Claude desktop app keeps the Claude Code chats it runs, as <account>/<org>/local_<id>.json
+CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 2
+VERSION = 3
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
 # The most open tasks offered when matching a chat that has no link to one of them
 MAX_MATCH_TASKS = 60
+
+# A subagent stops counting as running after this long, in case its stop event never came, such as after a crash
+MAX_SUBAGENT_HOURS = 3
 
 GITHUB = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+)/(pull|issues)/(\d+)[^\s<>\"')\]]*", re.I)
 HEADING = re.compile(r"#{1,6}\s")
@@ -254,14 +261,60 @@ def link_chat(url, title, session, client, cwd, status=None, status_at=None, ite
         event.update({"session": session, "client": client, "cwd": cwd, "time": f"{now:%H:%M}"})
         if status:
             event.update({"status": status, "statusAt": status_at or now_iso()})
-        update_session(session, linked=True, seen=True, task=title, status=status, client=client, cwd=cwd)
+        saved = update_session(session, linked=True, seen=True, task=title, status=status, client=client, cwd=cwd)
+        event.update(chat_fields(saved))
     append_event(event)
+
+
+def chat_fields(state):
+    """What K2 needs on a chat's chip besides its state: how many subagents it has running, and the desktop app's
+    ID for the chat, which K2 links to."""
+    fields = {"subagents": len(running_subagents(state)), "appSession": state.get("appSession")}
+    return {key: value for key, value in fields.items() if value}
 
 
 def set_state(session, state, at=None):
     at = at or now_iso()
-    update_session(session, state=state, stateAt=at)
-    append_event({"type": "state", "session": session, "state": state, "stateAt": at})
+    saved = update_session(session, state=state, stateAt=at)
+    event = {"type": "state", "session": session, "state": state, "stateAt": at}
+    if saved.get("appSession"):
+        event["appSession"] = saved["appSession"]
+    append_event(event)
+
+
+def running_subagents(state):
+    """The chat's running subagents, as {agent ID: when it started}."""
+    cutoff = (datetime.datetime.now() - datetime.timedelta(hours=MAX_SUBAGENT_HOURS)).isoformat(timespec="microseconds")
+    return {agent: started for agent, started in state.get("subagents", {}).items() if started > cutoff}
+
+
+def update_subagents(session, agent, is_start):
+    """Records that a chat started or finished a subagent, or with no agent, that all of them ended."""
+    with locked():
+        state = load_json(session_path(session), {})
+        agents = running_subagents(state)
+        if not agent:
+            agents.clear()
+        elif is_start:
+            agents[agent] = now_iso()
+        else:
+            agents.pop(agent, None)
+        if agents == state.get("subagents", {}):
+            return
+        state["subagents"] = agents
+        write_json(session_path(session), state)
+    if is_linked(session):
+        ensure_server()
+        append_event({"type": "subagents", "session": session, "subagents": len(agents)})
+
+
+def desktop_session(session):
+    """The Claude desktop app's ID for a Claude Code chat it runs, which its links use, like local_96be4341-…"""
+    for path in CLAUDE_DESKTOP_SESSIONS.glob("*/*/local_*.json"):
+        with contextlib.suppress(OSError):
+            if session in path.read_text() and load_json(path, {}).get("cliSessionId") == session:
+                return path.stem
+    return None
 
 
 def clean_prompt(prompt):
@@ -288,6 +341,17 @@ def claude_chat_title(session, transcript):
     return titles.get("custom-title") or titles.get("ai-title")
 
 
+def codex_chat_title(session):
+    """The chat's latest name in Codex, which Codex or the user gave it."""
+    title = None
+    with contextlib.suppress(OSError):
+        for line in (CODEX_DIR / "session_index.jsonl").read_text().splitlines():
+            if session in line:
+                with contextlib.suppress(ValueError):
+                    title = json.loads(line).get("thread_name") or title
+    return title
+
+
 def recent_chats():
     """The chats seen in the last few days, newest first, for picking one to link to a task in K2."""
     paths = sorted((STATE_DIR / "sessions").glob("*.json"), key=lambda path: path.stat().st_mtime, reverse=True)
@@ -301,8 +365,10 @@ def recent_chats():
         if not state.get("client"):
             continue
         title = state.get("title")
-        if not title and state["client"] in ("vscode", "claude"):
+        if not title and state["client"] in ("vscode", "claude", "desktop"):
             title = claude_chat_title(session, state.get("transcript"))
+        elif not title and state["client"] == "codex":
+            title = codex_chat_title(session)
         prompt = state.get("firstPrompt") or ""
         chats.append({
             "session": session,
@@ -311,6 +377,7 @@ def recent_chats():
             "title": title or (prompt[:80] + "…" if len(prompt) > 80 else prompt) or None,
             "state": state.get("state"),
             "stateAt": state.get("stateAt"),
+            **chat_fields(state),
             "lastActive": datetime.datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="seconds"),
         })
     return chats
@@ -330,9 +397,15 @@ def handle_state(session, state, is_idle_notice=False):
     """Records that a linked chat is working, ready for review, or waiting on the user."""
     if not is_linked(session):
         return
+    saved = load_json(session_path(session), {})
     # The idle notice only ends a "working" that no other event ended, such as after the user pressed Esc.
-    if is_idle_notice and load_json(session_path(session), {}).get("state") != "working":
+    if is_idle_notice and saved.get("state") != "working":
         return
+    # A chat with subagents still running isn't ready: it goes on when they report back.
+    if state == "ready" and running_subagents(saved):
+        if saved.get("state") == "working":
+            return
+        state = "working"
     ensure_server()
     set_state(session, state)
 
@@ -392,28 +465,47 @@ CLAUDE_STATES = {
     "Stop": "ready",
     "StopFailure": "ready",
     "SessionEnd": "ready",
+    # Codex sends this when the user stops a turn
+    "Interrupt": "ready",
+    # Codex asks for permission with this event instead of a notification
+    "PermissionRequest": "needs_input",
 }
 
+CLAUDE_CLIENTS = {"claude-vscode": "vscode", "claude-desktop": "desktop"}
 
-def claude_hook(data):
+
+def claude_hook(data, is_codex=False):
+    """Handles a Claude Code hook, or a Codex one, which sends the same JSON."""
     if os.environ.get("K2_TODO_CHILD") or os.environ.get("CI"):
         return
     entrypoint = os.environ.get("CLAUDE_CODE_ENTRYPOINT", "")
     # Headless runs, such as `claude -p` scripts, aren't chats the user follows.
-    if entrypoint.startswith("sdk"):
+    if not is_codex and entrypoint.startswith("sdk"):
         return
     session = data.get("session_id", "")
     if not session:
         return
-    client = "vscode" if entrypoint == "claude-vscode" else "claude"
+    client = "codex" if is_codex else CLAUDE_CLIENTS.get(entrypoint, "claude")
+    if client == "desktop" and not load_json(session_path(session), {}).get("appSession"):
+        app_session = desktop_session(session)
+        if app_session:
+            update_session(session, appSession=app_session)
+
     event = data.get("hook_event_name") or "UserPromptSubmit"
+    if event in ("SubagentStart", "SubagentStop"):
+        update_subagents(session, data.get("agent_id"), event == "SubagentStart")
+        return
     if event == "UserPromptSubmit":
-        handle_prompt(session, client, data.get("cwd") or os.getcwd(), data.get("prompt", ""),
-                      transcript=data.get("transcript_path"))
+        # Codex also sends the prompts its subagents get, which aren't the user's.
+        if not data.get("agent_id"):
+            handle_prompt(session, client, data.get("cwd") or os.getcwd(), data.get("prompt", ""),
+                          transcript=data.get("transcript_path"))
         return
 
     notification = data.get("notification_type")
     asks = data.get("tool_name") == "AskUserQuestion"
+    if event == "SessionEnd":
+        update_subagents(session, None, False)
     if event in CLAUDE_STATES:
         handle_state(session, CLAUDE_STATES[event])
     elif notification == "idle_prompt":
@@ -519,26 +611,32 @@ def install():
     script = STATE_DIR / "k2_todo.py"
     if Path(__file__).resolve() != script.resolve():
         shutil.copy(Path(__file__), script)
-    command = f"python3 {script} hook"
-
-    settings_path = Path.home() / ".claude" / "settings.json"
-    try:
-        settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
-    except ValueError as error:
-        raise SystemExit(f"{settings_path} isn't valid JSON ({error}), so the hooks weren't added. Fix it and run install again.")
-    hooks = settings.setdefault("hooks", {})
-    wanted = {
+    claude_events = {
         "UserPromptSubmit": None, "Stop": None, "StopFailure": None, "SessionEnd": None, "Notification": None,
-        "PreToolUse": "AskUserQuestion", "PostToolUse": "AskUserQuestion",
+        "PreToolUse": "AskUserQuestion", "PostToolUse": "AskUserQuestion", "SubagentStart": None, "SubagentStop": None,
     }
-    for event, matcher in wanted.items():
-        groups = [group for group in hooks.get(event, []) if not any("k2_todo.py" in hook.get("command", "") for hook in group.get("hooks", []))]
-        group = {"hooks": [{"type": "command", "command": command}]}
-        if matcher:
-            group = {"matcher": matcher, **group}
-        hooks[event] = groups + [group]
-    write_json(settings_path, settings)
-    print(f"Registered the Claude Code hooks in {settings_path}")
+    codex_events = dict.fromkeys(
+        ["UserPromptSubmit", "Stop", "SessionEnd", "Interrupt", "PermissionRequest", "SubagentStart", "SubagentStop"])
+    configs = [("Claude Code", Path.home() / ".claude" / "settings.json", claude_events, f"python3 {script} hook")]
+    # Codex runs in the ChatGPT desktop app and in the terminal, and keeps its hooks in their own file.
+    if CODEX_DIR.exists():
+        configs.append(("Codex", CODEX_DIR / "hooks.json", codex_events, f"python3 {script} hook --client codex"))
+    for name, settings_path, wanted, command in configs:
+        try:
+            settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
+        except ValueError as error:
+            raise SystemExit(f"{settings_path} isn't valid JSON ({error}), so the hooks weren't added. Fix it and run install again.")
+        hooks = settings.setdefault("hooks", {})
+        for event, matcher in wanted.items():
+            groups = [group for group in hooks.get(event, []) if not any("k2_todo.py" in hook.get("command", "") for hook in group.get("hooks", []))]
+            group = {"hooks": [{"type": "command", "command": command}]}
+            if matcher:
+                group = {"matcher": matcher, **group}
+            hooks[event] = groups + [group]
+        write_json(settings_path, settings)
+        print(f"Registered the {name} hooks in {settings_path}")
+    if CODEX_DIR.exists():
+        print("Codex asks you to review and trust new hooks once. Trust them so Codex chats show on the list.")
 
     plugin_dir = Path.home() / ".config" / "opencode" / "plugins"
     plugin_dir.mkdir(parents=True, exist_ok=True)
@@ -582,14 +680,15 @@ def main():
     commands.add_parser("show")
     serve_parser = commands.add_parser("serve")
     serve_parser.add_argument("--port", type=int, default=PORT)
-    commands.add_parser("hook")
+    hook_parser = commands.add_parser("hook")
+    hook_parser.add_argument("--client", choices=["claude", "codex"], default="claude")
     commands.add_parser("opencode")
     args = parser.parse_args()
 
     if args.command == "install":
         install()
     elif args.command == "add":
-        client = "vscode" if os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "claude-vscode" else "claude"
+        client = CLAUDE_CLIENTS.get(os.environ.get("CLAUDE_CODE_ENTRYPOINT", ""), "claude")
         ensure_server()
         link_chat(args.url, args.title or github_title(args.url), args.session, client, os.getcwd(), args.status)
         print(f"Added {args.url} to the K2 to-do list")
@@ -602,7 +701,10 @@ def main():
             data = json.load(sys.stdin)
         except ValueError:
             return
-        claude_hook(data) if args.command == "hook" else opencode_event(data)
+        if args.command == "hook":
+            claude_hook(data, is_codex=args.client == "codex")
+        else:
+            opencode_event(data)
 
 
 if __name__ == "__main__":

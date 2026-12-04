@@ -57,11 +57,12 @@ function TodoGuide(props) {
                 </li>
                 <li>
                     <strong>Link your AI chats (optional).</strong> With the K2 companion installed,
-                    Claude Code (in VS Code or a terminal) and OpenCode chats show on your tasks. A
-                    chat links itself to the first GitHub issue, PR, or Slack message you send it,
-                    or click <strong>+💬</strong> on a task to pick one of your recent chats. Its
-                    chip shows whether the chat is working, ready, or waiting on you, and clicking
-                    it takes you back to the chat.
+                    Claude Code (in VS Code, the Claude app, or a terminal), Codex (in the ChatGPT
+                    app or a terminal), and OpenCode chats show on your tasks. A chat links itself
+                    to the first GitHub issue, PR, or Slack message you send it, or click{' '}
+                    <strong>+💬</strong> on a task to pick one of your recent chats. Its chip shows
+                    whether the chat is working, ready, or waiting on you, and clicking it takes you
+                    back to the chat. A chat stays working while its subagents run.
                     {props.companionStatus === Todo.COMPANION_STATUS.ONLINE ? (
                         <p className="k2-todo-guide-ok">The companion is running.</p>
                     ) : (

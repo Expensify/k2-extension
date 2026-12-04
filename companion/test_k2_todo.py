@@ -26,6 +26,8 @@ class CompanionTestCase(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         patches = [
             mock.patch.object(k2_todo, "STATE_DIR", Path(directory.name)),
+            mock.patch.object(k2_todo, "CODEX_DIR", Path(directory.name) / "codex"),
+            mock.patch.object(k2_todo, "CLAUDE_DESKTOP_SESSIONS", Path(directory.name) / "desktop"),
             mock.patch.object(k2_todo, "ensure_server"),
             mock.patch.object(k2_todo, "github_title", return_value=None),
             mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": "claude-vscode"}),
@@ -142,6 +144,57 @@ class ClaudeHookTest(CompanionTestCase):
         self.assertEqual(summarize.call_count, 1)
         self.assertEqual(self.events(), [])
 
+    def test_chat_with_subagents_running(self):
+        url = "https://github.com/Expensify/App/issues/7"
+        with mock.patch.object(k2_todo, "summarize_prompt", return_value=(None, None, None)):
+            self.hook(hook_event_name="UserPromptSubmit", prompt=f"Fan out on {url}")
+        self.hook(hook_event_name="SubagentStart", agent_id="a1", agent_type="Explore")
+        self.hook(hook_event_name="SubagentStart", agent_id="a2", agent_type="Explore")
+        self.hook(hook_event_name="Stop")
+        self.hook(hook_event_name="Notification", notification_type="idle_prompt")
+        self.hook(hook_event_name="SubagentStop", agent_id="a1")
+        self.hook(hook_event_name="SubagentStop", agent_id="a2")
+        self.hook(hook_event_name="Stop")
+
+        # A subagent whose stop never came stops counting after a while, and a closed chat ends its subagents
+        self.hook(hook_event_name="SubagentStart", agent_id="crashed")
+        state = k2_todo.load_json(k2_todo.session_path(SESSION), {})
+        k2_todo.write_json(k2_todo.session_path(SESSION), {**state, "subagents": {"crashed": "2026-01-01T00:00:00.000000"}})
+        self.hook(hook_event_name="Stop")
+        self.hook(hook_event_name="SubagentStart", agent_id="a3")
+        self.hook(hook_event_name="SessionEnd")
+
+        self.assertEqual(self.events(), [
+            {"type": "link", "url": url, "title": None, "session": SESSION, "client": "vscode", "cwd": "/repo"},
+            {"type": "state", "session": SESSION, "state": "working"},
+            {"type": "subagents", "session": SESSION, "subagents": 1},
+            {"type": "subagents", "session": SESSION, "subagents": 2},
+            {"type": "subagents", "session": SESSION, "subagents": 1},
+            {"type": "subagents", "session": SESSION, "subagents": 0},
+            {"type": "state", "session": SESSION, "state": "ready"},
+            {"type": "subagents", "session": SESSION, "subagents": 1},
+            {"type": "state", "session": SESSION, "state": "ready"},
+            {"type": "subagents", "session": SESSION, "subagents": 1},
+            {"type": "subagents", "session": SESSION, "subagents": 0},
+            {"type": "state", "session": SESSION, "state": "ready"},
+        ])
+
+    def test_claude_desktop_chat_links_with_the_app_s_chat_id(self):
+        record = k2_todo.CLAUDE_DESKTOP_SESSIONS / "account" / "org" / "local_96be4341-bd9b-4fc9-8371-b18ec9fa2733.json"
+        record.parent.mkdir(parents=True)
+        record.write_text(json.dumps({"sessionId": record.stem, "cliSessionId": SESSION, "title": "Revert a PR"}))
+        url = "https://github.com/Expensify/App/pull/88538"
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": "claude-desktop"}):
+            with mock.patch.object(k2_todo, "summarize_prompt", return_value=(None, None, None)):
+                self.hook(hook_event_name="UserPromptSubmit", prompt=f"Revert {url}")
+            self.hook(hook_event_name="Stop")
+
+        self.assertEqual(self.events(), [
+            {"type": "link", "url": url, "title": None, "session": SESSION, "client": "desktop", "cwd": "/repo", "appSession": record.stem},
+            {"type": "state", "session": SESSION, "state": "working", "appSession": record.stem},
+            {"type": "state", "session": SESSION, "state": "ready", "appSession": record.stem},
+        ])
+
     def test_unlinked_and_headless_chats_are_ignored(self):
         self.hook(hook_event_name="Stop")
         with mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}):
@@ -196,6 +249,60 @@ class OpenCodeTest(CompanionTestCase):
             {"type": "state", "session": session, "state": "working"},
             {"type": "state", "session": session, "state": "needs_input"},
         ])
+
+
+class CodexTest(CompanionTestCase):
+    def test_codex_prompts_states_and_title(self):
+        session = "01a1c2bd-e43c-7392-b0d3-40a57b8c573b"
+        url = "https://github.com/Expensify/App/issues/4"
+
+        def hook(**data):
+            with mock.patch.object(k2_todo, "handle_prompt", side_effect=in_foreground):
+                k2_todo.claude_hook({"session_id": session, "cwd": "/repo", **data}, is_codex=True)
+
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": "sdk-ts"}):
+            with mock.patch.object(k2_todo, "summarize_prompt", return_value=(None, None, None)):
+                hook(hook_event_name="UserPromptSubmit", prompt=f"Fix {url}")
+                hook(hook_event_name="UserPromptSubmit", agent_id="sub", prompt="Explore https://github.com/Expensify/App/issues/9")
+            hook(hook_event_name="PermissionRequest", tool_name="exec_command")
+            hook(hook_event_name="Interrupt")
+        k2_todo.CODEX_DIR.mkdir()
+        (k2_todo.CODEX_DIR / "session_index.jsonl").write_text("\n".join(json.dumps(line) for line in [
+            {"id": session, "thread_name": "Fix issue 4"},
+            {"id": "other", "thread_name": "Something else"},
+            {"id": session, "thread_name": "Fix the tag picker"},
+        ]) + "\n")
+
+        self.assertEqual(self.events(), [
+            {"type": "link", "url": url, "title": None, "session": session, "client": "codex", "cwd": "/repo"},
+            {"type": "state", "session": session, "state": "working"},
+            {"type": "state", "session": session, "state": "needs_input"},
+            {"type": "state", "session": session, "state": "ready"},
+        ])
+        self.assertEqual([(chat["title"], chat["client"]) for chat in k2_todo.recent_chats()], [("Fix the tag picker", "codex")])
+
+
+class InstallTest(CompanionTestCase):
+    def test_registers_claude_code_and_codex_hooks_and_keeps_other_hooks(self):
+        home = k2_todo.STATE_DIR / "home"
+        k2_todo.CODEX_DIR.mkdir()
+        other = {"hooks": [{"type": "command", "command": "name-chat.sh", "timeout": 5}]}
+        k2_todo.write_json(k2_todo.CODEX_DIR / "hooks.json", {"description": "Mine", "hooks": {"UserPromptSubmit": [other]}})
+        with mock.patch.object(Path, "home", return_value=home), mock.patch.object(k2_todo, "restart_server"):
+            k2_todo.install()
+            k2_todo.install()
+
+        script = k2_todo.STATE_DIR / "k2_todo.py"
+        claude = k2_todo.load_json(home / ".claude" / "settings.json", {})["hooks"]
+        codex = k2_todo.load_json(k2_todo.CODEX_DIR / "hooks.json", {})
+        self.assertEqual(claude["SubagentStart"], [{"hooks": [{"type": "command", "command": f"python3 {script} hook"}]}])
+        self.assertEqual(claude["PreToolUse"][0]["matcher"], "AskUserQuestion")
+        self.assertEqual(codex["description"], "Mine")
+        self.assertEqual(codex["hooks"]["UserPromptSubmit"], [
+            other, {"hooks": [{"type": "command", "command": f"python3 {script} hook --client codex"}]},
+        ])
+        self.assertEqual(sorted(codex["hooks"]), sorted(
+            ["UserPromptSubmit", "Stop", "SessionEnd", "Interrupt", "PermissionRequest", "SubagentStart", "SubagentStop"]))
 
 
 class ServerTest(CompanionTestCase):

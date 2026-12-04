@@ -1588,7 +1588,8 @@ body:not(.k2-page-active) .k2-dashboard-host {
         width: 7px;
     }
 
-    .k2-todo-chat-state {
+    .k2-todo-chat-state,
+    .k2-todo-chat-subagents {
         color: var(--fgColor-muted, #656d76);
         margin-left: 4px;
     }

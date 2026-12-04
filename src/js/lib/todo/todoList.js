@@ -13,7 +13,7 @@ import _ from 'underscore';
  * shows under that section's name in Done and goes back to that section if it is unchecked.
  *
  * Item: {id, html, done, doneAt, indent, chats, auto, priority, doneSectionID, doneSectionHTML}
- * Chat: {session, client, cwd, time, state, stateAt, statusAt}
+ * Chat: {session, client, cwd, time, state, stateAt, statusAt, subagents, appSession}
  */
 
 const MAX_INDENT = 3;
@@ -872,7 +872,7 @@ function linkChat(items, id, chat, time) {
         }),
     );
     const linked = {
-        ..._.pick(chat, 'session', 'client', 'cwd', 'state', 'stateAt'),
+        ..._.pick(chat, 'session', 'client', 'cwd', 'state', 'stateAt', 'subagents', 'appSession'),
         time,
     };
     _.findWhere(next, {id}).chats.push(
@@ -903,6 +903,48 @@ function setChatState(items, session, state, stateAt) {
 }
 
 /**
+ * The link that opens a chat in the app it runs in. Terminal chats have none; a command resumes them instead.
+ *
+ * @param {Object} chat
+ * @returns {String|null}
+ */
+function getChatURL(chat) {
+    const session = encodeURIComponent(chat.session);
+    switch (chat.client) {
+        case 'claude':
+        case 'opencode':
+            return null;
+        case 'desktop':
+            // The Claude app opens its own chats by its ID for them, and imports any other Claude Code chat
+            return chat.appSession
+                ? `claude://code/continue?session=${encodeURIComponent(chat.appSession)}`
+                : `claude://resume?session=${session}`;
+        case 'codex':
+            // The ChatGPT app opens Codex chats from the terminal too, since they share one local server
+            return `codex://threads/${session}`;
+        default:
+            return `vscode://anthropic.claude-code/open?session=${session}`;
+    }
+}
+
+/**
+ * Sets fields on every link to a chat
+ *
+ * @param {Object[]} items
+ * @param {String} session
+ * @param {Object} fields Such as {subagents: 2}
+ * @returns {Object[]}
+ */
+function setChatFields(items, session, fields) {
+    return _.map(items, item => ({
+        ...item,
+        chats: _.map(item.chats, chat =>
+            chat.session === session ? {...chat, ...fields} : {...chat},
+        ),
+    }));
+}
+
+/**
  * Applies one event from the local AI chat companion
  *
  * @param {Object[]} items
@@ -910,14 +952,22 @@ function setChatState(items, session, state, stateAt) {
  * @returns {Object[]}
  */
 function applyCompanionEvent(items, event) {
-    const chat = event.session ? _.pick(event, 'session', 'client', 'cwd', 'time') : null;
+    const chat = event.session
+        ? _.pick(event, 'session', 'client', 'cwd', 'time', 'subagents', 'appSession')
+        : null;
     switch (event.type) {
         case 'link':
             return addLink(items, {...event, chat});
         case 'status':
             return setChatStatus(items, event.session, event.status, event.statusAt);
-        case 'state':
-            return setChatState(items, event.session, event.state, event.stateAt);
+        case 'state': {
+            const next = setChatState(items, event.session, event.state, event.stateAt);
+            return event.appSession
+                ? setChatFields(next, event.session, {appSession: event.appSession})
+                : next;
+        }
+        case 'subagents':
+            return setChatFields(items, event.session, {subagents: event.subagents});
         case 'item': {
             const item = {
                 ...createItem(
@@ -954,6 +1004,7 @@ export {
     findItemWithLink,
     getBlockEnd,
     getChatTask,
+    getChatURL,
     getDoneGroups,
     getDoneStart,
     getGitHubShortName,

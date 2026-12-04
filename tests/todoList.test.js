@@ -568,8 +568,10 @@ describe('AI chat links', () => {
             {
                 ...chat,
                 title: 'iPad selection issue',
-                state: 'ready',
+                state: 'working',
                 stateAt: '2026-12-03T09:10:00',
+                subagents: 2,
+                appSession: 'local_96be4341',
                 lastActive: '2026-12-03T09:10:00',
             },
             '14:30',
@@ -583,7 +585,14 @@ describe('AI chat links', () => {
         ]);
         expect(items[1].chats).toEqual([
             other,
-            {...chat, time: '14:30', state: 'ready', stateAt: '2026-12-03T09:10:00'},
+            {
+                ...chat,
+                time: '14:30',
+                state: 'working',
+                stateAt: '2026-12-03T09:10:00',
+                subagents: 2,
+                appSession: 'local_96be4341',
+            },
         ]);
         expect(items[2].chats).toEqual([]);
         expect(TodoList.getChatTask(items, SESSION).id).toBe('Issue');
@@ -623,7 +632,7 @@ describe('AI chat links', () => {
         ]);
     });
 
-    test('companion events link chats, set states, and add plain items', () => {
+    test('companion events link chats, set states and subagent counts, and add plain items', () => {
         let items = [];
         const events = [
             {type: 'item', html: 'waiting on CI', indent: 1, auto: true},
@@ -643,6 +652,15 @@ describe('AI chat links', () => {
                 status: 'opening a PR',
                 statusAt: '2026-12-03T09:20:00',
             },
+            {type: 'subagents', session: SESSION, subagents: 2},
+            {type: 'subagents', session: 'other', subagents: 5},
+            {
+                type: 'state',
+                session: SESSION,
+                state: 'working',
+                stateAt: '2026-12-03T09:30:00',
+                appSession: 'local_96be4341',
+            },
             {type: 'unknown'},
         ];
 
@@ -659,13 +677,30 @@ describe('AI chat links', () => {
         expect(items[1].chats).toEqual([
             {
                 ...chat,
-                state: 'ready',
-                stateAt: '2026-12-03T09:10:00',
+                state: 'working',
+                stateAt: '2026-12-03T09:30:00',
                 statusAt: '2026-12-03T09:20:00',
+                subagents: 2,
+                appSession: 'local_96be4341',
             },
         ]);
         expect(items[2].doneAt).toBe(TODAY);
         expect(items[2].auto).toBeUndefined();
         expect(items[3].auto).toBe(true);
+    });
+
+    test('chat links open the app each chat runs in', () => {
+        expect(TodoList.getChatURL(chat)).toBe(
+            `vscode://anthropic.claude-code/open?session=${SESSION}`,
+        );
+        expect(TodoList.getChatURL({...chat, client: 'claude'})).toBeNull();
+        expect(TodoList.getChatURL({...chat, client: 'opencode'})).toBeNull();
+        expect(
+            TodoList.getChatURL({...chat, client: 'desktop', appSession: 'local_96be4341'}),
+        ).toBe('claude://code/continue?session=local_96be4341');
+        expect(TodoList.getChatURL({...chat, client: 'desktop'})).toBe(
+            `claude://resume?session=${SESSION}`,
+        );
+        expect(TodoList.getChatURL({...chat, client: 'codex'})).toBe(`codex://threads/${SESSION}`);
     });
 });
