@@ -10,7 +10,7 @@
     },
     "permissions": ["webNavigation", "storage", "identity", "scripting"],
     "host_permissions": ["*://api.github.com/*", "*://github.com/*", "https://ksv2.exfy.io/*"],
-    "optional_host_permissions": ["http://127.0.0.1/*", "https://new.expensify.com/*"],
+    "optional_host_permissions": ["http://127.0.0.1/*", "https://staging.new.expensify.com/*", "https://new.expensify.com/*"],
     "content_scripts": [
         {
             "matches": ["*://*.github.com/*"],

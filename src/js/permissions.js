@@ -5,9 +5,9 @@ import ksBrowser from './lib/browser';
 
 const FEATURES = {
     chronos: {
-        origins: ['https://new.expensify.com/*'],
+        origins: ['https://staging.new.expensify.com/*', 'https://new.expensify.com/*'],
         title: 'Let K2 send your 10am',
-        reason: 'K2 posts your 10am to your Chronos chat on new.expensify.com, as you, using the sign-in of NewDot in this browser. It only runs there when you click Send to Chronos.',
+        reason: 'K2 posts your 10am to your Chronos chat in NewDot, as you, using your NewDot sign-in in this browser. It tries staging.new.expensify.com first, then new.expensify.com. It only runs there when you click Send to Chronos.',
     },
     companion: {
         origins: ['http://127.0.0.1/*'],

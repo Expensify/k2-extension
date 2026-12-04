@@ -369,7 +369,7 @@ function formatPlan(isMarkdown) {
 }
 
 /**
- * Sends today's plan to Chronos as the user's 10am, through new.expensify.com
+ * Sends today's plan to Chronos as the user's 10am, through staging NewDot or else production
  *
  * @returns {Promise<Object>} {success, url}, or {success: false, error} or {success: false, needsPermission: true}
  */

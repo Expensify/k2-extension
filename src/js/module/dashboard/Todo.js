@@ -322,8 +322,8 @@ function TodoPanel(props) {
                     <div className="k2-todo-preview">
                         <p className="k2-todo-preview-help">
                             This is your 10am: what you&apos;ve done so far, then what&apos;s left
-                            in order. Send it to your Chronos chat on new.expensify.com, or copy it
-                            and send it yourself.
+                            in order. Send it to your Chronos chat in NewDot, or copy it and send it
+                            yourself.
                         </p>
                         <pre>{Todo.formatPlan(true)}</pre>
                         <div className="k2-todo-preview-actions">
@@ -360,7 +360,7 @@ function TodoPanel(props) {
                             )}
                             {tenAM.phase === 'needsPermission' && (
                                 <span className="k2-todo-preview-status">
-                                    K2 needs your OK to post on new.expensify.com.{' '}
+                                    K2 needs your OK to post in NewDot.{' '}
                                     <button
                                         type="button"
                                         className="btn-link"

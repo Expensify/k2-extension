@@ -1,7 +1,7 @@
 import _ from 'underscore';
 import ksBrowser from './lib/browser';
 
-// Added to a new.expensify.com tab, where NewDot keeps the signed-in session, to send the user's 10am to Chronos.
+// Added to a NewDot tab (staging or production), where NewDot keeps the signed-in session, to send the user's 10am to Chronos.
 
 const CHRONOS_ACCOUNT_ID = '10027416';
 
@@ -17,7 +17,7 @@ function openOnyxDB() {
         request.onupgradeneeded = () => request.transaction.abort();
         request.onsuccess = () => resolve(request.result);
         request.onerror = () =>
-            reject(new Error('Sign in to new.expensify.com in this browser first.'));
+            reject(new Error(`Sign in to ${window.location.host} in this browser first.`));
     });
 }
 
@@ -93,7 +93,7 @@ async function sendToChronos(html) {
     try {
         const session = await readOnyxKey(db, 'session');
         if (!session || !session.authToken) {
-            throw new Error('Sign in to new.expensify.com in this browser first.');
+            throw new Error(`Sign in to ${window.location.host} in this browser first.`);
         }
         const reportID = await findChronosReportID(db);
         if (!reportID) {

@@ -2,6 +2,7 @@ import _ from 'underscore';
 import * as messenger from './lib/messenger';
 import * as GitHubOAuth from './lib/GitHubOAuth';
 import ksBrowser from './lib/browser';
+import sendToChronos, {NEWDOT_ORIGINS} from './lib/sendToChronos';
 
 let inflightRefreshPromise = null;
 
@@ -143,7 +144,7 @@ const COMPANION_URL = 'http://127.0.0.1:4767';
 // Site access the to-do list asks for only when someone uses the feature, from the page in permissions.html
 const OPTIONAL_ORIGINS = {
     companion: ['http://127.0.0.1/*'],
-    chronos: ['https://new.expensify.com/*'],
+    chronos: _.map(NEWDOT_ORIGINS, origin => `${origin}/*`),
 };
 
 /**
@@ -175,74 +176,6 @@ function callCompanion(path, body) {
         }
         return response.json();
     });
-}
-
-/**
- * @param {Number} milliseconds
- * @returns {Promise<void>}
- */
-function wait(milliseconds) {
-    return new Promise(resolve => {
-        setTimeout(resolve, milliseconds);
-    });
-}
-
-/**
- * Adds K2's NewDot script to a tab. It only runs there to send a 10am, so it isn't a content script.
- *
- * @param {Number} tabID
- * @returns {Promise<void>}
- */
-function injectNewDotScript(tabID) {
-    return Promise.resolve(
-        ksBrowser.scripting.executeScript({target: {tabId: tabID}, files: ['newdot.js']}),
-    ).then(() => undefined);
-}
-
-/**
- * Asks a NewDot tab to send the 10am, retrying while a new tab loads
- *
- * @param {Number} tabID
- * @param {String} html
- * @param {Number} attempts
- * @returns {Promise<Object|null>} null when the tab never answered
- */
-async function askTabToSendToChronos(tabID, html, attempts) {
-    for (let attempt = 0; attempt < attempts; attempt++) {
-        try {
-            // eslint-disable-next-line no-await-in-loop -- Each attempt waits for the tab to load, so they run in turn
-            await injectNewDotScript(tabID);
-            // eslint-disable-next-line no-await-in-loop -- Sent once the script is in the tab
-            return await ksBrowser.tabs.sendMessage(tabID, {action: 'k2-send-chronos', html});
-        } catch (error) {
-            // The tab is still loading, so the script couldn't be added or hasn't answered yet
-            // eslint-disable-next-line no-await-in-loop -- Waits before the next attempt
-            await wait(500);
-        }
-    }
-    return null;
-}
-
-/**
- * Sends the 10am from an open NewDot tab, or from a background tab opened just for this
- *
- * @param {String} html
- * @returns {Promise<Object>}
- */
-async function sendToChronos(html) {
-    const tabs = await ksBrowser.tabs.query({url: 'https://new.expensify.com/*'});
-    for (const tab of tabs) {
-        // eslint-disable-next-line no-await-in-loop -- Only one tab may send, or the 10am would be posted twice
-        const result = await askTabToSendToChronos(tab.id, html, 1);
-        if (result) {
-            return result;
-        }
-    }
-
-    const tab = await ksBrowser.tabs.create({url: 'https://new.expensify.com/', active: false});
-    const result = await askTabToSendToChronos(tab.id, html, 60);
-    await ksBrowser.tabs.remove(tab.id);
-    return result || {success: false, error: 'new.expensify.com did not load.'};
 }
 
 // Start navigation event publisher
