@@ -1,22 +1,85 @@
 import $ from 'jquery';
 import _ from 'underscore';
 import {Octokit} from 'octokit';
-import * as Preferences from './actions/Preferences';
+import * as GitHubOAuth from './GitHubOAuth';
 
-let octokit;
+const CHECK_RUN_CACHE_LIFETIME_MS = 60000;
+const checkRunRequests = {};
+
+/**
+ * Custom Octokit auth strategy that resolves the token at request time instead
+ * of baking it into the instance at construction. The hook receives the bare
+ * inner request function, so retrying inside it does NOT re-run any auth hooks
+ * (avoiding stale-token contamination), and we can await a token refresh before
+ * the request is sent.
+ *
+ * @returns {Function} auth function with a `hook` property (Octokit authStrategy contract)
+ */
+function createDynamicAuth() {
+    const auth = async () => {
+        const authResponse = await GitHubOAuth.getValidGitHubToken();
+        return {
+            type: 'token',
+            tokenType: authResponse.authType,
+            token: authResponse.token,
+        };
+    };
+
+    auth.hook = async (request, route, parameters) => {
+        const endpoint = request.endpoint.merge(route, parameters);
+        const authResponse = await GitHubOAuth.getValidGitHubToken();
+        const tokenUsed = authResponse.token;
+        endpoint.headers.authorization = `token ${tokenUsed}`;
+
+        try {
+            return await request(endpoint);
+        } catch (error) {
+            if (error.status !== 401) {
+                throw error;
+            }
+
+            if (authResponse.authType !== 'oauth') {
+                throw error;
+            }
+
+            let retryAuthResponse;
+            try {
+                retryAuthResponse = await GitHubOAuth.getValidGitHubToken(true, tokenUsed);
+            } catch {
+                // The background only clears credentials when GitHub rejects the refresh token.
+                throw error;
+            }
+
+            if (retryAuthResponse.authType !== 'oauth' || retryAuthResponse.token === tokenUsed) {
+                throw error;
+            }
+
+            // Retry once with the new token. `request` here is the bare inner
+            // request, so no other hook can overwrite this header.
+            endpoint.headers.authorization = `token ${retryAuthResponse.token}`;
+            try {
+                return await request(endpoint);
+            } catch (retryError) {
+                if (retryError.status === 401) {
+                    await GitHubOAuth.clearGitHubAuth(retryAuthResponse.token);
+                }
+                throw retryError;
+            }
+        }
+    };
+
+    return auth;
+}
+
+const octokit = new Octokit({
+    authStrategy: createDynamicAuth,
+    userAgent: 'expensify-k2-extension',
+});
 
 /**
  * @returns {Octokit}
  */
 function getOctokit() {
-    if (!octokit) {
-        /* eslint-disable-next-line no-console */
-        console.log('authenticate with auth token', Preferences.getGitHubToken());
-        octokit = new Octokit({
-            auth: Preferences.getGitHubToken(),
-            userAgent: 'expensify-k2-extension',
-        });
-    }
     return octokit;
 }
 
@@ -27,7 +90,9 @@ function getOctokit() {
  */
 function getCurrentUser() {
     const params = new URLSearchParams(window.location.search);
-    const currentUser = params.get('currentUser') ? params.get('currentUser') : $('meta[name=user-login]').attr('content');
+    const currentUser = params.get('currentUser')
+        ? params.get('currentUser')
+        : $('meta[name=user-login]').attr('content');
     return currentUser.replace('@', '');
 }
 
@@ -40,7 +105,8 @@ function getCurrentUser() {
  */
 function getRequestParams() {
     const url = window.location.href;
-    const regex = /github.com\/(?<owner>[\w-]+)\/(?<repo>[\w.-]+)(?:\/(?:issues|pull)\/(?<issue_number>\d+))?/;
+    const regex =
+        /github.com\/(?<owner>[\w-]+)\/(?<repo>[\w.-]+)(?:\/(?:issues|pull)\/(?<issue_number>\d+))?/;
     const matches = url.match(regex);
 
     return {
@@ -69,15 +135,20 @@ function getMilestones() {
 }
     `;
 
-    return getOctokit().graphql(graphQLQuery)
-        .then((data) => {
+    return getOctokit()
+        .graphql(graphQLQuery)
+        .then(data => {
             // Put the data into a format that the rest of the app will use to remove things like edges and nodes
-            const results = _.reduce(data.repository.milestones.nodes, (milestones, milestonesNode) => {
-                milestones.push({
-                    ...milestonesNode,
-                });
-                return milestones;
-            }, []);
+            const results = _.reduce(
+                data.repository.milestones.nodes,
+                (milestones, milestonesNode) => {
+                    milestones.push({
+                        ...milestonesNode,
+                    });
+                    return milestones;
+                },
+                [],
+            );
 
             // Index the results by their ID so they are easier to access as a collection
             return _.indexBy(results, 'id');
@@ -85,35 +156,32 @@ function getMilestones() {
 }
 
 /**
- * A utility method that will run a graphql query and keep paginating the results until
- * there are no more results to get. This should automatically apply all of GH's best practices
- * to avoid hitting rate limits.
+ * Run a GraphQL search query until every page has been read.
  *
  * @param {String} query
  * @returns {Promise<Array>}
  */
-function getFullResultsUsingPagination(query) {
-    return new Promise((resolve) => {
-        let results = [];
+async function getFullResultsUsingPagination(query) {
+    const results = [];
+    let cursor = null;
 
-        // This does all the pagination on the graphQL query
-        function fetchPageOfIssues(cursor) {
-            getOctokit().graphql(query, {cursor})
-                .then((queryResults) => {
-                    results = results.concat(queryResults.search.nodes);
+    do {
+        // eslint-disable-next-line no-await-in-loop
+        const queryResults = await getOctokit().graphql(query, {cursor});
+        results.push(...queryResults.search.nodes);
 
-                    // When there is another page, this function needs to be called recursively to get the next page
-                    if (queryResults.search.pageInfo.hasNextPage) {
-                        fetchPageOfIssues(queryResults.search.pageInfo.endCursor);
-                        return;
-                    }
-
-                    // When there are no more pages, then we can resolve the final promise with all our results
-                    resolve(results);
-                });
+        if (!queryResults.search.pageInfo.hasNextPage) {
+            return results;
         }
-        fetchPageOfIssues();
-    });
+
+        const nextCursor = queryResults.search.pageInfo.endCursor;
+        if (!nextCursor || nextCursor === cursor) {
+            throw new Error('GitHub returned an invalid pagination cursor');
+        }
+        cursor = nextCursor;
+    } while (cursor);
+
+    return results;
 }
 
 /**
@@ -124,24 +192,36 @@ function getFullResultsUsingPagination(query) {
  * @returns {Object}
  */
 function formatIssueResults(rawIssueData) {
-    const cleanData = _.reduce(rawIssueData, (cleanSearchResults, searchNode) => {
-        cleanSearchResults.push({
-            ...searchNode,
-            labels: _.reduce(searchNode.labels.nodes, (cleanLabels, labelNode) => {
-                cleanLabels.push({
-                    ...labelNode,
-                });
-                return cleanLabels;
-            }, []),
-            assignees: _.reduce(searchNode.assignees.nodes, (cleanAssignees, assigneeNode) => {
-                cleanAssignees.push({
-                    ...assigneeNode,
-                });
-                return cleanAssignees;
-            }, []),
-        });
-        return cleanSearchResults;
-    }, []);
+    const cleanData = _.reduce(
+        rawIssueData,
+        (cleanSearchResults, searchNode) => {
+            cleanSearchResults.push({
+                ...searchNode,
+                labels: _.reduce(
+                    searchNode.labels.nodes,
+                    (cleanLabels, labelNode) => {
+                        cleanLabels.push({
+                            ...labelNode,
+                        });
+                        return cleanLabels;
+                    },
+                    [],
+                ),
+                assignees: _.reduce(
+                    searchNode.assignees.nodes,
+                    (cleanAssignees, assigneeNode) => {
+                        cleanAssignees.push({
+                            ...assigneeNode,
+                        });
+                        return cleanAssignees;
+                    },
+                    [],
+                ),
+            });
+            return cleanSearchResults;
+        },
+        [],
+    );
 
     // Index the results by ID so that they can be accessed as a collection easier
     return _.indexBy(cleanData, 'id');
@@ -195,8 +275,7 @@ function getHotPickIssues() {
         }
     `;
 
-    return getFullResultsUsingPagination(graphQLQuery)
-        .then(formatIssueResults);
+    return getFullResultsUsingPagination(graphQLQuery).then(formatIssueResults);
 }
 
 /**
@@ -221,8 +300,10 @@ query {
             ... on PullRequest {
                 headRefOid
                 id
+                body
                 isDraft
                 mergeable
+                number
                 reviewDecision
                 title
                 url
@@ -238,8 +319,17 @@ query {
                 comments {
                     totalCount
                 }
+                closingIssuesReferences(first: 100) {
+                    nodes {
+                        title
+                        url
+                    }
+                }
                 repository {
                     name
+                    owner {
+                        login
+                    }
                 }
                 reviews {
                     totalCount
@@ -250,15 +340,20 @@ query {
 }
     `;
 
-    return getOctokit().graphql(graphQLQuery)
-        .then((data) => {
+    return getOctokit()
+        .graphql(graphQLQuery)
+        .then(data => {
             // Put the data into a format that the rest of the app will use to remove things like edges and nodes
-            const results = _.reduce(data.search.nodes, (pullRequests, searchNodes) => {
-                pullRequests.push({
-                    ...searchNodes,
-                });
-                return pullRequests;
-            }, []);
+            const results = _.reduce(
+                data.search.nodes,
+                (pullRequests, searchNodes) => {
+                    pullRequests.push({
+                        ...searchNodes,
+                    });
+                    return pullRequests;
+                },
+                [],
+            );
 
             // Index the results by their ID so they are easier to access as a collection
             return _.indexBy(results, 'id');
@@ -285,8 +380,15 @@ query($owner:String!, $repo:String!, $number:Int!) {
 }
     `;
 
-    return getOctokit().graphql(graphQLQuery, {owner, repo, number: pullRequestNumber})
-        .then(data => (data.repository && data.repository.pullRequest && data.repository.pullRequest.headRefOid) || null);
+    return getOctokit()
+        .graphql(graphQLQuery, {owner, repo, number: pullRequestNumber})
+        .then(
+            data =>
+                (data.repository &&
+                    data.repository.pullRequest &&
+                    data.repository.pullRequest.headRefOid) ||
+                null,
+        );
 }
 
 /**
@@ -343,10 +445,14 @@ query($owner:String!, $repo:String!, $oid:GitObjectID!, $cursor:String) {
     do {
         // eslint-disable-next-line no-await-in-loop
         const data = await getOctokit().graphql(graphQLQuery, {
-            owner, repo, oid, cursor,
+            owner,
+            repo,
+            oid,
+            cursor,
         });
 
-        const rollup = data.repository && data.repository.object && data.repository.object.statusCheckRollup;
+        const rollup =
+            data.repository && data.repository.object && data.repository.object.statusCheckRollup;
         if (!rollup) {
             // A commit that has no checks at all has a null rollup. Once pages have already been read,
             // a missing one instead means an incomplete set, and callers must not mistake the checks we
@@ -364,12 +470,116 @@ query($owner:String!, $repo:String!, $oid:GitObjectID!, $cursor:String) {
     return contexts;
 }
 
-function getCheckRuns(repo, headSHA) {
-    return getOctokit().rest.checks.listForRef({
-        owner: getRequestParams().owner,
-        repo,
-        ref: headSHA,
-    });
+/**
+ * Get every pull request that mentions the current issue.
+ * GitHub leaves out pull requests from repositories that the user can't see.
+ *
+ * @returns {Promise<Array<Object>>} Pull requests in the order they appear on the issue timeline
+ */
+async function getCurrentIssuePullRequests() {
+    const {owner, repo, issue_number: issueNumber} = getRequestParams();
+    const graphQLQuery = `
+query($owner:String!, $repo:String!, $number:Int!, $cursor:String) {
+    repository(owner: $owner, name: $repo) {
+        issue(number: $number) {
+            timelineItems(first: 100, after: $cursor, itemTypes: [CROSS_REFERENCED_EVENT]) {
+                pageInfo {
+                    endCursor
+                    hasNextPage
+                }
+                nodes {
+                    ... on CrossReferencedEvent {
+                        source {
+                            ... on PullRequest {
+                                number
+                                title
+                                url
+                                state
+                                isDraft
+                                author {
+                                    login
+                                    avatarUrl(size: 40)
+                                }
+                                repository {
+                                    name
+                                    nameWithOwner
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+    `;
+
+    let pullRequests = [];
+    let cursor = null;
+    do {
+        // eslint-disable-next-line no-await-in-loop
+        const data = await getOctokit().graphql(graphQLQuery, {
+            owner,
+            repo,
+            number: Number(issueNumber),
+            cursor,
+        });
+        const timelineItems =
+            data.repository && data.repository.issue && data.repository.issue.timelineItems;
+        if (!timelineItems) {
+            break;
+        }
+
+        pullRequests = pullRequests.concat(_.map(timelineItems.nodes, node => node && node.source));
+        cursor = timelineItems.pageInfo.hasNextPage ? timelineItems.pageInfo.endCursor : null;
+    } while (cursor);
+
+    // Issues also show up as cross references, and those have no url in this query.
+    // A pull request can mention the issue more than once, so this keeps the first mention of each one.
+    return _.uniq(
+        _.filter(pullRequests, pullRequest => pullRequest && pullRequest.url),
+        false,
+        pullRequest => pullRequest.url,
+    );
+}
+
+/**
+ * @param {String} url A GitHub issue URL
+ * @returns {Promise<Object>}
+ */
+function getIssueByURL(url) {
+    const [, owner, repo, , issueNumber] = new URL(url).pathname.split('/');
+    return getOctokit()
+        .rest.issues.get({owner, repo, issue_number: Number(issueNumber)})
+        .then(response => ({title: response.data.title, url: response.data.html_url}));
+}
+
+function getCheckRuns(owner, repo, headSHA) {
+    const key = `${owner}/${repo}/${headSHA}`;
+    const cached = checkRunRequests[key];
+    if (cached) {
+        return cached;
+    }
+
+    const promise = getOctokit()
+        .paginate('GET /repos/{owner}/{repo}/commits/{ref}/check-runs', {
+            owner,
+            repo,
+            ref: headSHA,
+            per_page: 100,
+        })
+        .then(checkRuns => {
+            setTimeout(() => {
+                delete checkRunRequests[key];
+            }, CHECK_RUN_CACHE_LIFETIME_MS);
+            return {data: {check_runs: checkRuns}};
+        })
+        .catch(error => {
+            delete checkRunRequests[key];
+            throw error;
+        });
+    checkRunRequests[key] = promise;
+    return promise;
 }
 
 /**
@@ -396,8 +606,10 @@ function getIssues(assignee = 'none', labels = []) {
     query += ' repo:Expensify/App';
     query += ' repo:Expensify/VendorTasks';
     query += ' repo:Expensify/Insiders';
+    query += ' repo:Expensify/Alteryx-Data';
     query += ' repo:Expensify/Expensify-Guides';
     query += ' repo:Expensify/react-native-onyx';
+    query += ' repo:Expensify/CX-Sales-Vendors';
 
     if (assignee === 'none') {
         query += ' no:assignee';
@@ -445,8 +657,7 @@ function getIssues(assignee = 'none', labels = []) {
         }
     `;
 
-    return getFullResultsUsingPagination(graphQLQuery)
-        .then(formatIssueResults);
+    return getFullResultsUsingPagination(graphQLQuery).then(formatIssueResults);
 }
 
 /**
@@ -506,8 +717,7 @@ function getPreviousInstancesOfIssue(titleParts) {
         }
     `;
 
-    return getFullResultsUsingPagination(graphQLQuery)
-        .then(formatIssueResults);
+    return getFullResultsUsingPagination(graphQLQuery).then(formatIssueResults);
 }
 
 /**
@@ -616,7 +826,8 @@ function updateComment(commentId, body) {
  */
 function getIssueCommentNodeID(commentID) {
     const {owner, repo} = getRequestParams();
-    return getOctokit().rest.issues.getComment({owner, repo, comment_id: Number(commentID)})
+    return getOctokit()
+        .rest.issues.getComment({owner, repo, comment_id: Number(commentID)})
         .then(response => response.data.node_id);
 }
 
@@ -627,12 +838,14 @@ function getIssueCommentNodeID(commentID) {
  */
 function getPullRequestReviewNodeID(reviewID) {
     const {owner, repo, issue_number} = getRequestParams();
-    return getOctokit().rest.pulls.getReview({
-        owner,
-        repo,
-        pull_number: Number(issue_number),
-        review_id: Number(reviewID),
-    }).then(response => response.data.node_id);
+    return getOctokit()
+        .rest.pulls.getReview({
+            owner,
+            repo,
+            pull_number: Number(issue_number),
+            review_id: Number(reviewID),
+        })
+        .then(response => response.data.node_id);
 }
 
 /**
@@ -642,11 +855,13 @@ function getPullRequestReviewNodeID(reviewID) {
  */
 function getPullRequestReviewCommentNodeID(commentID) {
     const {owner, repo} = getRequestParams();
-    return getOctokit().rest.pulls.getReviewComment({
-        owner,
-        repo,
-        comment_id: Number(commentID),
-    }).then(response => response.data.node_id);
+    return getOctokit()
+        .rest.pulls.getReviewComment({
+            owner,
+            repo,
+            comment_id: Number(commentID),
+        })
+        .then(response => response.data.node_id);
 }
 
 /**
@@ -676,7 +891,8 @@ function minimizeComment(nodeID, classifier) {
  */
 function getIssueCommentMinimizedReason(commentID) {
     const {owner, repo} = getRequestParams();
-    return getOctokit().rest.issues.getComment({owner, repo, comment_id: Number(commentID)})
+    return getOctokit()
+        .rest.issues.getComment({owner, repo, comment_id: Number(commentID)})
         .then(response => response.data.minimized && response.data.minimized.reason);
 }
 
@@ -722,7 +938,9 @@ export {
     getMilestones,
     getCurrentUser,
     getPullsByType,
+    getIssueByURL,
     getCurrentIssueDescription,
+    getCurrentIssuePullRequests,
     setCurrentIssueBody,
     getPreviousInstancesOfIssue,
     triggerWorkflow,

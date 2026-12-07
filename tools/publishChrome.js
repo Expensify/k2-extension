@@ -25,40 +25,60 @@ async function publishChrome(options) {
     const packageData = await fs.readFile(packagePath);
 
     process.stdout.write('Uploading package to the Chrome Web Store...\n');
-    const {data: upload} = await apiRequest(fetchImpl, `${API_BASE}/upload/v2/${itemName}:upload`, {
-        method: 'POST',
-        headers: {
-            Authorization: authorization,
-            'Content-Type': 'application/zip',
+    const {data: upload} = await apiRequest(
+        fetchImpl,
+        `${API_BASE}/upload/v2/${itemName}:upload`,
+        {
+            method: 'POST',
+            headers: {
+                Authorization: authorization,
+                'Content-Type': 'application/zip',
+            },
+            body: packageData,
         },
-        body: packageData,
-    }, 'Chrome upload');
+        'Chrome upload',
+    );
 
     let uploadState = upload && upload.uploadState;
     if (uploadState === 'IN_PROGRESS') {
-        uploadState = await pollOperation(async () => {
-            const {data: status} = await apiRequest(fetchImpl, `${API_BASE}/v2/${itemName}:fetchStatus`, {
-                headers: {Authorization: authorization},
-            }, 'Chrome upload status');
-            const state = status && status.lastAsyncUploadState;
-            return state === 'IN_PROGRESS' ? {done: false} : {done: true, value: state};
-        }, {operation: 'Chrome upload', ...pollOptions});
+        uploadState = await pollOperation(
+            async () => {
+                const {data: status} = await apiRequest(
+                    fetchImpl,
+                    `${API_BASE}/v2/${itemName}:fetchStatus`,
+                    {
+                        headers: {Authorization: authorization},
+                    },
+                    'Chrome upload status',
+                );
+                const state = status && status.lastAsyncUploadState;
+                return state === 'IN_PROGRESS' ? {done: false} : {done: true, value: state};
+            },
+            {operation: 'Chrome upload', ...pollOptions},
+        );
     }
     if (uploadState !== 'SUCCEEDED') {
         throw new Error(`Chrome upload ended in state: ${uploadState || 'UNKNOWN'}`);
     }
 
     process.stdout.write('Submitting the Chrome extension for publication...\n');
-    const {data: publication} = await apiRequest(fetchImpl, `${API_BASE}/v2/${itemName}:publish`, {
-        method: 'POST',
-        headers: {
-            Authorization: authorization,
-            'Content-Type': 'application/json',
+    const {data: publication} = await apiRequest(
+        fetchImpl,
+        `${API_BASE}/v2/${itemName}:publish`,
+        {
+            method: 'POST',
+            headers: {
+                Authorization: authorization,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({blockOnWarnings: true}),
         },
-        body: JSON.stringify({blockOnWarnings: true}),
-    }, 'Chrome publish');
+        'Chrome publish',
+    );
     if (!publication || !SUCCESSFUL_PUBLISH_STATES.has(publication.state)) {
-        throw new Error(`Chrome publish ended in state: ${(publication && publication.state) || 'UNKNOWN'}`);
+        throw new Error(
+            `Chrome publish ended in state: ${(publication && publication.state) || 'UNKNOWN'}`,
+        );
     }
 
     process.stdout.write(`Chrome submission accepted with state ${publication.state}.\n`);
@@ -79,7 +99,7 @@ async function main() {
 }
 
 if (require.main === module) {
-    main().catch((error) => {
+    main().catch(error => {
         process.stderr.write(`${error.message}\n`);
         process.exitCode = 1;
     });

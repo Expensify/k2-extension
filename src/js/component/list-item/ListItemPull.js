@@ -1,5 +1,6 @@
 import React from 'react';
 import moment from 'moment';
+import PropTypes from 'prop-types';
 import pullRequestPropTypes from '../../lib/pullRequestPropTypes';
 
 const propTypes = {
@@ -10,15 +11,20 @@ const propTypes = {
 
     /** Data about the pull request being displayed */
     pr: pullRequestPropTypes,
+
+    /** Whether the repo tag also shows the number of the PR */
+    shouldShowNumber: PropTypes.bool,
 };
 const defaultProps = {
     data: null,
     pr: null,
+    shouldShowNumber: false,
 };
 
 function ListItemPull(props) {
     const pr = props.pr || props.data;
-    const repoPrefix = pr.repository ? `[${pr.repository.name}]` : '';
+    const numberTag = props.shouldShowNumber && pr.number ? ` #${pr.number}` : '';
+    const repoPrefix = pr.repository ? `[${pr.repository.name}${numberTag}]` : '';
 
     if (!pr.id) {
         return null;
@@ -35,8 +41,7 @@ function ListItemPull(props) {
             className += ' overdue';
         }
 
-        if (pr.title.indexOf('[HOLD') > -1
-            || pr.title.indexOf('[WIP') > -1) {
+        if (pr.title.indexOf('[HOLD') > -1 || pr.title.indexOf('[WIP') > -1) {
             className += ' hold';
         }
 
@@ -77,35 +82,22 @@ function ListItemPull(props) {
     return (
         <div className={`panel-item${pr.isReviewRequested === false ? ' reviewed' : ''}`}>
             <span className="panel-item-meta">
-                <span className="age">
-                    Updated:
-                    {' '}
-                    {moment(pr.updatedAt).fromNow()}
-                </span>
+                <span className="age">Updated: {moment(pr.updatedAt).fromNow()}</span>
 
-                <span className="comments">
-                    Comments:
-                    {' '}
-                    {pr.comments.totalCount}
-                </span>
+                <span className="comments">Comments: {pr.comments.totalCount}</span>
 
-                <span className="comments">
-                    Reviews:
-                    {' '}
-                    {pr.reviews.totalCount}
-                </span>
+                <span className="comments">Reviews: {pr.reviews.totalCount}</span>
 
                 {pr.checkConclusion && (
                     <span className={`github-actions-status ${pr.checkConclusion}`}>
-                        Github Actions:
-                        {' '}
-                        {pr.checkConclusion}
-                        ,
+                        Github Actions: {pr.checkConclusion},
                     </span>
                 )}
 
                 {mergeability && (
-                    <span className={`mergeable-state ${pr.reviewDecision} ${pr.mergeable} ${(mergeability === 'Draft' && 'DRAFT') || ''}`}>
+                    <span
+                        className={`mergeable-state ${pr.reviewDecision} ${pr.mergeable} ${(mergeability === 'Draft' && 'DRAFT') || ''}`}
+                    >
                         {mergeability}
                     </span>
                 )}
@@ -113,8 +105,7 @@ function ListItemPull(props) {
 
             <a href={pr.url} className={getClassName()} target="_blank" rel="noreferrer noopener">
                 <span className="octicon octicon-alert" />
-                {`${repoPrefix} ${pr.title}`}
-                {' '}
+                {`${repoPrefix} ${pr.title}`}{' '}
             </a>
 
             {mergeability === 'Draft' && <span className="Counter">draft</span>}

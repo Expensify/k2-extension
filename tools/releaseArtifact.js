@@ -43,7 +43,10 @@ async function createReleaseArtifact(directory, tag, commit, version) {
         version,
         artifacts,
     };
-    await fs.writeFile(path.join(directory, 'release.json'), `${JSON.stringify(metadata, null, 2)}\n`);
+    await fs.writeFile(
+        path.join(directory, 'release.json'),
+        `${JSON.stringify(metadata, null, 2)}\n`,
+    );
     return metadata;
 }
 
@@ -54,7 +57,9 @@ async function verifyReleaseArtifact(directory, expectedCommit) {
     }
     validateIdentity(metadata.tag, metadata.commit, metadata.version);
     if (metadata.commit !== expectedCommit) {
-        throw new Error(`Artifact commit ${metadata.commit} does not match workflow commit ${expectedCommit}`);
+        throw new Error(
+            `Artifact commit ${metadata.commit} does not match workflow commit ${expectedCommit}`,
+        );
     }
 
     async function verifyFile(name, file) {
@@ -85,11 +90,13 @@ async function main() {
         process.stdout.write(`Verified release ${metadata.tag} from ${metadata.commit}.\n`);
         return;
     }
-    throw new Error('Usage: node tools/releaseArtifact.js <create directory tag commit version|verify directory commit>');
+    throw new Error(
+        'Usage: node tools/releaseArtifact.js <create directory tag commit version|verify directory commit>',
+    );
 }
 
 if (require.main === module) {
-    main().catch((error) => {
+    main().catch(error => {
         process.stderr.write(`${error.message}\n`);
         process.exitCode = 1;
     });

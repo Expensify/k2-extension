@@ -16,54 +16,72 @@ function createJWT(apiKey, apiSecret, now = Date.now()) {
         iat: issuedAt,
         exp: issuedAt + 300,
     })}`;
-    const signature = crypto.createHmac('sha256', apiSecret).update(unsignedToken).digest('base64url');
+    const signature = crypto
+        .createHmac('sha256', apiSecret)
+        .update(unsignedToken)
+        .digest('base64url');
     return `${unsignedToken}.${signature}`;
 }
 
 async function publishFirefox(options) {
-    const {
-        addonID,
-        apiKey,
-        apiSecret,
-        fetchImpl = fetch,
-        packagePath,
-        pollOptions,
-    } = options;
+    const {addonID, apiKey, apiSecret, fetchImpl = fetch, packagePath, pollOptions} = options;
     const authorization = () => `JWT ${createJWT(apiKey, apiSecret)}`;
     const packageData = await fs.readFile(packagePath);
     const form = new FormData();
-    form.append('upload', new Blob([packageData], {type: 'application/zip'}), path.basename(packagePath));
+    form.append(
+        'upload',
+        new Blob([packageData], {type: 'application/zip'}),
+        path.basename(packagePath),
+    );
     form.append('channel', 'listed');
 
     process.stdout.write('Uploading package to Firefox Add-ons...\n');
-    const {data: upload} = await apiRequest(fetchImpl, `${API_BASE}/addons/upload/`, {
-        method: 'POST',
-        headers: {Authorization: authorization()},
-        body: form,
-    }, 'Firefox upload');
+    const {data: upload} = await apiRequest(
+        fetchImpl,
+        `${API_BASE}/addons/upload/`,
+        {
+            method: 'POST',
+            headers: {Authorization: authorization()},
+            body: form,
+        },
+        'Firefox upload',
+    );
     if (!upload || !upload.uuid) {
         throw new Error(`Firefox upload did not return a UUID: ${JSON.stringify(upload)}`);
     }
 
-    const processedUpload = await pollOperation(async () => {
-        const {data} = await apiRequest(fetchImpl, `${API_BASE}/addons/upload/${encodeURIComponent(upload.uuid)}/`, {
-            headers: {Authorization: authorization()},
-        }, 'Firefox upload status');
-        return data && data.processed ? {done: true, value: data} : {done: false};
-    }, {operation: 'Firefox upload', ...pollOptions});
+    const processedUpload = await pollOperation(
+        async () => {
+            const {data} = await apiRequest(
+                fetchImpl,
+                `${API_BASE}/addons/upload/${encodeURIComponent(upload.uuid)}/`,
+                {
+                    headers: {Authorization: authorization()},
+                },
+                'Firefox upload status',
+            );
+            return data && data.processed ? {done: true, value: data} : {done: false};
+        },
+        {operation: 'Firefox upload', ...pollOptions},
+    );
     if (!processedUpload.valid) {
         throw new Error(`Firefox validation failed: ${JSON.stringify(processedUpload.validation)}`);
     }
 
     process.stdout.write('Creating the listed Firefox extension version...\n');
-    const {data: publication} = await apiRequest(fetchImpl, `${API_BASE}/addons/addon/${encodeURIComponent(addonID)}/versions/`, {
-        method: 'POST',
-        headers: {
-            Authorization: authorization(),
-            'Content-Type': 'application/json',
+    const {data: publication} = await apiRequest(
+        fetchImpl,
+        `${API_BASE}/addons/addon/${encodeURIComponent(addonID)}/versions/`,
+        {
+            method: 'POST',
+            headers: {
+                Authorization: authorization(),
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({upload: upload.uuid}),
         },
-        body: JSON.stringify({upload: upload.uuid}),
-    }, 'Firefox version creation');
+        'Firefox version creation',
+    );
 
     process.stdout.write('Firefox submission accepted.\n');
     return publication;
@@ -83,7 +101,7 @@ async function main() {
 }
 
 if (require.main === module) {
-    main().catch((error) => {
+    main().catch(error => {
         process.stderr.write(`${error.message}\n`);
         process.exitCode = 1;
     });

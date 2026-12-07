@@ -1,35 +1,51 @@
 import ReactNativeOnyx from 'react-native-onyx';
 import ONYXKEYS from '../../ONYXKEYS';
 
-let ghToken;
 let useAbsoluteTimestamps;
 let autoLoadMoreComments;
 let showOpenAllButtons;
+
 ReactNativeOnyx.connect({
     key: ONYXKEYS.PREFERENCES,
-    callback: (preferences) => {
-        // Make sure they have entered their API token
+    callback: preferences => {
         if (!preferences) {
             return;
         }
 
-        ghToken = preferences.ghToken;
         useAbsoluteTimestamps = !!preferences.useAbsoluteTimestamps;
         autoLoadMoreComments = preferences.autoLoadMoreComments || false;
         showOpenAllButtons = preferences.showOpenAllButtons;
     },
 });
 
-function getGitHubToken() {
-    return ghToken;
+/**
+ * Return credentials stored by previous versions so they can be migrated once
+ * to the background-owned auth store.
+ * @param {Object|null} preferences
+ * @returns {Object|null}
+ */
+function getLegacyGitHubAuth(preferences) {
+    if (!preferences) {
+        return null;
+    }
+
+    const {auth, ghToken} = preferences;
+    if (auth && auth.type === 'oauth' && auth.token && auth.refreshToken) {
+        return auth;
+    }
+
+    if (ghToken) {
+        return {type: 'pat', token: ghToken};
+    }
+
+    return null;
 }
 
 /**
- * @param {String} value
+ * Remove only credentials from the legacy preferences record.
  */
-function setGitHubToken(value) {
-    ghToken = value;
-    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {ghToken: value});
+function clearLegacyGitHubAuth() {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {ghToken: null, auth: null});
 }
 
 function getUseAbsoluteTimestamps() {
@@ -70,13 +86,29 @@ function setShowOpenAllButtons(value) {
     ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {showOpenAllButtons: value});
 }
 
+/**
+ * @param {Boolean} value
+ */
+function setShouldShowPRNumbers(value) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {shouldShowPRNumbers: value});
+}
+
+/**
+ * @param {Boolean} value
+ */
+function setShouldGroupPRsByIssue(value) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {shouldGroupPRsByIssue: value});
+}
+
 export {
-    getGitHubToken,
-    setGitHubToken,
+    getLegacyGitHubAuth,
+    clearLegacyGitHubAuth,
     getUseAbsoluteTimestamps,
     setUseAbsoluteTimestamps,
     getAutoLoadMoreComments,
     setAutoLoadMoreComments,
     getShowOpenAllButtons,
     setShowOpenAllButtons,
+    setShouldShowPRNumbers,
+    setShouldGroupPRsByIssue,
 };

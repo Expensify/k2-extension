@@ -30,9 +30,15 @@ test('rejects artifacts changed after metadata creation', async () => {
     await createReleaseArtifact(directory, '1.2.3', COMMIT, '1.2.3');
     await fs.writeFile(path.join(directory, 'firefox.zip'), 'tampered');
 
-    await assert.rejects(verifyReleaseArtifact(directory, COMMIT), /Checksum mismatch for firefox.zip/);
+    await assert.rejects(
+        verifyReleaseArtifact(directory, COMMIT),
+        /Checksum mismatch for firefox.zip/,
+    );
 });
 
 test('rejects mismatched tags and package versions', async () => {
-    await assert.rejects(createReleaseArtifact(directory, '1.2.3', COMMIT, '1.2.4'), /does not match version/);
+    await assert.rejects(
+        createReleaseArtifact(directory, '1.2.3', COMMIT, '1.2.4'),
+        /does not match version/,
+    );
 });

@@ -1,74 +1,74 @@
 name: Build release artifacts
 
 on:
-  push:
-    tags:
-      - "*.*.*"
+    push:
+        tags:
+            - '*.*.*'
 
 permissions:
-  contents: read
+    contents: read
 
 concurrency:
-  group: build-release-${{ github.ref }}
-  cancel-in-progress: false
+    group: build-release-${{ github.ref }}
+    cancel-in-progress: false
 
 jobs:
-  build:
-    if: github.actor == 'os-botify[bot]'
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    steps:
-      - name: Checkout release source
-        uses: useblacksmith/checkout@2d63ce5ba61677748c4e92f6eb578a8694226225 # v1.2.0
-        with:
-          fetch-depth: 0
+    build:
+        if: github.actor == 'os-botify[bot]'
+        runs-on: blacksmith-2vcpu-ubuntu-2404
+        steps:
+            - name: Checkout release source
+              uses: useblacksmith/checkout@2d63ce5ba61677748c4e92f6eb578a8694226225 # v1.2.0
+              with:
+                  fetch-depth: 0
 
-      - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version-file: ".nvmrc"
-          cache: npm
+            - name: Set up Node.js
+              uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+              with:
+                  node-version-file: '.nvmrc'
+                  cache: npm
 
-      - name: Validate release source
-        run: |
-          set -euo pipefail
-          VERSION="$(node -p "require('./package.json').version")"
-          test "${GITHUB_REF_NAME}" = "${VERSION}"
-          test "$(node -p "require('./assets/manifest.json').version")" = "${VERSION}"
-          test "$(node -p "require('./assets/manifest-firefox.json').version")" = "${VERSION}"
-          git merge-base --is-ancestor "${GITHUB_SHA}" origin/main
+            - name: Validate release source
+              run: |
+                  set -euo pipefail
+                  VERSION="$(node -p "require('./package.json').version")"
+                  test "${GITHUB_REF_NAME}" = "${VERSION}"
+                  test "$(node -p "require('./assets/manifest.json').version")" = "${VERSION}"
+                  test "$(node -p "require('./assets/manifest-firefox.json').version")" = "${VERSION}"
+                  git merge-base --is-ancestor "${GITHUB_SHA}" origin/main
 
-      - name: Install dependencies
-        run: npm ci
+            - name: Install dependencies
+              run: npm ci
 
-      - name: Build Chrome and Edge package
-        run: |
-          npm run build:chrome
-          npm run package
-          mkdir release
-          mv dist.zip release/chrome-edge.zip
+            - name: Build Chrome and Edge package
+              run: |
+                  npm run build:chrome
+                  npm run package
+                  mkdir release
+                  mv dist.zip release/chrome-edge.zip
 
-      - name: Build Firefox package
-        run: |
-          npm run build:firefox
-          npm run package
-          mv dist.zip release/firefox.zip
+            - name: Build Firefox package
+              run: |
+                  npm run build:firefox
+                  npm run package
+                  mv dist.zip release/firefox.zip
 
-      - name: Validate package versions
-        run: |
-          set -euo pipefail
-          VERSION="$(node -p "require('./package.json').version")"
-          test "$(unzip -p release/chrome-edge.zip manifest.json | node -p "JSON.parse(require('node:fs').readFileSync(0, 'utf8')).version")" = "${VERSION}"
-          test "$(unzip -p release/firefox.zip manifest.json | node -p "JSON.parse(require('node:fs').readFileSync(0, 'utf8')).version")" = "${VERSION}"
+            - name: Validate package versions
+              run: |
+                  set -euo pipefail
+                  VERSION="$(node -p "require('./package.json').version")"
+                  test "$(unzip -p release/chrome-edge.zip manifest.json | node -p "JSON.parse(require('node:fs').readFileSync(0, 'utf8')).version")" = "${VERSION}"
+                  test "$(unzip -p release/firefox.zip manifest.json | node -p "JSON.parse(require('node:fs').readFileSync(0, 'utf8')).version")" = "${VERSION}"
 
-      - name: Create release metadata
-        run: |
-          VERSION="$(node -p "require('./package.json').version")"
-          node tools/releaseArtifact.js create release "${GITHUB_REF_NAME}" "${GITHUB_SHA}" "${VERSION}"
+            - name: Create release metadata
+              run: |
+                  VERSION="$(node -p "require('./package.json').version")"
+                  node tools/releaseArtifact.js create release "${GITHUB_REF_NAME}" "${GITHUB_SHA}" "${VERSION}"
 
-      - name: Upload release artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: release-${{ github.sha }}
-          path: release/
-          if-no-files-found: error
-          retention-days: 14
+            - name: Upload release artifact
+              uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+              with:
+                  name: release-${{ github.sha }}
+                  path: release/
+                  if-no-files-found: error
+                  retention-days: 14

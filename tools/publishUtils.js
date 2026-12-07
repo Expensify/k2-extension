@@ -35,9 +35,10 @@ async function pollOperation(checkStatus, options = {}) {
         operation = 'Operation',
         intervalMs = DEFAULT_POLL_INTERVAL_MS,
         timeoutMs = DEFAULT_POLL_TIMEOUT_MS,
-        sleep = duration => new Promise((resolve) => {
-            setTimeout(resolve, duration);
-        }),
+        sleep = duration =>
+            new Promise(resolve => {
+                setTimeout(resolve, duration);
+            }),
     } = options;
     const deadline = Date.now() + timeoutMs;
 

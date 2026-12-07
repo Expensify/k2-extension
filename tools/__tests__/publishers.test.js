@@ -54,13 +54,16 @@ test('Chrome polls asynchronous uploads and accepts pending review', async () =>
 });
 
 test('Chrome rejects failed uploads', async () => {
-    await assert.rejects(publishChrome({
-        accessToken: 'token',
-        extensionID: 'extension',
-        fetchImpl: async () => jsonResponse({uploadState: 'FAILED'}),
-        packagePath,
-        publisherID: 'publisher',
-    }), /Chrome upload ended in state: FAILED/);
+    await assert.rejects(
+        publishChrome({
+            accessToken: 'token',
+            extensionID: 'extension',
+            fetchImpl: async () => jsonResponse({uploadState: 'FAILED'}),
+            packagePath,
+            publisherID: 'publisher',
+        }),
+        /Chrome upload ended in state: FAILED/,
+    );
 });
 
 test('Edge uploads and publishes with API key authentication', async () => {
@@ -96,14 +99,17 @@ test('Edge rejects failed operations', async () => {
         jsonResponse({}, {status: 202, headers: {location: 'upload-operation'}}),
         jsonResponse({status: 'Failed', errorCode: 'InvalidPackage'}),
     ];
-    await assert.rejects(publishEdge({
-        apiKey: 'api-key',
-        clientID: 'client-id',
-        fetchImpl: async () => responses.shift(),
-        packagePath,
-        productID: 'product',
-        pollOptions: {sleep: async () => {}},
-    }), /InvalidPackage/);
+    await assert.rejects(
+        publishEdge({
+            apiKey: 'api-key',
+            clientID: 'client-id',
+            fetchImpl: async () => responses.shift(),
+            packagePath,
+            productID: 'product',
+            pollOptions: {sleep: async () => {}},
+        }),
+        /InvalidPackage/,
+    );
 });
 
 test('Firefox uploads to the listed channel before creating a version', async () => {
@@ -136,7 +142,10 @@ test('Firefox uploads to the listed channel before creating a version', async ()
 test('Firefox JWT is a valid HS256 signature', () => {
     const token = createJWT('api-key', 'api-secret', 1000000);
     const [header, payload, signature] = token.split('.');
-    const expected = crypto.createHmac('sha256', 'api-secret').update(`${header}.${payload}`).digest('base64url');
+    const expected = crypto
+        .createHmac('sha256', 'api-secret')
+        .update(`${header}.${payload}`)
+        .digest('base64url');
 
     assert.equal(signature, expected);
     assert.deepEqual(JSON.parse(Buffer.from(header, 'base64url')), {alg: 'HS256', typ: 'JWT'});
