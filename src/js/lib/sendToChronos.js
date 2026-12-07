@@ -1,7 +1,5 @@
+import CONST from '../CONST';
 import ksBrowser from './browser';
-
-// Expensify employees use staging NewDot day to day, so it's tried before production
-const NEWDOT_ORIGINS = ['https://staging.new.expensify.com', 'https://new.expensify.com'];
 
 /**
  * Asks a NewDot tab to send the 10am, retrying while a new tab loads. K2 adds its NewDot script to the tab
@@ -39,7 +37,7 @@ async function askTabToSendToChronos(tabID, html, attempts) {
  */
 export default async function sendToChronos(html) {
     const errors = [];
-    for (const origin of NEWDOT_ORIGINS) {
+    for (const origin of CONST.NEWDOT_ORIGINS) {
         let result = null;
         // eslint-disable-next-line no-await-in-loop -- Production is only tried when staging fails
         const tabs = await ksBrowser.tabs.query({url: `${origin}/*`});
@@ -68,5 +66,3 @@ export default async function sendToChronos(html) {
     }
     return {success: false, error: errors.join(' ')};
 }
-
-export {NEWDOT_ORIGINS};

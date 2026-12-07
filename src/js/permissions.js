@@ -1,3 +1,4 @@
+import CONST from './CONST';
 import ksBrowser from './lib/browser';
 
 // An extension page for granting the optional site access a to-do list feature needs. Browsers only ask for a
@@ -5,12 +6,12 @@ import ksBrowser from './lib/browser';
 
 const FEATURES = {
     chronos: {
-        origins: ['https://staging.new.expensify.com/*', 'https://new.expensify.com/*'],
+        origins: CONST.TODO_OPTIONAL_ORIGINS.chronos,
         title: 'Let K2 send your 10am',
         reason: 'K2 posts your 10am to your Chronos chat in NewDot, as you, using your NewDot sign-in in this browser. It tries staging.new.expensify.com first, then new.expensify.com. It only runs there when you click Send to Chronos.',
     },
     companion: {
-        origins: ['http://127.0.0.1/*'],
+        origins: CONST.TODO_OPTIONAL_ORIGINS.companion,
         title: 'Let K2 connect to the AI chat companion',
         reason: 'The companion runs on your computer and tells K2 which of your AI chats work on which tasks. K2 only uses this access to talk to the companion at http://127.0.0.1:4767.',
     },

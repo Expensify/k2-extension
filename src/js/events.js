@@ -2,7 +2,8 @@ import _ from 'underscore';
 import * as messenger from './lib/messenger';
 import * as GitHubOAuth from './lib/GitHubOAuth';
 import ksBrowser from './lib/browser';
-import sendToChronos, {NEWDOT_ORIGINS} from './lib/sendToChronos';
+import sendToChronos from './lib/sendToChronos';
+import CONST from './CONST';
 
 let inflightRefreshPromise = null;
 
@@ -230,19 +231,13 @@ async function migrateLegacyAuth(request) {
 // The local companion that reports AI chat activity for the to-do list, see companion/README.md
 const COMPANION_URL = 'http://127.0.0.1:4767';
 
-// Site access the to-do list asks for only when someone uses the feature, from the page in permissions.html
-const OPTIONAL_ORIGINS = {
-    companion: ['http://127.0.0.1/*'],
-    chronos: _.map(NEWDOT_ORIGINS, origin => `${origin}/*`),
-};
-
 /**
  * @param {String} feature companion or chronos
  * @returns {Promise<Boolean>}
  */
 function hasPermission(feature) {
     return Promise.resolve(
-        ksBrowser.permissions.contains({origins: OPTIONAL_ORIGINS[feature]}),
+        ksBrowser.permissions.contains({origins: CONST.TODO_OPTIONAL_ORIGINS[feature]}),
     ).catch(() => false);
 }
 
@@ -377,7 +372,7 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
 
     if (request.action === 'request-permission') {
-        if (!OPTIONAL_ORIGINS[request.feature]) {
+        if (!CONST.TODO_OPTIONAL_ORIGINS[request.feature]) {
             return false;
         }
         ksBrowser.tabs.create({
