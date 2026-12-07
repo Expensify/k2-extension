@@ -218,7 +218,7 @@ def summarize_prompt(prompt, task, previous, wants_title, tasks=()):
              "--json-schema", json.dumps(schema), "--output-format", "json"],
             capture_output=True, text=True, timeout=90, cwd=os.environ.get("TMPDIR", "/tmp"),
             # Keeps this summary chat from running the hooks again.
-            env={**os.environ, "K2_TODO_CHILD": "1", "SESSION_TITLE_CHILD": "1"},
+            env={**os.environ, "K2_TODO_CHILD": "1"},
         )
         output = json.loads(result.stdout).get("structured_output") or {}
     except (OSError, ValueError, subprocess.TimeoutExpired):
