@@ -441,6 +441,64 @@ describe('sanitizeHTML', () => {
                 '<a href="https://example.com/a?b=1&amp;c=2">https://example.com/a?b=1&amp;c=2</a>.',
         );
     });
+
+    test('links Markdown links with their text', () => {
+        const text =
+            'Review [App#123 \\[draft\\]](https://github.com/Expensify/App/pull/123) and [x](javascript:alert(1))';
+
+        expect(TodoList.sanitizeHTML(text)).toBe(
+            'Review <a href="https://github.com/Expensify/App/pull/123">App#123 [draft]</a> and [x](javascript:alert(1))',
+        );
+    });
+});
+
+describe('getSelectionMarkdown', () => {
+    function select(html, getRange) {
+        const text = document.createElement('div');
+        text.innerHTML = html;
+        const range = document.createRange();
+        getRange(range, text);
+        return range;
+    }
+
+    test('writes a selected link as a Markdown link', () => {
+        const range = select(
+            'Review <a href="https://github.com/Expensify/App/pull/123">App#123 [draft]</a> today',
+            (selection, text) => selection.selectNode(text.querySelector('a')),
+        );
+
+        expect(TodoList.getSelectionMarkdown(range)).toBe(
+            '[App#123 \\[draft\\]](https://github.com/Expensify/App/pull/123)',
+        );
+    });
+
+    test('writes the links in a selected task as Markdown, and the rest as plain text', () => {
+        const range = select(
+            '<b>Fix</b> <a href="https://example.com/a (b)">https://example.com/a (b)</a> then <a href="https://example.com/c">C</a>',
+            (selection, text) => selection.selectNodeContents(text),
+        );
+
+        expect(TodoList.getSelectionMarkdown(range)).toBe(
+            'Fix https://example.com/a%20%28b%29 then [C](https://example.com/c)',
+        );
+    });
+
+    test('keeps the link of text selected inside it', () => {
+        const range = select('<a href="https://example.com/c">Check C</a>', (selection, text) => {
+            selection.setStart(text.querySelector('a').firstChild, 6);
+            selection.setEnd(text.querySelector('a').firstChild, 7);
+        });
+
+        expect(TodoList.getSelectionMarkdown(range)).toBe('[C](https://example.com/c)');
+    });
+
+    test('leaves a selection without links to the browser', () => {
+        const range = select('<b>Fix</b> it', (selection, text) =>
+            selection.selectNodeContents(text),
+        );
+
+        expect(TodoList.getSelectionMarkdown(range)).toBeNull();
+    });
 });
 
 describe('AI chat links', () => {

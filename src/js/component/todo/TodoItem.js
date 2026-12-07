@@ -180,14 +180,42 @@ function TodoItem(props) {
         }
     }
 
-    // Links open with a click, so editing a link's text needs Alt+click to place the caret
+    // Links open with a click, so editing a link's text needs Alt+click to place the caret. Control+click is a
+    // right-click on a Mac.
     function onMouseDown(event) {
         const link = event.target.closest('a');
-        if (!link || event.button !== 0 || event.altKey) {
+        if (!link || event.button !== 0 || event.altKey || event.ctrlKey) {
             return;
         }
         event.preventDefault();
         Todo.openLink(link.getAttribute('href'));
+    }
+
+    // Right-clicking a link selects all of it, ready to copy as a Markdown link
+    function onContextMenu(event) {
+        const link = event.target.closest('a');
+        if (!link) {
+            return;
+        }
+        const range = document.createRange();
+        range.selectNode(link);
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+    }
+
+    // Links are copied as Markdown, like [App#123](https://github.com/...), to paste into GitHub, Slack, or a chat
+    function onCopy(event) {
+        const selection = window.getSelection();
+        const markdown =
+            selection.rangeCount && TodoList.getSelectionMarkdown(selection.getRangeAt(0));
+        if (!markdown) {
+            return;
+        }
+        event.preventDefault();
+        event.clipboardData.setData('text/plain', markdown);
+        if (event.type === 'cut' && textRef.current.isContentEditable) {
+            document.execCommand('delete');
+        }
     }
 
     // A drag starts on the ⋮⋮ handle, or anywhere on a selected row, and moves all the selected rows
@@ -310,6 +338,9 @@ function TodoItem(props) {
                 onKeyDown={onKeyDown}
                 onPaste={onPaste}
                 onMouseDown={onMouseDown}
+                onContextMenu={onContextMenu}
+                onCopy={onCopy}
+                onCut={onCopy}
             />
             {_.map(item.chats, chat => (
                 <ChatChip key={chat.session} chat={chat} onNotice={props.onNotice} />

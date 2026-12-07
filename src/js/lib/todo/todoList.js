@@ -20,7 +20,9 @@ const MAX_INDENT = 3;
 const HEADING = /^#{1,6}\s/;
 const GITHUB_URL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(pull|issues)\/(\d+)/i;
 const SLACK_URL = /^https:\/\/[\w.-]+\.slack\.com\/archives\/([A-Z0-9]+)\/p(\d{16})/i;
-const BARE_URL = /https?:\/\/[^\s<>"]+/g;
+
+// A Markdown link like [App#123](https://github.com/...), or a bare URL
+const LINK_TEXT = /\[((?:\\.|[^\]\\])+)\]\((https?:\/\/[^\s()<>"]+)\)|https?:\/\/[^\s<>"]+/g;
 const SAFE_HREF = /^(https?:|vscode:|mailto:)/i;
 const INLINE_TAGS = {
     B: 'b',
@@ -405,7 +407,7 @@ function getGitHubShortName(url) {
 }
 
 /**
- * Escapes text and turns bare URLs in it into links, naming GitHub links like App#123
+ * Escapes text and turns Markdown links and bare URLs in it into links, naming bare GitHub links like App#123
  *
  * @param {String} text
  * @returns {String}
@@ -413,13 +415,55 @@ function getGitHubShortName(url) {
 function linkify(text) {
     let html = '';
     let position = 0;
-    _.each([...text.matchAll(BARE_URL)], match => {
-        const url = match[0].replace(/[.,;:!?)\]]+$/, '');
+    _.each([...text.matchAll(LINK_TEXT)], match => {
+        const url = match[2] || match[0].replace(/[.,;:!?)\]]+$/, '');
+        const name = match[1] ? match[1].replace(/\\(.)/g, '$1') : getGitHubShortName(url) || url;
         html += escapeHTML(text.slice(position, match.index));
-        html += `<a href="${escapeHTML(url)}">${escapeHTML(getGitHubShortName(url) || url)}</a>`;
-        position = match.index + url.length;
+        html += `<a href="${escapeHTML(url)}">${escapeHTML(name)}</a>`;
+        position = match.index + (match[2] ? match[0].length : url.length);
     });
     return html + escapeHTML(text.slice(position));
+}
+
+/**
+ * Writes the selected part of a task as Markdown, with its links like [App#123](https://github.com/...), so
+ * copying a link pastes as a Markdown link
+ *
+ * @param {Range} range
+ * @returns {String|null} null when the selection has no link, so the browser copies it as usual
+ */
+function getSelectionMarkdown(range) {
+    const container = document.createElement('div');
+    container.appendChild(range.cloneContents());
+
+    // Text selected inside a link is copied without the link around it, so it is put back
+    const ancestor = range.commonAncestorContainer;
+    const link = (ancestor.nodeType === 1 ? ancestor : ancestor.parentElement).closest('a');
+    if (link) {
+        const linkCopy = link.cloneNode(false);
+        linkCopy.append(...container.childNodes);
+        container.appendChild(linkCopy);
+    }
+    if (!container.querySelector('a[href]')) {
+        return null;
+    }
+    const walk = node =>
+        _.map(node.childNodes, child => {
+            if (child.nodeType === 3) {
+                return child.textContent;
+            }
+            const inner = walk(child);
+            const href = child.nodeName === 'A' && child.getAttribute('href');
+            if (!href) {
+                return inner;
+            }
+            const url = href.replace(
+                /[\s()]/g,
+                character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+            );
+            return inner === href ? url : `[${inner.replace(/[[\]\\]/g, '\\$&')}](${url})`;
+        }).join('');
+    return walk(container);
 }
 
 /**
@@ -1014,6 +1058,7 @@ export {
     getLinkKey,
     getMovingIDs,
     getSectionName,
+    getSelectionMarkdown,
     indentItems,
     insertItem,
     isHeading,
