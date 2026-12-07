@@ -7,7 +7,9 @@ export default {
 
     PRS: {
         ASSIGNED: 'prsAssigned',
+        ASSIGNED_CHECKS: 'prsAssignedChecks',
         REVIEWING: 'prsReviewing',
+        REVIEWING_CHECKS: 'prsReviewingChecks',
         CHECKBOXES: 'prsCheckboxes',
     },
 

@@ -16,6 +16,9 @@ const propTypes = {
     /** All the PRs assigned to the current user */
     prs: PropTypes.objectOf(IssuePropTypes),
 
+    /** Check results keyed by PR ID */
+    checks: PropTypes.object,
+
     checkboxes: PropTypes.shape({
         /** Should draft PRs be hidden? */
         shouldHideDraft: PropTypes.bool,
@@ -29,6 +32,7 @@ const propTypes = {
 };
 const defaultProps = {
     prs: null,
+    checks: null,
     checkboxes: {
         shouldHideDraft: false,
         shouldHideAlreadyReviewed: false,
@@ -169,6 +173,7 @@ class ListPRsReviewing extends React.Component {
         }
 
         const filteredPRs = this.props.prs ? this.filterPRs(this.props.prs) : [];
+        const checks = this.props.checks || {};
 
         return (
             <div className="mb-3">
@@ -236,7 +241,7 @@ class ListPRsReviewing extends React.Component {
 
                     {_.chain(filteredPRs)
                         .sortBy('updatedAt')
-                        .map(pr => <ListItemPull key={pr.id} pr={pr} />)
+                        .map(pr => <ListItemPull key={pr.id} pr={pr} check={checks[pr.id]} />)
                         .value()
                         .reverse()}
                 </div>
@@ -251,6 +256,9 @@ ListPRsReviewing.defaultProps = defaultProps;
 export default withOnyx({
     prs: {
         key: ONYXKEYS.PRS.REVIEWING,
+    },
+    checks: {
+        key: ONYXKEYS.PRS.REVIEWING_CHECKS,
     },
     checkboxes: {
         key: ONYXKEYS.PRS.CHECKBOXES,
