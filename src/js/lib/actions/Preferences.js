@@ -4,7 +4,6 @@ import ONYXKEYS from '../../ONYXKEYS';
 let useAbsoluteTimestamps;
 let autoLoadMoreComments;
 let showOpenAllButtons;
-let showTodo;
 
 ReactNativeOnyx.connect({
     key: ONYXKEYS.PREFERENCES,
@@ -16,7 +15,6 @@ ReactNativeOnyx.connect({
         useAbsoluteTimestamps = !!preferences.useAbsoluteTimestamps;
         autoLoadMoreComments = preferences.autoLoadMoreComments || false;
         showOpenAllButtons = preferences.showOpenAllButtons;
-        showTodo = preferences.showTodo;
     },
 });
 
@@ -88,16 +86,10 @@ function setShowOpenAllButtons(value) {
     ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {showOpenAllButtons: value});
 }
 
-// Defaults to true so the to-do list shows until the user hides it.
-function getShowTodo() {
-    return showTodo !== false;
-}
-
 /**
  * @param {Boolean} value
  */
 function setShowTodo(value) {
-    showTodo = value;
     ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {showTodo: value});
 }
 
@@ -139,7 +131,6 @@ export {
     getShowOpenAllButtons,
     setShowOpenAllButtons,
     dismissTodoGuide,
-    getShowTodo,
     setShowTodo,
     setShouldShowPRNumbers,
     setShouldGroupPRsByIssue,

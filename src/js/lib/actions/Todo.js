@@ -388,7 +388,6 @@ export {
     formatPlan,
     getItems,
     getRecentChats,
-    getToday,
     indentItems,
     insertItem,
     linkChat,
