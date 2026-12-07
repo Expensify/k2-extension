@@ -267,12 +267,6 @@ function callCompanion(path, body) {
     });
 }
 
-// Start navigation event publisher
-messenger.startNavEventPublisher();
-
-// Listen for OAuth events from content scripts. The background script owns
-// extension-wide OAuth storage and refresh coordination; messages wake the MV3
-// service worker when Chrome has suspended it.
 const GITHUB_ITEM_URL =
     /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)(?=$|[/?#])/i;
 
@@ -312,6 +306,12 @@ async function openGitHubLink(url, senderTab) {
     );
 }
 
+// Start navigation event publisher
+messenger.startNavEventPublisher();
+
+// Listen for OAuth events from content scripts. The background script owns
+// extension-wide OAuth storage and refresh coordination; messages wake the MV3
+// service worker when Chrome has suspended it.
 ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.action === 'initiate-oauth') {
         GitHubOAuth.handleOAuthFlow()
