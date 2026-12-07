@@ -326,6 +326,18 @@ async function refreshGitHubPriorities() {
             }),
         ),
     );
+    // Forgets the issues and PRs no longer on the list. Onyx.merge deletes the keys set to null.
+    const removedURLs = _.difference(_.keys(gitHubPriorities), urls);
+    if (removedURLs.length) {
+        ReactNativeOnyx.merge(
+            ONYXKEYS.TODO.GITHUB_PRIORITIES,
+            _.object(
+                removedURLs,
+                _.map(removedURLs, () => null),
+            ),
+        );
+    }
+
     const staleURLs = _.filter(
         urls,
         url =>
