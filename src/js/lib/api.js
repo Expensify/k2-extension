@@ -544,58 +544,18 @@ query($owner:String!, $repo:String!, $number:Int!, $cursor:String) {
 }
 
 /**
- * Get the titles and labels of GitHub issues in one request. An issue link can also lead to a PR, which has a
- * title but no labels here.
+ * Looks up GitHub issues and PRs in one request: each one's title, URL and labels, and for a PR also its body and
+ * the issues it closes, since its priority comes from the issues it addresses.
  *
  * @param {String[]} urls
- * @returns {Promise<Array<Object|null>>} One {title, url, labels} per URL, or null for one the user can't see
+ * @returns {Promise<Array<Object|null>>} GitHub's issue or PR for each URL, or null for one the user can't see
  */
-function getIssuesByURL(urls) {
-    const lookups = _.map(urls, (url, index) => {
-        const [, owner, repo, , number] = new URL(url).pathname.split('/');
-        return `r${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) {
-            issueOrPullRequest(number: ${Number(number)}) {
-                ... on Issue { title url labels(first: 50) { nodes { name } } }
-                ... on PullRequest { title url }
-            }
-        }`;
-    });
-    return getOctokit()
-        .graphql(`query { ${lookups.join('\n')} }`)
-        .catch(error => {
-            // GitHub answers the issues it can find and reports the others, like ones in private repos, as errors
-            if (error.data) {
-                return error.data;
-            }
-            throw error;
-        })
-        .then(data =>
-            _.map(urls, (url, index) => {
-                const repository = data[`r${index}`];
-                const issue = repository && repository.issueOrPullRequest;
-                if (!issue) {
-                    return null;
-                }
-                return {
-                    title: issue.title,
-                    url: issue.url,
-                    labels: issue.labels ? issue.labels.nodes : [],
-                };
-            }),
-        );
-}
-
-/**
- * Get the labels of GitHub issues and PRs in one request. A PR also includes its body and the issues it closes,
- * since its priority comes from the issues it addresses.
- *
- * @param {String[]} urls
- * @returns {Promise<Array<Object|null>>} One result per URL, null for one the user can't see
- */
-function getLabelsForURLs(urls) {
+function getIssuesAndPullRequests(urls) {
     const fields = `
-        ... on Issue { labels(first: 50) { nodes { name } } }
+        ... on Issue { title url labels(first: 50) { nodes { name } } }
         ... on PullRequest {
+            title
+            url
             body
             closingIssuesReferences(first: 10) { nodes { url labels(first: 50) { nodes { name } } } }
         }`;
@@ -1007,8 +967,7 @@ export {
     getMilestones,
     getCurrentUser,
     getPullsByType,
-    getIssuesByURL,
-    getLabelsForURLs,
+    getIssuesAndPullRequests,
     getCurrentIssueDescription,
     getCurrentIssuePullRequests,
     setCurrentIssueBody,

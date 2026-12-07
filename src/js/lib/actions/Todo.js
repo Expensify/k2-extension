@@ -335,7 +335,7 @@ async function refreshGitHubPriorities() {
         return;
     }
 
-    const results = await API.getLabelsForURLs(staleURLs);
+    const results = await API.getIssuesAndPullRequests(staleURLs);
     const issueURLsByPR = {};
     _.each(results, (result, index) => {
         if (!result || !_.has(result, 'body')) {
@@ -344,7 +344,7 @@ async function refreshGitHubPriorities() {
         issueURLsByPR[staleURLs[index]] = getPullRequestIssueURLs(result);
     });
     const issueURLs = _.uniq(_.flatten(_.values(issueURLsByPR)));
-    const issueResults = issueURLs.length ? await API.getLabelsForURLs(issueURLs) : [];
+    const issueResults = issueURLs.length ? await API.getIssuesAndPullRequests(issueURLs) : [];
     const issuesByURL = _.object(issueURLs, issueResults);
 
     const updates = _.object(

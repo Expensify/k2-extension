@@ -26,14 +26,19 @@ function getLinkedIssues(prs) {
     });
 
     const issueURLs = _.uniq(_.flatten(_.values(issueURLsByPR)));
-    const lookup = issueURLs.length ? API.getIssuesByURL(issueURLs) : Promise.resolve([]);
+    const lookup = issueURLs.length ? API.getIssuesAndPullRequests(issueURLs) : Promise.resolve([]);
     return lookup
         .catch(() => [])
         .then(issues => {
             const issuesByURL = {};
             _.each(issueURLs, (url, index) => {
-                if (issues[index]) {
-                    issuesByURL[url] = issues[index];
+                const issue = issues[index];
+                if (issue) {
+                    issuesByURL[url] = {
+                        title: issue.title,
+                        url: issue.url,
+                        labels: issue.labels ? issue.labels.nodes : [],
+                    };
                     return;
                 }
 
