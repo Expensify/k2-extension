@@ -46,7 +46,7 @@ function getLinkedIssues(prs) {
     );
 }
 
-function getChecks(prs, onyxKey) {
+async function getChecks(prs, onyxKey) {
     const checkRunPromises = _.reduce(
         prs,
         (finalPromiseArray, pr) => {
@@ -56,7 +56,7 @@ function getChecks(prs, onyxKey) {
                         if (!response.data.check_runs || !response.data.check_runs.length) {
                             return;
                         }
-                        ReactNativeOnyx.merge(onyxKey, {
+                        return ReactNativeOnyx.merge(onyxKey, {
                             [pr.id]: {
                                 checkConclusion: _.reduce(
                                     response.data.check_runs,
@@ -122,7 +122,13 @@ function getChecks(prs, onyxKey) {
         },
         [],
     );
-    return Promise.all(checkRunPromises);
+    // Keep the poll in flight until all writes finish, even if one check request fails.
+    // Otherwise a late status update can recreate a PR that the next poll removed.
+    const results = await Promise.allSettled(checkRunPromises);
+    const failure = _.find(results, result => result.status === 'rejected');
+    if (failure) {
+        throw failure.reason;
+    }
 }
 
 function getAssigned() {

@@ -129,6 +129,9 @@ class ListPRsReviewing extends React.Component {
         });
 
         return _.filter(prs, pr => {
+            if (!pr || typeof pr.title !== 'string') {
+                return false;
+            }
             if (this.state.shouldHideDraft && pr.isDraft) {
                 return false;
             }
