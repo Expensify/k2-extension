@@ -1,4 +1,13 @@
-import * as FormatPlan from '../src/js/lib/todo/formatPlan';
+const assert = require('node:assert/strict');
+const {describe, test} = require('node:test');
+const {JSDOM} = require('jsdom');
+
+const {window} = new JSDOM();
+globalThis.document = window.document;
+globalThis.DOMParser = window.DOMParser;
+const requireSource = require('./requireSource');
+
+const FormatPlan = requireSource('../src/js/lib/todo/formatPlan');
 
 const TODAY = '2026-12-03';
 
@@ -8,8 +17,8 @@ function item(html, fields = {}) {
 
 describe('priorities', () => {
     test('the most urgent label wins', () => {
-        expect(FormatPlan.getPriorityFromLabels(['Bug', 'Monthly', 'Daily'])).toBe('Daily');
-        expect(FormatPlan.getPriorityFromLabels(['Bug'])).toBeNull();
+        assert.strictEqual(FormatPlan.getPriorityFromLabels(['Bug', 'Monthly', 'Daily']), 'Daily');
+        assert.strictEqual(FormatPlan.getPriorityFromLabels(['Bug']), null);
     });
 
     test('a priority set by the user overrides the one from GitHub', () => {
@@ -17,12 +26,16 @@ describe('priorities', () => {
         const fromGitHub = {[url.toLowerCase()]: {priority: 'Weekly'}};
         const linked = item(`Review <a href="${url}#top">App#107174</a>`);
 
-        expect(FormatPlan.getItemPriority(linked, fromGitHub)).toBe('Weekly');
-        expect(FormatPlan.getItemPriority({...linked, priority: 'Daily'}, fromGitHub)).toBe(
+        assert.strictEqual(FormatPlan.getItemPriority(linked, fromGitHub), 'Weekly');
+        assert.strictEqual(
+            FormatPlan.getItemPriority({...linked, priority: 'Daily'}, fromGitHub),
             'Daily',
         );
-        expect(FormatPlan.getItemPriority({...linked, priority: 'none'}, fromGitHub)).toBeNull();
-        expect(FormatPlan.getItemPriority(item('No link'), fromGitHub)).toBeNull();
+        assert.strictEqual(
+            FormatPlan.getItemPriority({...linked, priority: 'none'}, fromGitHub),
+            null,
+        );
+        assert.strictEqual(FormatPlan.getItemPriority(item('No link'), fromGitHub), null);
     });
 });
 
@@ -55,7 +68,8 @@ describe('formatPlan', () => {
             item('Finished yesterday', {done: true, doneAt: '2026-12-02'}),
         ];
 
-        expect(FormatPlan.formatPlan(items, {}, TODAY, true)).toBe(
+        assert.strictEqual(
+            FormatPlan.formatPlan(items, {}, TODAY, true),
             [
                 '10am',
                 'Done:',
@@ -75,7 +89,8 @@ describe('formatPlan', () => {
                 '  - Last task',
             ].join('\n'),
         );
-        expect(FormatPlan.formatPlan(items, {}, TODAY, false)).toBe(
+        assert.strictEqual(
+            FormatPlan.formatPlan(items, {}, TODAY, false),
             [
                 '10am<br />Done:<ul>',
                 '<li>Shipped this morning</li>',
@@ -94,10 +109,12 @@ describe('formatPlan', () => {
     });
 
     test('a plan with nothing done yet has no section headings', () => {
-        expect(FormatPlan.formatPlan([item('Only task')], {}, TODAY, true)).toBe(
+        assert.strictEqual(
+            FormatPlan.formatPlan([item('Only task')], {}, TODAY, true),
             '10am\n- Only task',
         );
-        expect(FormatPlan.formatPlan([item('Only task')], {}, TODAY, false)).toBe(
+        assert.strictEqual(
+            FormatPlan.formatPlan([item('Only task')], {}, TODAY, false),
             '10am<ul><li>Only task</li></ul>',
         );
     });

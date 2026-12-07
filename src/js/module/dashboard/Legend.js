@@ -1,6 +1,5 @@
 import React from 'react';
 import ReactNativeOnyx from 'react-native-onyx';
-import * as Preferences from '../../lib/actions/Preferences';
 import * as GitHubOAuth from '../../lib/GitHubOAuth';
 import ToggleOpenAll from '../ToggleOpenAll/Toggle';
 import ToggleTodo from '../ToggleTodo/Toggle';
@@ -8,17 +7,13 @@ import ToggleTodo from '../ToggleTodo/Toggle';
 function Legend() {
     async function signOut() {
         try {
-            // Revoke OAuth token if using OAuth
-            if (Preferences.getAuthType() === 'oauth') {
-                await GitHubOAuth.revokeToken();
-            }
+            await GitHubOAuth.clearGitHubAuth();
+            await ReactNativeOnyx.clear();
         } catch (error) {
-            // Silently handle error - token revocation is best effort
+            console.error('Unable to sign out of K2', error);
+            return;
         }
 
-        // Clear all authentication data
-        Preferences.clearAuth();
-        ReactNativeOnyx.clear();
         window.location.reload();
     }
 

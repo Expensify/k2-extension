@@ -1,5 +1,14 @@
-import _ from 'underscore';
-import * as TodoList from '../src/js/lib/todo/todoList';
+const assert = require('node:assert/strict');
+const {describe, test} = require('node:test');
+const {JSDOM} = require('jsdom');
+
+const {window} = new JSDOM();
+globalThis.document = window.document;
+globalThis.DOMParser = window.DOMParser;
+const _ = require('underscore');
+const requireSource = require('./requireSource');
+
+const TodoList = requireSource('../src/js/lib/todo/todoList');
 
 const SESSION = '8e522fdb-8848-4b49-b6ff-a3849b15dc65';
 const TODAY = '2026-12-03';
@@ -26,12 +35,12 @@ describe('editing', () => {
         items = TodoList.moveBlock(items, 'B', 'A');
         items = TodoList.deleteItem(items, 'A');
 
-        expect(outline(items)).toEqual([
+        assert.deepStrictEqual(outline(items), [
             ['B <b>bold</b>', 0, false],
             ['C', 1, false],
         ]);
-        expect(items[0].priority).toBe('Weekly');
-        expect(items[1].id).toBe(inserted.id);
+        assert.strictEqual(items[0].priority, 'Weekly');
+        assert.strictEqual(items[1].id, inserted.id);
     });
 
     test('lines starting with # are section headings, which stay unchecked and top-level', () => {
@@ -40,10 +49,10 @@ describe('editing', () => {
 
         items = TodoList.updateItem(items, heading, {done: true}, TODAY);
         items = TodoList.settleDone(TodoList.updateItem(items, heading, {indent: 1}, TODAY));
-        expect(outline(items)).toEqual([['# PR reviews', 0, false]]);
-        expect(TodoList.isHeading(items[0])).toBe(true);
-        expect(TodoList.isHeading(item('#1 priority'))).toBe(false);
-        expect(TodoList.getSectionName('## <b>PR</b> reviews')).toBe('<b>PR</b> reviews');
+        assert.deepStrictEqual(outline(items), [['# PR reviews', 0, false]]);
+        assert.strictEqual(TodoList.isHeading(items[0]), true);
+        assert.strictEqual(TodoList.isHeading(item('#1 priority')), false);
+        assert.strictEqual(TodoList.getSectionName('## <b>PR</b> reviews'), '<b>PR</b> reviews');
     });
 
     test('indenting several selected rows', () => {
@@ -58,17 +67,17 @@ describe('editing', () => {
         ];
 
         // Dragging up from C to the heading selects the rows between them, and a range can't reach into Done
-        expect(TodoList.getRangeIDs(items, 'C', '# PR reviews')).toEqual([
+        assert.deepStrictEqual(TodoList.getRangeIDs(items, 'C', '# PR reviews'), [
             '# PR reviews',
             'A',
             'a note',
             'B',
             'C',
         ]);
-        expect(TodoList.getRangeIDs(items, 'B', 'Finished')).toEqual([]);
+        assert.deepStrictEqual(TodoList.getRangeIDs(items, 'B', 'Finished'), []);
 
         items = TodoList.indentItems(items, TodoList.getRangeIDs(items, 'C', '# PR reviews'), 1);
-        expect(outline(items)).toEqual([
+        assert.deepStrictEqual(outline(items), [
             ['# PR reviews', 0, false],
             ['A', 2, false],
             ['a note', 3, false],
@@ -80,7 +89,7 @@ describe('editing', () => {
 
         items = TodoList.indentItems(items, ['A', 'a note', 'B'], -1);
         items = TodoList.indentItems(items, ['B'], -1);
-        expect(_.pluck(items, 'indent')).toEqual([0, 1, 2, 0, 3, 0, 0]);
+        assert.deepStrictEqual(_.pluck(items, 'indent'), [0, 1, 2, 0, 3, 0, 0]);
     });
 
     test('checked tasks move to Done, and show there under their section in list order', () => {
@@ -108,7 +117,7 @@ describe('editing', () => {
         items = TodoList.updateItem(items, 'Urgent', {done: true}, TODAY);
         items = TodoList.updateItem(items, 'A', {done: true}, TODAY);
         items = TodoList.updateItem(items, 'Later', {done: true}, TODAY);
-        expect(order()).toEqual([
+        assert.deepStrictEqual(order(), [
             '# PR reviews',
             'C',
             'x B',
@@ -118,10 +127,10 @@ describe('editing', () => {
             'x A',
             'x Later',
         ]);
-        expect(TodoList.getDoneStart(items)).toBe(2);
-        expect(items[2].doneAt).toBe(TODAY);
-        expect(_.pluck(items, 'indent')).toEqual([0, 1, 0, 1, 0, 0, 0, 0]);
-        expect(groups()).toEqual([
+        assert.strictEqual(TodoList.getDoneStart(items), 2);
+        assert.strictEqual(items[2].doneAt, TODAY);
+        assert.deepStrictEqual(_.pluck(items, 'indent'), [0, 1, 0, 1, 0, 0, 0, 0]);
+        assert.deepStrictEqual(groups(), [
             [null, [['Urgent'], ['Later']]],
             ['# PR reviews', [['B', 'B note'], ['A']]],
             ['# Tasks', [['Task']]],
@@ -129,7 +138,7 @@ describe('editing', () => {
 
         // A renamed section shows its new name, and a finished one its last name, after the others
         items = TodoList.updateItem(items, '# PR reviews', {html: '# Reviews'}, TODAY);
-        expect(_.pluck(TodoList.getDoneGroups(items), 'sectionHTML')).toEqual([
+        assert.deepStrictEqual(_.pluck(TodoList.getDoneGroups(items), 'sectionHTML'), [
             null,
             '# Reviews',
             '# Tasks',
@@ -140,7 +149,7 @@ describe('editing', () => {
         items = TodoList.updateItem(items, 'A', {done: false}, TODAY);
         items = TodoList.updateItem(items, 'Urgent', {done: false}, TODAY);
         items = TodoList.updateItem(items, 'Task', {done: false}, TODAY);
-        expect(order()).toEqual([
+        assert.deepStrictEqual(order(), [
             'Urgent',
             '# Reviews',
             'C',
@@ -151,26 +160,26 @@ describe('editing', () => {
             'B note',
             'x Later',
         ]);
-        expect(_.pluck(items, 'indent')).toEqual([0, 0, 1, 1, 0, 1, 0, 1, 0]);
-        expect(items[3].doneSectionID).toBeUndefined();
-        expect(items[4].id).toBe('# Tasks');
+        assert.deepStrictEqual(_.pluck(items, 'indent'), [0, 0, 1, 1, 0, 1, 0, 1, 0]);
+        assert.strictEqual(items[3].doneSectionID, undefined);
+        assert.strictEqual(items[4].id, '# Tasks');
     });
 
     test('indented notes are checked in place', () => {
         let items = [item('Task'), item('step one', {indent: 1}), item('Next')];
 
         items = TodoList.updateItem(items, 'step one', {done: true}, TODAY);
-        expect(outline(items)).toEqual([
+        assert.deepStrictEqual(outline(items), [
             ['Task', 0, false],
             ['step one', 1, true],
             ['Next', 0, false],
         ]);
-        expect(TodoList.getDoneStart(items)).toBe(3);
+        assert.strictEqual(TodoList.getDoneStart(items), 3);
 
         items = TodoList.updateItem(items, 'Next', {done: true}, TODAY);
         items = TodoList.updateItem(items, 'Task', {done: true}, TODAY);
         items = TodoList.updateItem(items, 'step one', {done: false}, TODAY);
-        expect(outline(items)).toEqual([
+        assert.deepStrictEqual(outline(items), [
             ['Next', 0, true],
             ['Task', 0, true],
             ['step one', 1, false],
@@ -189,7 +198,7 @@ describe('editing', () => {
         ];
 
         items = TodoList.settleDone(items);
-        expect(_.pluck(items, 'html')).toEqual([
+        assert.deepStrictEqual(_.pluck(items, 'html'), [
             '# PR reviews',
             'B',
             'step',
@@ -198,11 +207,11 @@ describe('editing', () => {
             'Old',
             'its note',
         ]);
-        expect(items[4].doneSectionID).toBe('# PR reviews');
-        expect(items[5].doneSectionID).toBeUndefined();
+        assert.strictEqual(items[4].doneSectionID, '# PR reviews');
+        assert.strictEqual(items[5].doneSectionID, undefined);
 
         items = TodoList.dropEarlierDone(items, TODAY);
-        expect(_.pluck(items, 'html')).toEqual(['# PR reviews', 'B', 'step', 'Task', 'A']);
+        assert.deepStrictEqual(_.pluck(items, 'html'), ['# PR reviews', 'B', 'step', 'Task', 'A']);
     });
 
     test('a PR added from the dashboard goes under its issue when the issue is on the list', () => {
@@ -230,7 +239,7 @@ describe('editing', () => {
             finishedIssue,
         ]);
 
-        expect(outline(items)).toEqual([
+        assert.deepStrictEqual(outline(items), [
             ['<a href="https://github.com/Expensify/App/pull/10">App#10</a> Other fix', 0, false],
             ['Other', 0, false],
             [`<a href="${issue}#top">App#5</a> Fix it`, 0, false],
@@ -260,14 +269,14 @@ describe('replacing the list', () => {
             ],
         });
 
-        expect(outline(replaced)).toEqual([
+        assert.deepStrictEqual(outline(replaced), [
             ['First', 0, false],
             ['its status', 1, false],
             ['Done one', 0, true],
         ]);
-        expect(replaced[0].chats).toEqual([chat]);
-        expect(replaced[1].auto).toBe(true);
-        expect(replaced[2].doneAt).toBe(TODAY);
+        assert.deepStrictEqual(replaced[0].chats, [chat]);
+        assert.strictEqual(replaced[1].auto, true);
+        assert.strictEqual(replaced[2].doneAt, TODAY);
     });
 });
 
@@ -283,20 +292,20 @@ describe('moving', () => {
         const order = () => _.pluck(items, 'html');
 
         items = TodoList.shiftBlock(items, 'P', false);
-        expect(order()).toEqual(['Q', 'q', 'P', 'c', 'R']);
+        assert.deepStrictEqual(order(), ['Q', 'q', 'P', 'c', 'R']);
 
         items = TodoList.shiftBlock(items, 'P', true);
-        expect(order()).toEqual(['P', 'c', 'Q', 'q', 'R']);
+        assert.deepStrictEqual(order(), ['P', 'c', 'Q', 'q', 'R']);
 
         items = TodoList.moveBlock(items, 'P', 'R');
-        expect(order()).toEqual(['Q', 'q', 'P', 'c', 'R']);
+        assert.deepStrictEqual(order(), ['Q', 'q', 'P', 'c', 'R']);
 
         items = TodoList.moveBlock(items, 'P', null);
-        expect(order()).toEqual(['Q', 'q', 'R', 'P', 'c']);
+        assert.deepStrictEqual(order(), ['Q', 'q', 'R', 'P', 'c']);
 
         items = TodoList.moveBlock(items, 'P', 'c');
         items = TodoList.shiftBlock(items, 'Q', true);
-        expect(order()).toEqual(['Q', 'q', 'R', 'P', 'c']);
+        assert.deepStrictEqual(order(), ['Q', 'q', 'R', 'P', 'c']);
 
         // A drop next to another task lands outside that task's notes, so they stay with it
         items = [
@@ -307,15 +316,15 @@ describe('moving', () => {
             item('d note', {indent: 1}),
         ];
         items = TodoList.dropRows(items, ['C'], 'B', true);
-        expect(order()).toEqual(['B', 'b note', 'C', 'D', 'd note']);
+        assert.deepStrictEqual(order(), ['B', 'b note', 'C', 'D', 'd note']);
         items = TodoList.dropRows(items, ['C'], 'd note', true);
-        expect(order()).toEqual(['B', 'b note', 'D', 'd note', 'C']);
+        assert.deepStrictEqual(order(), ['B', 'b note', 'D', 'd note', 'C']);
         items = TodoList.dropRows(items, ['D'], 'b note', false);
-        expect(order()).toEqual(['D', 'd note', 'B', 'b note', 'C']);
+        assert.deepStrictEqual(order(), ['D', 'd note', 'B', 'b note', 'C']);
 
         // A note can still be dropped between other notes
         items = TodoList.dropRows(items, ['d note'], 'b note', false);
-        expect(order()).toEqual(['D', 'B', 'd note', 'b note', 'C']);
+        assert.deepStrictEqual(order(), ['D', 'B', 'd note', 'b note', 'C']);
 
         // A task dropped next to a section's task joins the section, and one dropped next to a top-level task leaves it
         items = [
@@ -328,7 +337,7 @@ describe('moving', () => {
             item('Later'),
         ];
         items = TodoList.dropRows(items, ['Triage'], 'pr note', true);
-        expect(outline(items)).toEqual([
+        assert.deepStrictEqual(outline(items), [
             ['# Update PRs', 0, false],
             ['PR 1', 1, false],
             ['pr note', 2, false],
@@ -338,7 +347,7 @@ describe('moving', () => {
             ['Later', 0, false],
         ]);
         items = TodoList.dropRows(items, ['PR 1'], 'Later', true);
-        expect(outline(items).slice(-2)).toEqual([
+        assert.deepStrictEqual(outline(items).slice(-2), [
             ['PR 1', 0, false],
             ['pr note', 1, false],
         ]);
@@ -346,7 +355,7 @@ describe('moving', () => {
         // Dropped just below a heading, a task becomes the section's first task; just above it, it's outside
         items = TodoList.dropRows(items, ['Later'], '# Update PRs', true);
         items = TodoList.dropRows(items, ['PR 2'], '# Update PRs', false);
-        expect(outline(items)).toEqual([
+        assert.deepStrictEqual(outline(items), [
             ['PR 2', 0, false],
             ['# Update PRs', 0, false],
             ['Later', 1, false],
@@ -358,7 +367,7 @@ describe('moving', () => {
 
         // A dragged heading takes its section's tasks with it, and ⌥↑/⌥↓ keep a task inside its section
         items = TodoList.dropRows(items, ['# Update PRs'], 'pr note', true);
-        expect(order()).toEqual([
+        assert.deepStrictEqual(order(), [
             'PR 2',
             'PR 1',
             'pr note',
@@ -369,7 +378,7 @@ describe('moving', () => {
         ]);
         items = TodoList.shiftBlock(items, 'Later', true);
         items = TodoList.shiftBlock(items, 'Triage', false);
-        expect(order()).toEqual([
+        assert.deepStrictEqual(order(), [
             'PR 2',
             'PR 1',
             'pr note',
@@ -390,7 +399,7 @@ describe('moving', () => {
             item('Later'),
         ];
         items = TodoList.dropRows(items, ['B', 'C'], 'Later', true);
-        expect(outline(items)).toEqual([
+        assert.deepStrictEqual(outline(items), [
             ['A', 0, false],
             ['# Section', 0, false],
             ['S1', 1, false],
@@ -400,7 +409,7 @@ describe('moving', () => {
             ['C', 0, false],
         ]);
         items = TodoList.dropRows(items, ['B', 'b note', 'C'], 'S1', true);
-        expect(outline(items)).toEqual([
+        assert.deepStrictEqual(outline(items), [
             ['A', 0, false],
             ['# Section', 0, false],
             ['S1', 1, false],
@@ -411,14 +420,14 @@ describe('moving', () => {
         ]);
 
         // A drop on one of the moving rows, or right next to them, leaves the list as it is
-        expect(TodoList.dropRows(items, ['B', 'C'], 'b note', true)).toEqual(items);
-        expect(TodoList.dropRows(items, ['B', 'C'], 'S1', true)).toEqual(items);
+        assert.deepStrictEqual(TodoList.dropRows(items, ['B', 'C'], 'b note', true), items);
+        assert.deepStrictEqual(TodoList.dropRows(items, ['B', 'C'], 'S1', true), items);
 
         // Moving down never carries an item into the Done section
         items = [item('Q'), item('q', {indent: 1}), item('R'), item('P'), item('c', {indent: 1})];
         items = TodoList.updateItem(items, 'P', {done: true}, TODAY);
         items = TodoList.shiftBlock(items, 'R', false);
-        expect(order()).toEqual(['Q', 'q', 'R', 'P', 'c']);
+        assert.deepStrictEqual(order(), ['Q', 'q', 'R', 'P', 'c']);
     });
 });
 
@@ -427,7 +436,8 @@ describe('sanitizeHTML', () => {
         const dirty =
             '<div style="x"><b>Fix</b> <a href="https://github.com/Expensify/App/pull/1" onclick="evil()">PR</a> <a href="javascript:alert(1)">bad</a><img src=x onerror=y></div>';
 
-        expect(TodoList.sanitizeHTML(dirty)).toBe(
+        assert.strictEqual(
+            TodoList.sanitizeHTML(dirty),
             '<b>Fix</b> <a href="https://github.com/Expensify/App/pull/1">PR</a> bad',
         );
     });
@@ -436,7 +446,8 @@ describe('sanitizeHTML', () => {
         const text =
             'Review https://github.com/Expensify/Web-Expensify/pull/59249#top and https://example.com/a?b=1&amp;c=2.';
 
-        expect(TodoList.sanitizeHTML(text)).toBe(
+        assert.strictEqual(
+            TodoList.sanitizeHTML(text),
             'Review <a href="https://github.com/Expensify/Web-Expensify/pull/59249#top">Web-Expensify#59249</a> and ' +
                 '<a href="https://example.com/a?b=1&amp;c=2">https://example.com/a?b=1&amp;c=2</a>.',
         );
@@ -446,7 +457,8 @@ describe('sanitizeHTML', () => {
         const text =
             'Review [App#123 \\[draft\\]](https://github.com/Expensify/App/pull/123) and [x](javascript:alert(1))';
 
-        expect(TodoList.sanitizeHTML(text)).toBe(
+        assert.strictEqual(
+            TodoList.sanitizeHTML(text),
             'Review <a href="https://github.com/Expensify/App/pull/123">App#123 [draft]</a> and [x](javascript:alert(1))',
         );
     });
@@ -467,7 +479,8 @@ describe('getSelectionMarkdown', () => {
             (selection, text) => selection.selectNode(text.querySelector('a')),
         );
 
-        expect(TodoList.getSelectionMarkdown(range)).toBe(
+        assert.strictEqual(
+            TodoList.getSelectionMarkdown(range),
             '[App#123 \\[draft\\]](https://github.com/Expensify/App/pull/123)',
         );
     });
@@ -478,7 +491,8 @@ describe('getSelectionMarkdown', () => {
             (selection, text) => selection.selectNodeContents(text),
         );
 
-        expect(TodoList.getSelectionMarkdown(range)).toBe(
+        assert.strictEqual(
+            TodoList.getSelectionMarkdown(range),
             'Fix https://example.com/a%20%28b%29 then [C](https://example.com/c)',
         );
     });
@@ -489,7 +503,7 @@ describe('getSelectionMarkdown', () => {
             selection.setEnd(text.querySelector('a').firstChild, 7);
         });
 
-        expect(TodoList.getSelectionMarkdown(range)).toBe('[C](https://example.com/c)');
+        assert.strictEqual(TodoList.getSelectionMarkdown(range), '[C](https://example.com/c)');
     });
 
     test('leaves a selection without links to the browser', () => {
@@ -497,7 +511,7 @@ describe('getSelectionMarkdown', () => {
             selection.selectNodeContents(text),
         );
 
-        expect(TodoList.getSelectionMarkdown(range)).toBeNull();
+        assert.strictEqual(TodoList.getSelectionMarkdown(range), null);
     });
 });
 
@@ -518,12 +532,12 @@ describe('AI chat links', () => {
             title: 'Help Greg <tags>',
         });
 
-        expect(_.pluck(items, 'html')).toEqual([
+        assert.deepStrictEqual(_.pluck(items, 'html'), [
             '<a href="https://expensify.slack.com/archives/C03U7DCU4/p1796240319745769">Help Greg &lt;tags&gt;</a>',
             'Other',
             `Update ${pr}`,
         ]);
-        expect(items[2].chats).toEqual([chat]);
+        assert.deepStrictEqual(items[2].chats, [chat]);
     });
 
     test('a chat matched to a task without a link', () => {
@@ -536,12 +550,12 @@ describe('AI chat links', () => {
             status: 'triaging GitHub notifications',
             statusAt: '2026-12-04T07:30:00',
         });
-        expect(outline(items)).toEqual([
+        assert.deepStrictEqual(outline(items), [
             ['Other', 0, false],
             ['Check GH notifications', 0, false],
             ['triaging GitHub notifications', 1, false],
         ]);
-        expect(items[2].chats).toEqual([{...chat, statusAt: '2026-12-04T07:30:00'}]);
+        assert.deepStrictEqual(items[2].chats, [{...chat, statusAt: '2026-12-04T07:30:00'}]);
 
         // A task deleted before the event arrives isn't added back
         const unchanged = TodoList.applyCompanionEvent(items, {
@@ -549,7 +563,7 @@ describe('AI chat links', () => {
             itemID: 'Deleted',
             ...chat,
         });
-        expect(outline(unchanged)).toEqual(outline(items));
+        assert.deepStrictEqual(outline(unchanged), outline(items));
     });
 
     test('a new link with a status puts the chat on a status sub-item', () => {
@@ -563,14 +577,14 @@ describe('AI chat links', () => {
             statusAt: '2026-12-03T09:05:00',
         });
 
-        expect(outline(items)).toEqual([
+        assert.deepStrictEqual(outline(items), [
             [`<a href="${url}">App#107174</a>`, 0, false],
             ['running the manual tests', 1, false],
             ['Other', 0, false],
         ]);
-        expect(items[0].chats).toEqual([]);
-        expect(items[1].auto).toBe(true);
-        expect(items[1].chats).toEqual([{...chat, statusAt: '2026-12-03T09:05:00'}]);
+        assert.deepStrictEqual(items[0].chats, []);
+        assert.strictEqual(items[1].auto, true);
+        assert.deepStrictEqual(items[1].chats, [{...chat, statusAt: '2026-12-03T09:05:00'}]);
     });
 
     test('later prompts update the status sub-item, ignoring older summaries', () => {
@@ -592,18 +606,18 @@ describe('AI chat links', () => {
             'addressing a comment from Ionatan',
             '2026-12-03T10:00:00',
         );
-        expect(outline(items)).toEqual([
+        assert.deepStrictEqual(outline(items), [
             ['Auth PR', 0, false],
             ['addressing a comment from Ionatan', 1, false],
             ['my own note', 1, true],
             ['Next task', 0, false],
         ]);
-        expect(items[0].chats).toEqual([]);
+        assert.deepStrictEqual(items[0].chats, []);
 
         items = TodoList.updateItem(items, items[1].id, {done: true}, TODAY);
         items = TodoList.setChatStatus(items, SESSION, 'checking CI', '2026-12-03T11:00:00');
         items = TodoList.setChatStatus(items, SESSION, 'stale summary', '2026-12-03T10:30:00');
-        expect(outline(items)).toEqual([
+        assert.deepStrictEqual(outline(items), [
             ['Auth PR', 0, false],
             ['checking CI', 1, false],
             ['my own note', 1, true],
@@ -636,12 +650,12 @@ describe('AI chat links', () => {
         );
         items = TodoList.linkChat(items, 'missing', other, '14:31');
 
-        expect(outline(items)).toEqual([
+        assert.deepStrictEqual(outline(items), [
             ['Slack ask', 0, false],
             ['Issue', 0, false],
             ['my note', 1, false],
         ]);
-        expect(items[1].chats).toEqual([
+        assert.deepStrictEqual(items[1].chats, [
             other,
             {
                 ...chat,
@@ -652,15 +666,16 @@ describe('AI chat links', () => {
                 appSession: 'local_96be4341',
             },
         ]);
-        expect(items[2].chats).toEqual([]);
-        expect(TodoList.getChatTask(items, SESSION).id).toBe('Issue');
-        expect(TodoList.getChatTask(items, 'nowhere')).toBeUndefined();
-        expect(
+        assert.deepStrictEqual(items[2].chats, []);
+        assert.strictEqual(TodoList.getChatTask(items, SESSION).id, 'Issue');
+        assert.strictEqual(TodoList.getChatTask(items, 'nowhere'), undefined);
+        assert.strictEqual(
             TodoList.getChatTask(
                 [item('Task'), item('its status', {indent: 1, auto: true, chats: [chat]})],
                 SESSION,
             ).id,
-        ).toBe('Task');
+            'Task',
+        );
     });
 
     test('state applies to every link of the chat unless a newer state was set', () => {
@@ -676,14 +691,14 @@ describe('AI chat links', () => {
 
         items = TodoList.setChatState(items, SESSION, 'working', '2026-12-03T10:00:00.000002');
         items = TodoList.setChatState(items, SESSION, 'ready', '2026-12-03T10:00:00.000001');
-        expect(states()).toEqual([
+        assert.deepStrictEqual(states(), [
             [SESSION, 'working'],
             [SESSION, 'working'],
             ['other', undefined],
         ]);
 
         items = TodoList.setChatState(items, SESSION, 'needs_input', '2026-12-03T10:05:00.000000');
-        expect(states()).toEqual([
+        assert.deepStrictEqual(states(), [
             [SESSION, 'needs_input'],
             [SESSION, 'needs_input'],
             ['other', undefined],
@@ -726,13 +741,13 @@ describe('AI chat links', () => {
             items = TodoList.applyCompanionEvent(items, event);
         });
 
-        expect(outline(items)).toEqual([
+        assert.deepStrictEqual(outline(items), [
             ['<a href="https://github.com/Expensify/App/issues/5">Fix it</a>', 0, false],
             ['opening a PR', 1, false],
             ['Write the <b>design doc</b>', 0, true],
             ['waiting on CI', 1, false],
         ]);
-        expect(items[1].chats).toEqual([
+        assert.deepStrictEqual(items[1].chats, [
             {
                 ...chat,
                 state: 'working',
@@ -742,23 +757,29 @@ describe('AI chat links', () => {
                 appSession: 'local_96be4341',
             },
         ]);
-        expect(items[2].doneAt).toBe(TODAY);
-        expect(items[2].auto).toBeUndefined();
-        expect(items[3].auto).toBe(true);
+        assert.strictEqual(items[2].doneAt, TODAY);
+        assert.strictEqual(items[2].auto, undefined);
+        assert.strictEqual(items[3].auto, true);
     });
 
     test('chat links open the app each chat runs in', () => {
-        expect(TodoList.getChatURL(chat)).toBe(
+        assert.strictEqual(
+            TodoList.getChatURL(chat),
             `vscode://anthropic.claude-code/open?session=${SESSION}`,
         );
-        expect(TodoList.getChatURL({...chat, client: 'claude'})).toBeNull();
-        expect(TodoList.getChatURL({...chat, client: 'opencode'})).toBeNull();
-        expect(
+        assert.strictEqual(TodoList.getChatURL({...chat, client: 'claude'}), null);
+        assert.strictEqual(TodoList.getChatURL({...chat, client: 'opencode'}), null);
+        assert.strictEqual(
             TodoList.getChatURL({...chat, client: 'desktop', appSession: 'local_96be4341'}),
-        ).toBe('claude://code/continue?session=local_96be4341');
-        expect(TodoList.getChatURL({...chat, client: 'desktop'})).toBe(
+            'claude://code/continue?session=local_96be4341',
+        );
+        assert.strictEqual(
+            TodoList.getChatURL({...chat, client: 'desktop'}),
             `claude://resume?session=${SESSION}`,
         );
-        expect(TodoList.getChatURL({...chat, client: 'codex'})).toBe(`codex://threads/${SESSION}`);
+        assert.strictEqual(
+            TodoList.getChatURL({...chat, client: 'codex'}),
+            `codex://threads/${SESSION}`,
+        );
     });
 });

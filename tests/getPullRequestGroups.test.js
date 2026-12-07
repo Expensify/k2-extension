@@ -1,5 +1,9 @@
-import _ from 'underscore';
-import getPullRequestGroups from '../src/js/lib/getPullRequestGroups';
+const assert = require('node:assert/strict');
+const {describe, test} = require('node:test');
+const _ = require('underscore');
+const requireSource = require('./requireSource');
+
+const getPullRequestGroups = requireSource('../src/js/lib/getPullRequestGroups').default;
 
 function issue(name, priority) {
     return {
@@ -35,7 +39,7 @@ describe('getPullRequestGroups', () => {
             f: pr('f', '2026-12-06T00:00:00Z', [daily]),
         };
 
-        expect(outline(getPullRequestGroups(prs, true, false))).toEqual([
+        assert.deepStrictEqual(outline(getPullRequestGroups(prs, true, false)), [
             ['daily', ['f', 'c']],
             ['hourly', ['e']],
             ['monthly', ['e', 'a']],
@@ -44,7 +48,7 @@ describe('getPullRequestGroups', () => {
         ]);
 
         // Groups go from most to least urgent, then by their most recently updated PR, with no linked issue last
-        expect(outline(getPullRequestGroups(prs, true, true))).toEqual([
+        assert.deepStrictEqual(outline(getPullRequestGroups(prs, true, true)), [
             ['hourly', ['e']],
             ['daily', ['f', 'c']],
             ['monthly', ['e', 'a']],
@@ -64,12 +68,12 @@ describe('getPullRequestGroups', () => {
             d: pr('d', '2026-12-04T00:00:00Z', [issue('weekly too', 'Weekly')]),
         };
 
-        expect(outline(getPullRequestGroups(prs, false, false))).toEqual([
+        assert.deepStrictEqual(outline(getPullRequestGroups(prs, false, false)), [
             [null, ['d', 'c', 'b', 'a']],
         ]);
 
         // A PR takes the most urgent priority of the issues it addresses
-        expect(outline(getPullRequestGroups(prs, false, true))).toEqual([
+        assert.deepStrictEqual(outline(getPullRequestGroups(prs, false, true)), [
             [null, ['c', 'd', 'a', 'b']],
         ]);
     });
