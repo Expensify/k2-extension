@@ -55,7 +55,7 @@
     "webpack-merge": "^5.10.0"
   },
   "overrides": {
-    "cross-spawn": "^7.0.6",
+    "cross-spawn": "^7.1.2",
     "flatted": "^3.4.2",
     "image-size": "^2.0.4",
     "immutable": "^5.1.8",
