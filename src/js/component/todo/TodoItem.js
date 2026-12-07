@@ -1,6 +1,7 @@
 import React, {useCallback, useLayoutEffect, useEffect, useRef, useState} from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
+import CONST from '../../CONST';
 import * as FormatPlan from '../../lib/todo/formatPlan';
 import * as TodoList from '../../lib/todo/todoList';
 import * as Todo from '../../lib/actions/Todo';
@@ -66,8 +67,6 @@ const defaultProps = {
     focusRequest: null,
     draggingIDs: [],
 };
-
-const PRIORITY_LETTERS = {Hourly: 'H', Daily: 'D', Weekly: 'W', Monthly: 'M'};
 
 function TodoItem(props) {
     const textRef = useRef(null);
@@ -366,7 +365,7 @@ function TodoItem(props) {
                 >
                     {priority ? (
                         <span className={`label ${priority.toLowerCase()}`}>
-                            {PRIORITY_LETTERS[priority]}
+                            {CONST.PRIORITY_LETTERS[priority]}
                         </span>
                     ) : (
                         <span className="k2-todo-priority-placeholder">P</span>

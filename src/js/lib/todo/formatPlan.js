@@ -1,7 +1,8 @@
 import _ from 'underscore';
+import CONST from '../../CONST';
 import * as TodoList from './todoList';
 
-const PRIORITIES = ['Hourly', 'Daily', 'Weekly', 'Monthly'];
+const PRIORITIES = _.keys(CONST.PRIORITY_LETTERS);
 
 /**
  * The most urgent priority label in a list of GitHub labels

@@ -13,4 +13,7 @@ export default {
     // so it is what tells a real peer review check apart from a job that merely shares its name.
     PEER_REVIEW_WORKFLOW_PATH:
         'required/Expensify/GitHub-Actions/.github/workflows/verifyPeerReview.yml',
+
+    // GitHub's priority labels, most urgent first, with the letter K2 shows for each
+    PRIORITY_LETTERS: {Hourly: 'H', Daily: 'D', Weekly: 'W', Monthly: 'M'},
 };

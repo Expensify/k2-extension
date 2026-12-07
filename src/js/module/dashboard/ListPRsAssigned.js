@@ -2,6 +2,7 @@ import React from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
 import {withOnyx} from 'react-native-onyx';
+import CONST from '../../CONST';
 import ONYXKEYS from '../../ONYXKEYS';
 import pullRequestPropTypes from '../../lib/pullRequestPropTypes';
 import Title from '../../component/panel-title/Title';
@@ -41,14 +42,6 @@ const defaultProps = {
     checks: null,
     preferences: {},
 };
-
-// Shown the same way as on the issue rows above
-const PRIORITY_LABELS = [
-    {name: 'Hourly', letter: 'H'},
-    {name: 'Daily', letter: 'D'},
-    {name: 'Weekly', letter: 'W'},
-    {name: 'Monthly', letter: 'M'},
-];
 
 class ListPRsAssigned extends React.Component {
     constructor(props) {
@@ -138,11 +131,14 @@ class ListPRsAssigned extends React.Component {
                                 <h4 className="pr-issue-group-title">
                                     {group.issue ? (
                                         <span className="pr-issue-group-issue">
+                                            {/* Shown the same way as on the issue rows above */}
                                             {_.map(
-                                                _.filter(PRIORITY_LABELS, ({name}) =>
-                                                    _.findWhere(group.issue.labels, {name}),
+                                                _.filter(
+                                                    _.pairs(CONST.PRIORITY_LETTERS),
+                                                    ([name]) =>
+                                                        _.findWhere(group.issue.labels, {name}),
                                                 ),
-                                                ({name, letter}) => (
+                                                ([name, letter]) => (
                                                     <span
                                                         key={name}
                                                         className={`label ${name.toLowerCase()}`}
