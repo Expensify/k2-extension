@@ -13,6 +13,7 @@ let root = null;
 
 let preferences = null;
 let isConnectedToPreferences = false;
+let preferencesLoaded = false;
 
 /**
  * Get the element of the repository page that holds the K2 dashboard. Classic repository pages use
@@ -22,7 +23,10 @@ let isConnectedToPreferences = false;
  * @returns {HTMLElement|null}
  */
 function getDashboardParent() {
-    return document.getElementById('ui-service-main-content') || document.querySelector('.repository-content');
+    return (
+        document.getElementById('ui-service-main-content') ||
+        document.querySelector('.repository-content')
+    );
 }
 
 /**
@@ -37,12 +41,15 @@ function getRoot() {
 
     const parent = getDashboardParent();
     if (!parent) {
-        console.error('K2: could not find the repository content container to render the dashboard into');
+        console.error(
+            'K2: could not find the repository content container to render the dashboard into',
+        );
         return null;
     }
 
-    if (root) {
-        root.unmount();
+    if (host) {
+        parent.appendChild(host);
+        return root;
     }
 
     // Keep GitHub's content and hydration data intact; CSS hides the host's siblings while K2 is active.
@@ -84,7 +91,11 @@ function showPasswordForm() {
 function checkAuthAndShowInterface() {
     // Check if user is authenticated with either PAT or OAuth
     const hasPatAuth = preferences && preferences.ghToken;
-    const hasOAuthAuth = preferences && preferences.auth && preferences.auth.type === 'oauth' && preferences.auth.token;
+    const hasOAuthAuth =
+        preferences &&
+        preferences.auth &&
+        preferences.auth.type === 'oauth' &&
+        preferences.auth.token;
 
     if (!hasPatAuth && !hasOAuthAuth) {
         showPasswordForm();
@@ -103,7 +114,9 @@ export default () => ({
         }
 
         if (isConnectedToPreferences) {
-            checkAuthAndShowInterface();
+            if (preferencesLoaded) {
+                checkAuthAndShowInterface();
+            }
             return;
         }
 
@@ -115,8 +128,9 @@ export default () => ({
         // Connect to preferences store
         ReactNativeOnyx.connect({
             key: ONYXKEYS.PREFERENCES,
-            callback: (newPreferences) => {
+            callback: newPreferences => {
                 preferences = newPreferences;
+                preferencesLoaded = true;
                 checkAuthAndShowInterface();
             },
         });
