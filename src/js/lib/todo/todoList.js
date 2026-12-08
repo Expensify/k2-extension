@@ -467,6 +467,61 @@ function getSelectionMarkdown(range) {
 }
 
 /**
+ * Writes rows as a Markdown checklist, with section headings as they're typed. Each row is indented by how far it
+ * is indented past the least indented row, not counting a copied heading it is under.
+ *
+ * @param {Object[]} items
+ * @param {String[]} ids
+ * @returns {String}
+ */
+function getRowsMarkdown(items, ids) {
+    const indexes = _.filter(_.range(items.length), index => _.contains(ids, items[index].id));
+    const minIndent = _.min(_.map(indexes, index => items[index].indent));
+    const marks = {B: '**', STRONG: '**', I: '_', EM: '_', S: '~~', DEL: '~~', CODE: '`'};
+    const walk = node =>
+        _.map(node.childNodes, child => {
+            if (child.nodeType === 3) {
+                return child.textContent;
+            }
+            const inner = walk(child);
+            const href = child.nodeName === 'A' && child.getAttribute('href');
+            if (href) {
+                const url = href.replace(
+                    /[\s()]/g,
+                    character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+                );
+                return inner === href ? url : `[${inner.replace(/[[\]\\]/g, '\\$&')}](${url})`;
+            }
+            const mark = marks[child.nodeName] || '';
+            return `${mark}${inner}${mark}`;
+        }).join('');
+    const lines = _.map(indexes, index => {
+        const item = items[index];
+        const text = walk(
+            new DOMParser().parseFromString(`<body>${item.html}</body>`, 'text/html').body,
+        ).trim();
+        if (isHeading(item)) {
+            return text;
+        }
+        if (!text) {
+            return null;
+        }
+        let depth = item.indent - minIndent;
+        for (
+            let parent = getParentIndex(items, index);
+            parent !== -1;
+            parent = getParentIndex(items, parent)
+        ) {
+            if (isHeading(items[parent]) && _.contains(indexes, parent)) {
+                depth--;
+            }
+        }
+        return `${'  '.repeat(Math.max(0, depth))}- [${item.done ? 'x' : ' '}] ${text}`;
+    });
+    return _.compact(lines).join('\n');
+}
+
+/**
  * Keeps text, safe links, and bold/italic/strikethrough/code from pasted or stored HTML, on one line
  *
  * @param {String} fragment
@@ -540,12 +595,33 @@ function updateItem(items, id, changes, today) {
     if (!_.has(changes, 'done') || !!changes.done === item.done || isHeading(item)) {
         return next;
     }
+
+    // Like a checklist in the Notes app, a checked note moves below its unchecked siblings, and an unchecked one
+    // moves back above the checked ones
+    const parentIndex = getParentIndex(next, index);
+    if (parentIndex !== -1 && !isHeading(next[parentIndex])) {
+        item.done = !!changes.done;
+        item.doneAt = changes.done ? today : null;
+        const parentID = next[parentIndex].id;
+        const block = next.splice(index, getBlockEnd(next, index) - index);
+        const newParentIndex = _.findIndex(next, {id: parentID});
+        const parentEnd = getBlockEnd(next, newParentIndex);
+        const firstChecked = changes.done
+            ? -1
+            : _.findIndex(
+                  next.slice(newParentIndex + 1, parentEnd),
+                  sibling => sibling.indent === item.indent && sibling.done,
+              );
+        next.splice(
+            firstChecked === -1 ? parentEnd : newParentIndex + 1 + firstChecked,
+            0,
+            ...block,
+        );
+        return next;
+    }
     if (changes.done) {
         item.done = true;
         item.doneAt = today;
-        if (!isTask(next, index)) {
-            return next;
-        }
         const sectionIndex = getSectionIndex(next, index);
         const moved = settleDone(moveToDone(next, index));
         if (sectionIndex === -1) {
@@ -1067,6 +1143,7 @@ export {
     getGitHubShortName,
     getGitHubURL,
     getRangeIDs,
+    getRowsMarkdown,
     getMovingIDs,
     getSectionName,
     getSelectionMarkdown,

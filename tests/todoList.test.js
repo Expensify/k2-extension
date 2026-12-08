@@ -165,24 +165,50 @@ describe('editing', () => {
         assert.strictEqual(items[4].id, '# Tasks');
     });
 
-    test('indented notes are checked in place', () => {
-        let items = [item('Task'), item('step one', {indent: 1}), item('Next')];
+    test('a checked note moves below its unchecked siblings, and back above them when unchecked', () => {
+        let items = [
+            item('Task'),
+            item('a', {indent: 1}),
+            item('a detail', {indent: 2}),
+            item('b', {indent: 1}),
+            item('c', {indent: 1}),
+            item('Next'),
+        ];
 
-        items = TodoList.updateItem(items, 'step one', {done: true}, TODAY);
+        items = TodoList.updateItem(items, 'a', {done: true}, TODAY);
+        items = TodoList.updateItem(items, 'b', {done: true}, TODAY);
         assert.deepStrictEqual(outline(items), [
             ['Task', 0, false],
-            ['step one', 1, true],
+            ['c', 1, false],
+            ['a', 1, true],
+            ['a detail', 2, false],
+            ['b', 1, true],
             ['Next', 0, false],
         ]);
-        assert.strictEqual(TodoList.getDoneStart(items), 3);
+        assert.strictEqual(items[2].doneAt, TODAY);
+        assert.strictEqual(TodoList.getDoneStart(items), 6);
+
+        items = TodoList.updateItem(items, 'b', {done: false}, TODAY);
+        assert.deepStrictEqual(outline(items), [
+            ['Task', 0, false],
+            ['c', 1, false],
+            ['b', 1, false],
+            ['a', 1, true],
+            ['a detail', 2, false],
+            ['Next', 0, false],
+        ]);
+        assert.strictEqual(items[2].doneAt, null);
 
         items = TodoList.updateItem(items, 'Next', {done: true}, TODAY);
         items = TodoList.updateItem(items, 'Task', {done: true}, TODAY);
-        items = TodoList.updateItem(items, 'step one', {done: false}, TODAY);
+        items = TodoList.updateItem(items, 'a', {done: false}, TODAY);
         assert.deepStrictEqual(outline(items), [
             ['Next', 0, true],
             ['Task', 0, true],
-            ['step one', 1, false],
+            ['c', 1, false],
+            ['b', 1, false],
+            ['a', 1, false],
+            ['a detail', 2, false],
         ]);
     });
 
@@ -286,6 +312,39 @@ describe('editing', () => {
             ['<a href="https://github.com/Expensify/App/pull/2">App#2</a> Second', 1, false],
             ['<a href="https://github.com/Expensify/App/pull/4">App#4</a> Fourth', 1, false],
         ]);
+    });
+});
+
+describe('copying rows', () => {
+    test('selected rows copy as a Markdown checklist, indented from the least indented row', () => {
+        const items = [
+            item('Before'),
+            item('# PR reviews'),
+            item('<a href="https://github.com/Expensify/App/pull/1">App#1</a> Fix <b>it</b>', {
+                indent: 1,
+            }),
+            item('a <i>note</i> with <s>old</s> <code>code</code>', {indent: 2, done: true}),
+            item('', {indent: 2}),
+            item('<a href="https://example.com/a b">https://example.com/a b</a>', {indent: 1}),
+            item('After'),
+        ];
+
+        assert.strictEqual(
+            TodoList.getRowsMarkdown(items, _.pluck(items.slice(1, 6), 'id')),
+            [
+                '# PR reviews',
+                '- [ ] [App#1](https://github.com/Expensify/App/pull/1) Fix **it**',
+                '  - [x] a _note_ with ~~old~~ `code`',
+                '- [ ] https://example.com/a%20b',
+            ].join('\n'),
+        );
+        assert.strictEqual(
+            TodoList.getRowsMarkdown(items, _.pluck(items.slice(2, 4), 'id')),
+            [
+                '- [ ] [App#1](https://github.com/Expensify/App/pull/1) Fix **it**',
+                '  - [x] a _note_ with ~~old~~ `code`',
+            ].join('\n'),
+        );
     });
 });
 

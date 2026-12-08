@@ -88,8 +88,9 @@ function TodoPanel(props) {
 
     useEffect(() => () => clearTimeout(noticeTimer.current), []);
 
-    // Tab and Shift+Tab indent the selected rows. Nothing is focused while rows are selected, so these listen on
-    // the page, before GitHub's own shortcuts. Any other key or click ends the selection. A press on a selected
+    // Tab and Shift+Tab indent the selected rows, and Cmd+C copies them as Markdown. Nothing is focused while rows
+    // are selected, so these listen on the page, before GitHub's own shortcuts. Any other key or click ends the
+    // selection. A press on a selected
     // row may start dragging the selection, so there the selection ends on the click instead, which also puts
     // the caret in that row.
     useEffect(() => {
@@ -108,9 +109,27 @@ function TodoPanel(props) {
                     ),
                     event.shiftKey ? -1 : 1,
                 );
-            } else if (!_.contains(['Shift', 'Alt', 'Control', 'Meta'], event.key)) {
+            } else if (
+                !_.contains(['Shift', 'Alt', 'Control', 'Meta'], event.key) &&
+                !((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'c')
+            ) {
                 setRowSelection(null);
             }
+        };
+        const onCopy = event => {
+            event.preventDefault();
+            event.stopPropagation();
+            event.clipboardData.setData(
+                'text/plain',
+                TodoList.getRowsMarkdown(
+                    Todo.getItems(),
+                    TodoList.getRangeIDs(
+                        Todo.getItems(),
+                        rowSelection.anchorID,
+                        rowSelection.focusID,
+                    ),
+                ),
+            );
         };
         const onMouseDown = event => {
             if (
@@ -131,10 +150,12 @@ function TodoPanel(props) {
             setFocusRequest({id: row.dataset.id, isAtStart: false});
         };
         document.addEventListener('keydown', onKeyDown, true);
+        document.addEventListener('copy', onCopy, true);
         document.addEventListener('mousedown', onMouseDown, true);
         document.addEventListener('click', onClick, true);
         return () => {
             document.removeEventListener('keydown', onKeyDown, true);
+            document.removeEventListener('copy', onCopy, true);
             document.removeEventListener('mousedown', onMouseDown, true);
             document.removeEventListener('click', onClick, true);
         };
