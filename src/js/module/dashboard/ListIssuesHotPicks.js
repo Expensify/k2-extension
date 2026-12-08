@@ -54,6 +54,7 @@ class ListIssuesHotPicks extends React.Component {
                     text="Hot Picks"
                     count={this.props.issues.length}
                     onOpenAll={() => openAllUrls(this.props.issues)}
+                    collapseKey="hot-picks"
                 />
 
                 {!this.props.issues && (

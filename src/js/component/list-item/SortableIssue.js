@@ -19,7 +19,7 @@ function SortableIssue(props) {
         transform: CSS.Transform.toString(transform),
         transition,
         zIndex: isDragging ? 2 : 1,
-        background: isDragging ? '#f0f0f0' : undefined,
+        opacity: isDragging ? 0.4 : undefined,
     };
 
     return (

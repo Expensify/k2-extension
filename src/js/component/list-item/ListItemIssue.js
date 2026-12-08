@@ -2,6 +2,8 @@ import React from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
 import IssuePropTypes from './IssuePropTypes';
+import * as IssueTags from '../../lib/issueTags';
+import IssueTag from './IssueTag';
 
 const propTypes = {
     /** Information about the issue that is being displayed */
@@ -43,28 +45,34 @@ class ListItemIssue extends React.Component {
     }
 
     parseIssue() {
-        this.isExternal = _.some(this.props.issue.labels, {name: 'External'}) ? <sup>E</sup> : null;
-        this.isImprovement = _.findWhere(this.props.issue.labels, {name: 'Improvement'}) ? (
-            <sup>I</sup>
-        ) : null;
-        this.isTask = _.findWhere(this.props.issue.labels, {name: 'Task'}) ? <sup>T</sup> : null;
-        this.isFeature = _.findWhere(this.props.issue.labels, {name: 'NewFeature'}) ? (
-            <sup>F</sup>
-        ) : null;
+        this.isExternal = _.some(this.props.issue.labels, {name: 'External'});
+        this.isImprovement = _.some(this.props.issue.labels, {name: 'Improvement'});
+        this.isTask = _.some(this.props.issue.labels, {name: 'Task'});
+        this.isFeature = _.some(this.props.issue.labels, {name: 'NewFeature'});
         this.isHourly = _.findWhere(this.props.issue.labels, {name: 'Hourly'}) ? (
-            <span className="label hourly">H</span>
+            <span className="label hourly" title="Hourly">
+                H
+            </span>
         ) : null;
         this.isDaily = _.findWhere(this.props.issue.labels, {name: 'Daily'}) ? (
-            <span className="label daily">D</span>
+            <span className="label daily" title="Daily">
+                D
+            </span>
         ) : null;
         this.isWeekly = _.findWhere(this.props.issue.labels, {name: 'Weekly'}) ? (
-            <span className="label weekly">W</span>
+            <span className="label weekly" title="Weekly">
+                W
+            </span>
         ) : null;
         this.isMonthly = _.findWhere(this.props.issue.labels, {name: 'Monthly'}) ? (
-            <span className="label monthly">M</span>
+            <span className="label monthly" title="Monthly">
+                M
+            </span>
         ) : null;
         this.isNewhire = _.findWhere(this.props.issue.labels, {name: 'FirstPick'}) ? (
-            <span className="label newhire">FP</span>
+            <span className="label newhire" title="First Pick">
+                FP
+            </span>
         ) : (
             ''
         );
@@ -76,7 +84,9 @@ class ListItemIssue extends React.Component {
             ''
         );
         this.isWhatsNext = _.findWhere(this.props.issue.labels, {name: 'WhatsNext'}) ? (
-            <span className="label whatsnext">WN</span>
+            <span className="label whatsnext" title="WhatsNext">
+                WN
+            </span>
         ) : null;
         this.isPlanning = _.findWhere(this.props.issue.labels, {name: 'Planning'})
             ? ' planning'
@@ -111,13 +121,13 @@ class ListItemIssue extends React.Component {
 
     render() {
         this.parseIssue();
+        const {displayTitle, statuses, tags} = IssueTags.getIssueTags(this.props.issue);
         return (
             <div className="panel-item">
-                {this.isCurrentUserOwner && <span className="owner">{'★ '}</span>}
-                {this.issueHasOwner && !this.isCurrentUserOwner && <span>{'☆ '}</span>}
                 <a
                     href={this.props.issue.url}
                     className={this.getClassName()}
+                    title={this.props.issue.title}
                     target="_blank"
                     rel="noopener noreferrer"
                 >
@@ -128,11 +138,7 @@ class ListItemIssue extends React.Component {
                     {this.isWhatsNext}
                     {this.isNewhire}
                     {this.isWaitingForCustomer}
-                    {this.isExternal}
-                    {this.isImprovement}
-                    {this.isTask}
-                    {this.isFeature}
-                    {this.props.issue.title}
+                    {displayTitle}
                 </a>
 
                 {this.props.showAttendees && (
@@ -161,6 +167,19 @@ class ListItemIssue extends React.Component {
                         </div>
                     </div>
                 )}
+
+                <div className="k2-issue-tags">
+                    {_.map(statuses, status => (
+                        <IssueTag
+                            key={status.text}
+                            text={status.text}
+                            className={`k2-status ${status.className}`}
+                        />
+                    ))}
+                    {_.map(tags, tag => (
+                        <IssueTag key={tag} text={tag} className="k2-tag" />
+                    ))}
+                </div>
             </div>
         );
     }

@@ -4,6 +4,7 @@ import ONYXKEYS from '../../ONYXKEYS';
 let useAbsoluteTimestamps;
 let autoLoadMoreComments;
 let showOpenAllButtons;
+let collapsedPanels;
 
 ReactNativeOnyx.connect({
     key: ONYXKEYS.PREFERENCES,
@@ -15,6 +16,7 @@ ReactNativeOnyx.connect({
         useAbsoluteTimestamps = !!preferences.useAbsoluteTimestamps;
         autoLoadMoreComments = preferences.autoLoadMoreComments || false;
         showOpenAllButtons = preferences.showOpenAllButtons;
+        collapsedPanels = preferences.collapsedPanels;
     },
 });
 
@@ -100,7 +102,26 @@ function setShouldGroupPRsByIssue(value) {
     ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {shouldGroupPRsByIssue: value});
 }
 
+/**
+ * @param {String} panelKey
+ * @returns {Boolean}
+ */
+function isPanelCollapsed(panelKey) {
+    return !!(collapsedPanels && collapsedPanels[panelKey]);
+}
+
+/**
+ * @param {String} panelKey
+ * @param {Boolean} isCollapsed
+ */
+function setPanelCollapsed(panelKey, isCollapsed) {
+    collapsedPanels = {...collapsedPanels, [panelKey]: isCollapsed};
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {collapsedPanels: {[panelKey]: isCollapsed}});
+}
+
 export {
+    isPanelCollapsed,
+    setPanelCollapsed,
     getLegacyGitHubAuth,
     clearLegacyGitHubAuth,
     getUseAbsoluteTimestamps,

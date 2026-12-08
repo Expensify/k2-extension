@@ -31,12 +31,28 @@ const propTypes = {
             onChange: PropTypes.func.isRequired,
         }),
     ),
+
+    /** The heading element to render the text in */
+    headingTag: PropTypes.oneOf(['h2', 'h3']),
+
+    /** A CSS class to add to the title row */
+    className: PropTypes.string,
+
+    /** Controls shown between the text and the Open All button */
+    children: PropTypes.node,
+
+    /** The name the collapsed state of the panel is saved under. Leave it out for a panel that cannot be collapsed. */
+    collapseKey: PropTypes.string,
 };
 
 const defaultProps = {
     count: null,
     onOpenAll: null,
     checkboxes: [],
+    headingTag: 'h3',
+    className: '',
+    children: null,
+    collapseKey: null,
 };
 
 class Title extends React.Component {
@@ -44,6 +60,7 @@ class Title extends React.Component {
         super(props);
         this.state = {
             showOpenAllButtons: Preferences.getShowOpenAllButtons(),
+            isCollapsed: Preferences.isPanelCollapsed(props.collapseKey),
         };
         this.onyxConnection = null;
     }
@@ -52,7 +69,10 @@ class Title extends React.Component {
         this.onyxConnection = ReactNativeOnyx.connect({
             key: ONYXKEYS.PREFERENCES,
             callback: () => {
-                this.setState({showOpenAllButtons: Preferences.getShowOpenAllButtons()});
+                this.setState({
+                    showOpenAllButtons: Preferences.getShowOpenAllButtons(),
+                    isCollapsed: Preferences.isPanelCollapsed(this.props.collapseKey),
+                });
             },
         });
     }
@@ -64,41 +84,86 @@ class Title extends React.Component {
         ReactNativeOnyx.disconnect(this.onyxConnection);
     }
 
+    toggleCollapsed() {
+        this.setState(prevState => {
+            Preferences.setPanelCollapsed(this.props.collapseKey, !prevState.isCollapsed);
+            return {isCollapsed: !prevState.isCollapsed};
+        });
+    }
+
     render() {
-        const {text, count, onOpenAll, checkboxes} = this.props;
+        const {text, count, onOpenAll, checkboxes, className, children, collapseKey} = this.props;
+        const isCollapsed = !!collapseKey && this.state.isCollapsed;
+        const collapseLabel = `${isCollapsed ? 'Expand' : 'Minimize'} ${text}`;
+        const Heading = this.props.headingTag;
         return (
-            <div>
-                <h3 className="panel-title panel-title-with-actions">
-                    <span>
-                        {`${text} ${count !== null ? `(${count})` : ''}`}
-                        {_.map(checkboxes, checkbox => (
-                            <label
-                                key={checkbox.id}
-                                className="panel-title-checkbox"
-                                htmlFor={checkbox.id}
-                            >
-                                <input
-                                    type="checkbox"
-                                    id={checkbox.id}
-                                    name={checkbox.id}
-                                    checked={!!checkbox.isChecked}
-                                    onChange={checkbox.onChange}
-                                />
-                                {checkbox.label}
-                            </label>
-                        ))}
-                    </span>
-                    {onOpenAll && count > 0 && this.state.showOpenAllButtons && (
-                        <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={onOpenAll}
-                            title={`Open all ${count} items in new tabs`}
-                        >
-                            Open All
-                        </button>
+            <div
+                className={`panel-title ${className}${isCollapsed ? ' k2-collapsed' : ''}`}
+                // A minimized panel opens from anywhere on its header. The button stays the keyboard control.
+                role="presentation"
+                onClick={isCollapsed ? () => this.toggleCollapsed() : undefined}
+            >
+                <div className="k2-title-main">
+                    <Heading className="k2-title-text">
+                        {text}
+                        {count !== null && <span className="k2-title-count">{count}</span>}
+                    </Heading>
+                    {checkboxes.length > 0 && !isCollapsed && (
+                        <div className="k2-title-options">
+                            {_.map(checkboxes, checkbox => (
+                                <label
+                                    key={checkbox.id}
+                                    className="panel-title-checkbox"
+                                    htmlFor={checkbox.id}
+                                >
+                                    <input
+                                        type="checkbox"
+                                        id={checkbox.id}
+                                        name={checkbox.id}
+                                        checked={!!checkbox.isChecked}
+                                        onChange={checkbox.onChange}
+                                    />
+                                    {checkbox.label}
+                                </label>
+                            ))}
+                        </div>
                     )}
-                </h3>
+                </div>
+                {!isCollapsed && children}
+                {onOpenAll && count > 0 && this.state.showOpenAllButtons && !isCollapsed && (
+                    <button
+                        type="button"
+                        className="btn btn-sm k2-open-all"
+                        onClick={onOpenAll}
+                        title={`Open all ${count} items in new tabs`}
+                    >
+                        Open all
+                    </button>
+                )}
+                {collapseKey && (
+                    <button
+                        type="button"
+                        className="k2-minimize"
+                        aria-expanded={isCollapsed ? 'false' : 'true'}
+                        aria-label={collapseLabel}
+                        title={collapseLabel}
+                        onClick={event => {
+                            event.stopPropagation();
+                            this.toggleCollapsed();
+                        }}
+                    >
+                        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                            <path
+                                d={`M2.5 2.5h11v11h-11zM10 2.5v11${isCollapsed ? 'M5 6l2 2-2 2' : 'M7 6L5 8l2 2'}`}
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.3"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                            />
+                        </svg>
+                    </button>
+                )}
             </div>
         );
     }

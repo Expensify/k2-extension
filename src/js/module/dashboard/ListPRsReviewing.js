@@ -8,6 +8,7 @@ import Title from '../../component/panel-title/Title';
 import ListItemPull from '../../component/list-item/ListItemPull';
 import * as PullRequests from '../../lib/actions/PullRequests';
 import openAllUrls from '../../lib/openAllUrls';
+import FilterChip from '../../component/filter-chip/FilterChip';
 
 const propTypes = {
     /** The number of milliseconds to refresh the data */
@@ -176,76 +177,53 @@ class ListPRsReviewing extends React.Component {
         const checks = this.props.checks || {};
 
         return (
-            <div className="mb-3">
-                <div className="panel-title issue-filter mb-2">
-                    <form className="form-inline">
-                        Hide:
-                        <div className="checkbox">
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    name="shouldHideDraft"
-                                    id="shouldHideDraft"
-                                    onChange={this.toggleDraftFilter}
-                                    checked={this.state.shouldHideDraft ? 'checked' : undefined}
-                                />
-                                Draft
-                            </label>
-                        </div>
-                        <div className="checkbox">
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    name="shouldHideAlreadyReviewed"
-                                    id="shouldHideAlreadyReviewed"
-                                    onChange={this.toggleAlreadyReviewedFilter}
-                                    checked={
-                                        this.state.shouldHideAlreadyReviewed ? 'checked' : undefined
-                                    }
-                                />
-                                Already reviewed
-                            </label>
-                        </div>
-                        <div className="checkbox">
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    name="shouldHideOnHold"
-                                    id="shouldHideOnHold"
-                                    onChange={this.toggleOnHoldFilter}
-                                    checked={this.state.shouldHideOnHold ? 'checked' : undefined}
-                                />
-                                On Hold
-                            </label>
-                        </div>
-                        <input
-                            type="text"
-                            placeholder="Filter PRs by Title"
-                            className="search-filter-input"
-                            value={this.state.searchInputText}
-                            onChange={this.applySearchFilter}
-                        />
-                    </form>
-                </div>
-
-                <div className="panel daily">
-                    <Title
-                        text="Review these PRs Daily"
-                        count={_.size(filteredPRs)}
-                        onOpenAll={() => openAllUrls(filteredPRs)}
+            <section className="k2-section">
+                <Title
+                    text="Review these PRs today"
+                    headingTag="h2"
+                    className="k2-section-head"
+                    count={_.size(filteredPRs)}
+                    onOpenAll={() => openAllUrls(filteredPRs)}
+                    collapseKey="prs-reviewing"
+                >
+                    <span className="k2-hide-label">Hide</span>
+                    <FilterChip
+                        label="Draft"
+                        isOn={this.state.shouldHideDraft}
+                        onToggle={this.toggleDraftFilter}
                     />
+                    <FilterChip
+                        label="Already reviewed"
+                        isOn={this.state.shouldHideAlreadyReviewed}
+                        onToggle={this.toggleAlreadyReviewedFilter}
+                    />
+                    <FilterChip
+                        label="On hold"
+                        isOn={this.state.shouldHideOnHold}
+                        onToggle={this.toggleOnHoldFilter}
+                    />
+                    <input
+                        type="search"
+                        placeholder="Filter PRs by title"
+                        aria-label="Filter PRs by title"
+                        className="k2-search"
+                        value={this.state.searchInputText}
+                        onChange={this.applySearchFilter}
+                    />
+                </Title>
 
+                <div className="panel k2-rows">
                     {!this.props.prs && (
                         <div className="blankslate capped clean-background">Loading</div>
                     )}
 
                     {_.chain(filteredPRs)
                         .sortBy('updatedAt')
-                        .map(pr => <ListItemPull key={pr.id} pr={pr} check={checks[pr.id]} />)
+                        .map(pr => <ListItemPull key={pr.id} pr={pr} check={checks[pr.id]} isRow />)
                         .value()
                         .reverse()}
                 </div>
-            </div>
+            </section>
         );
     }
 }

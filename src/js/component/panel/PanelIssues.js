@@ -223,6 +223,7 @@ function PanelIssues(props) {
                     text={props.title}
                     count={_.size(filteredData) || 0}
                     onOpenAll={() => openAllUrls(filteredData)}
+                    collapseKey={`issues-${props.title}`}
                 />
                 {!_.size(filteredData) ? (
                     <div className="blankslate capped clean-background">No items</div>
@@ -240,14 +241,7 @@ function PanelIssues(props) {
                         </SortableContext>
                         <DragOverlay>
                             {activeIssue ? (
-                                <div
-                                    style={{
-                                        lineHeight: 1.2,
-                                        background: '#fff',
-                                        opacity: 1,
-                                        boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
-                                    }}
-                                >
+                                <div className="k2-drag-overlay">
                                     <ListItemIssue issue={activeIssue} />
                                 </div>
                             ) : null}

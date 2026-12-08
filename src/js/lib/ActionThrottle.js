@@ -13,15 +13,16 @@ const lastFetchTimestamps = {};
  *
  * @param {String} commandName must be a unique name for each action method that fetches data from the GH API and stores the results in Onyx
  * @param {Function} methodThatReturnsAPromise
+ * @param {Boolean} [shouldForce] skips the minimum interval for a refresh the user asked for. A request already in flight is still reused.
  * @returns {Promise<void>}
  */
-function ActionThrottle(commandName, methodThatReturnsAPromise) {
+function ActionThrottle(commandName, methodThatReturnsAPromise, shouldForce = false) {
     const msSinceLastFetch = Date.now() - (lastFetchTimestamps[commandName] || null);
     if (currentlyFetching[commandName]) {
         return currentlyFetching[commandName];
     }
 
-    if (msSinceLastFetch < minPollInterval) {
+    if (!shouldForce && msSinceLastFetch < minPollInterval) {
         return Promise.resolve();
     }
 

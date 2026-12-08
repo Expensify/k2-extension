@@ -5,41 +5,44 @@ import * as API from '../api';
 import ONYXKEYS from '../../ONYXKEYS';
 import ActionThrottle from '../ActionThrottle';
 
-function getHotPicks() {
-    return ActionThrottle('getHotPicks', () =>
-        API.getHotPickIssues().then(issues => {
-            const sortedData = _.chain(issues)
-                .map(item => {
-                    const modifiedItem = {...item};
+function getHotPicks(shouldForce = false) {
+    return ActionThrottle(
+        'getHotPicks',
+        () =>
+            API.getHotPickIssues().then(issues => {
+                const sortedData = _.chain(issues)
+                    .map(item => {
+                        const modifiedItem = {...item};
 
-                    const age = moment().diff(item.created_at, 'days');
-                    const isHourly = _.findWhere(item.labels, {name: 'Hourly'});
-                    const isDaily = _.findWhere(item.labels, {name: 'Daily'});
-                    const isWeekly = _.findWhere(item.labels, {name: 'Weekly'});
-                    const isMonthly = _.findWhere(item.labels, {name: 'Monthly'});
-                    let score = 0;
+                        const age = moment().diff(item.created_at, 'days');
+                        const isHourly = _.findWhere(item.labels, {name: 'Hourly'});
+                        const isDaily = _.findWhere(item.labels, {name: 'Daily'});
+                        const isWeekly = _.findWhere(item.labels, {name: 'Weekly'});
+                        const isMonthly = _.findWhere(item.labels, {name: 'Monthly'});
+                        let score = 0;
 
-                    // Sort by K2
-                    score += isHourly ? 10000000 : 0;
-                    score += isDaily ? 1000000 : 0;
-                    score += isWeekly ? 100000 : 0;
-                    score += isMonthly ? 10000 : 0;
+                        // Sort by K2
+                        score += isHourly ? 10000000 : 0;
+                        score += isDaily ? 1000000 : 0;
+                        score += isWeekly ? 100000 : 0;
+                        score += isMonthly ? 10000 : 0;
 
-                    // Sort by age too
-                    score += age / 100;
+                        // Sort by age too
+                        score += age / 100;
 
-                    modifiedItem.score = score;
-                    modifiedItem.age = age;
-                    return modifiedItem;
-                })
-                .sortBy('score')
-                .value()
-                .reverse();
+                        modifiedItem.score = score;
+                        modifiedItem.age = age;
+                        return modifiedItem;
+                    })
+                    .sortBy('score')
+                    .value()
+                    .reverse();
 
-            // Always use set() here because there is no way to remove issues from Onyx
-            // that get closed or assigned
-            ReactNativeOnyx.set(ONYXKEYS.ISSUES.HOTPICKS, sortedData);
-        }),
+                // Always use set() here because there is no way to remove issues from Onyx
+                // that get closed or assigned
+                ReactNativeOnyx.set(ONYXKEYS.ISSUES.HOTPICKS, sortedData);
+            }),
+        shouldForce,
     );
 }
 
@@ -53,42 +56,47 @@ function getDailyImprovements() {
     );
 }
 
-function getAllAssigned() {
-    return ActionThrottle('getAllAssigned', () =>
-        API.getIssuesAssigned().then(issues => {
-            const currentUser = API.getCurrentUser();
-            const issuesMarkedWithOwner = _.reduce(
-                issues,
-                (finalObject, issue) => {
-                    const regexResult = issue.body.match(
-                        /Current Issue Owner:\s@(?<owner>[a-z0-9-]+)/i,
-                    );
-                    const parsedOwner =
-                        regexResult && regexResult.groups && regexResult.groups.owner;
+function getAllAssigned(shouldForce = false) {
+    return ActionThrottle(
+        'getAllAssigned',
+        () =>
+            API.getIssuesAssigned().then(issues => {
+                const currentUser = API.getCurrentUser();
+                const issuesMarkedWithOwner = _.reduce(
+                    issues,
+                    (finalObject, issue) => {
+                        const regexResult = issue.body.match(
+                            /Current Issue Owner:\s@(?<owner>[a-z0-9-]+)/i,
+                        );
+                        const parsedOwner =
+                            regexResult && regexResult.groups && regexResult.groups.owner;
 
-                    // An owner only counts if they are also an assignee, matching the overdue issue meeting logic.
-                    // This keeps a stale owner (still in the body but no longer assigned) from counting as the owner.
-                    const assigneeLogins = _.pluck(issue.assignees, 'login');
-                    const currentOwner =
-                        parsedOwner && _.contains(assigneeLogins, parsedOwner) ? parsedOwner : null;
+                        // An owner only counts if they are also an assignee, matching the overdue issue meeting logic.
+                        // This keeps a stale owner (still in the body but no longer assigned) from counting as the owner.
+                        const assigneeLogins = _.pluck(issue.assignees, 'login');
+                        const currentOwner =
+                            parsedOwner && _.contains(assigneeLogins, parsedOwner)
+                                ? parsedOwner
+                                : null;
 
-                    const result = finalObject;
+                        const result = finalObject;
 
-                    result[issue.id] = {
-                        ...issue,
-                        issueHasOwner: !!currentOwner,
-                        currentUserIsOwner: currentOwner && currentOwner === currentUser,
-                    };
+                        result[issue.id] = {
+                            ...issue,
+                            issueHasOwner: !!currentOwner,
+                            currentUserIsOwner: currentOwner && currentOwner === currentUser,
+                        };
 
-                    return result;
-                },
-                {},
-            );
+                        return result;
+                    },
+                    {},
+                );
 
-            // Always use set() here because there is no way to remove issues from Onyx
-            // that get closed and are no longer assigned
-            ReactNativeOnyx.set(ONYXKEYS.ISSUES.ASSIGNED, issuesMarkedWithOwner);
-        }),
+                // Always use set() here because there is no way to remove issues from Onyx
+                // that get closed and are no longer assigned
+                ReactNativeOnyx.set(ONYXKEYS.ISSUES.ASSIGNED, issuesMarkedWithOwner);
+            }),
+        shouldForce,
     );
 }
 

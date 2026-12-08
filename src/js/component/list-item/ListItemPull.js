@@ -20,12 +20,16 @@ const propTypes = {
 
     /** Whether the repo tag also shows the number of the PR */
     shouldShowNumber: PropTypes.bool,
+
+    /** Whether the PR is laid out as one row of a list rather than as a card */
+    isRow: PropTypes.bool,
 };
 const defaultProps = {
     data: null,
     pr: null,
     check: null,
     shouldShowNumber: false,
+    isRow: false,
 };
 
 function ListItemPull(props) {
@@ -39,19 +43,21 @@ function ListItemPull(props) {
     if (!pr.id) {
         return null;
     }
+    const staleAfterDays = 7;
+    const isOverdue = moment(pr.updatedAt).isBefore(
+        moment().subtract(staleAfterDays, 'days'),
+        'day',
+    );
+    const isHeld = pr.title.indexOf('[HOLD') > -1 || pr.title.indexOf('[WIP') > -1;
+
     function getClassName() {
         let className = 'issue';
-        const today = moment();
-        const days = 7;
-
-        // See if it's overdue
-        const isOverdue = moment(pr.updatedAt).isBefore(today.subtract(days, 'days'), 'day');
 
         if (isOverdue) {
             className += ' overdue';
         }
 
-        if (pr.title.indexOf('[HOLD') > -1 || pr.title.indexOf('[WIP') > -1) {
+        if (isHeld) {
             className += ' hold';
         }
 
@@ -89,36 +95,59 @@ function ListItemPull(props) {
         mergeability = 'Draft';
     }
 
+    let checksText = `Checks: ${checkConclusion}`;
+    if (checkConclusion === 'success') {
+        checksText = 'Checks passing';
+    } else if (checkConclusion === 'failure') {
+        checksText = 'Checks failing';
+    }
+
     return (
-        <div className={`panel-item${pr.isReviewRequested === false ? ' reviewed' : ''}`}>
-            <span className="panel-item-meta">
-                <span className="age">Updated: {moment(pr.updatedAt).fromNow()}</span>
-
-                <span className="comments">Comments: {pr.comments.totalCount}</span>
-
-                <span className="comments">Reviews: {pr.reviews.totalCount}</span>
-
-                {checkConclusion && (
-                    <span className={`github-actions-status ${checkConclusion}`}>
-                        Github Actions: {checkConclusion},
-                    </span>
-                )}
-
-                {mergeability && (
-                    <span
-                        className={`mergeable-state ${pr.reviewDecision} ${pr.mergeable} ${(mergeability === 'Draft' && 'DRAFT') || ''}`}
-                    >
-                        {mergeability}
-                    </span>
-                )}
-            </span>
-
+        <div
+            className={`panel-item k2-pr${props.isRow ? ' k2-pr-row' : ''}${pr.isReviewRequested === false ? ' reviewed' : ''}`}
+        >
             <a href={pr.url} className={getClassName()} target="_blank" rel="noreferrer noopener">
                 <span className="octicon octicon-alert" />
                 {`${repoPrefix} ${pr.title}`}{' '}
             </a>
 
             {mergeability === 'Draft' && <span className="Counter">draft</span>}
+
+            <div className="panel-item-meta">
+                {isOverdue && (
+                    <span className="k2-status overdue">{`No update in ${staleAfterDays} days`}</span>
+                )}
+
+                {isHeld && <span className="k2-status hold">On hold</span>}
+
+                {checkConclusion && (
+                    <span className={`k2-status github-actions-status ${checkConclusion}`}>
+                        {checksText}
+                    </span>
+                )}
+
+                {mergeability && (
+                    <span
+                        className={`k2-status mergeable-state ${pr.reviewDecision} ${pr.mergeable} ${(mergeability === 'Draft' && 'DRAFT') || ''}`}
+                    >
+                        {mergeability}
+                    </span>
+                )}
+
+                {props.isRow ? (
+                    <span className="k2-pr-info">
+                        {`${pr.comments.totalCount} comments, ${pr.reviews.totalCount} reviews, ${moment(pr.updatedAt).fromNow()}`}
+                    </span>
+                ) : (
+                    <>
+                        <span className="comments">Comments: {pr.comments.totalCount}</span>
+
+                        <span className="comments">Reviews: {pr.reviews.totalCount}</span>
+
+                        <span className="age">Updated: {moment(pr.updatedAt).fromNow()}</span>
+                    </>
+                )}
+            </div>
         </div>
     );
 }
