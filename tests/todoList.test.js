@@ -225,18 +225,22 @@ describe('editing', () => {
             item(`<a href="${finishedIssue}">App#6</a>`, {done: true, doneAt: TODAY}),
         ];
 
-        items = TodoList.addToPlan(items, 'https://github.com/Expensify/App/pull/9', 'Fix <it>', [
-            'https://github.com/expensify/app/issues/77',
-            issue.toLowerCase(),
+        items = TodoList.addAllToPlan(items, [
+            {
+                url: 'https://github.com/Expensify/App/pull/9',
+                title: 'Fix <it>',
+                issueURLs: ['https://github.com/expensify/app/issues/77', issue.toLowerCase()],
+            },
         ]);
-        items = TodoList.addToPlan(
-            items,
-            'https://github.com/Expensify/App/pull/9#top',
-            'Again',
-            [],
-        );
-        items = TodoList.addToPlan(items, 'https://github.com/Expensify/App/pull/10', 'Other fix', [
-            finishedIssue,
+        items = TodoList.addAllToPlan(items, [
+            {url: 'https://github.com/Expensify/App/pull/9#top', title: 'Again', issueURLs: []},
+        ]);
+        items = TodoList.addAllToPlan(items, [
+            {
+                url: 'https://github.com/Expensify/App/pull/10',
+                title: 'Other fix',
+                issueURLs: [finishedIssue],
+            },
         ]);
 
         assert.deepStrictEqual(outline(items), [
@@ -251,6 +255,36 @@ describe('editing', () => {
             ],
             ['Next', 0, false],
             [`<a href="${finishedIssue}">App#6</a>`, 0, true],
+        ]);
+    });
+
+    test('adding a whole dashboard section keeps its order', () => {
+        const issue = 'https://github.com/Expensify/App/issues/5';
+        let items = [item('Existing'), item(`<a href="${issue}">App#5</a> Fix it`)];
+
+        items = TodoList.addAllToPlan(items, [
+            {url: 'https://github.com/Expensify/App/issues/1', title: 'First'},
+            {url: 'https://github.com/Expensify/App/pull/2', title: 'Second', issueURLs: [issue]},
+            {url: issue, title: 'Already there'},
+            {url: 'https://github.com/Expensify/App/issues/3', title: 'Third'},
+            {url: 'https://github.com/Expensify/App/pull/4', title: 'Fourth', issueURLs: [issue]},
+            {
+                url: 'https://github.com/Expensify/App/pull/6',
+                title: 'Under First',
+                issueURLs: ['https://github.com/Expensify/App/issues/1'],
+            },
+            {url: 'https://github.com/Expensify/App/issues/7', title: 'Last'},
+        ]);
+
+        assert.deepStrictEqual(outline(items), [
+            ['<a href="https://github.com/Expensify/App/issues/1">App#1</a> First', 0, false],
+            ['<a href="https://github.com/Expensify/App/pull/6">App#6</a> Under First', 1, false],
+            ['<a href="https://github.com/Expensify/App/issues/3">App#3</a> Third', 0, false],
+            ['<a href="https://github.com/Expensify/App/issues/7">App#7</a> Last', 0, false],
+            ['Existing', 0, false],
+            [`<a href="${issue}">App#5</a> Fix it`, 0, false],
+            ['<a href="https://github.com/Expensify/App/pull/2">App#2</a> Second', 1, false],
+            ['<a href="https://github.com/Expensify/App/pull/4">App#4</a> Fourth', 1, false],
         ]);
     });
 });

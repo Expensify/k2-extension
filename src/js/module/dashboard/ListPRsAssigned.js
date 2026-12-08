@@ -11,6 +11,7 @@ import * as PullRequests from '../../lib/actions/PullRequests';
 import * as Preferences from '../../lib/actions/Preferences';
 import openAllUrls from '../../lib/openAllUrls';
 import getPullRequestGroups from '../../lib/getPullRequestGroups';
+import getPullRequestIssueURLs from '../../lib/getPullRequestIssueURLs';
 
 const propTypes = {
     /** The number of milliseconds to refresh the data */
@@ -80,6 +81,11 @@ class ListPRsAssigned extends React.Component {
         const shouldSortPRsByPriority = !!this.props.preferences.shouldSortPRsByPriority;
         const shouldShowOpenAllButtons = this.props.preferences.showOpenAllButtons !== false;
         const checks = this.props.checks || {};
+        const groups = getPullRequestGroups(
+            this.props.prs,
+            shouldGroupPRsByIssue,
+            shouldSortPRsByPriority,
+        );
 
         return (
             <div className="panel your-pull-requests mb-3">
@@ -87,6 +93,11 @@ class ListPRsAssigned extends React.Component {
                     text="Your Pull Requests"
                     count={_.size(this.props.prs) || 0}
                     onOpenAll={() => openAllUrls(this.props.prs)}
+                    planEntries={_.map(_.flatten(_.pluck(groups, 'prs'), true), pr => ({
+                        url: pr.url,
+                        title: pr.title,
+                        issueURLs: getPullRequestIssueURLs(pr),
+                    }))}
                     checkboxes={[
                         {
                             id: 'shouldShowPRNumbers',
@@ -116,77 +127,68 @@ class ListPRsAssigned extends React.Component {
                     <div className="blankslate capped clean-background">Loading</div>
                 )}
 
-                {_.map(
-                    getPullRequestGroups(
-                        this.props.prs,
-                        shouldGroupPRsByIssue,
-                        shouldSortPRsByPriority,
-                    ),
-                    group => (
-                        <div
-                            key={group.issue ? group.issue.url : 'unlinked'}
-                            className={shouldGroupPRsByIssue ? 'pr-issue-group' : undefined}
-                        >
-                            {shouldGroupPRsByIssue && (
-                                <h4 className="pr-issue-group-title">
-                                    {group.issue ? (
-                                        <span className="pr-issue-group-issue">
-                                            {/* Shown the same way as on the issue rows above */}
-                                            {_.map(
-                                                _.filter(
-                                                    _.pairs(CONST.PRIORITY_LETTERS),
-                                                    ([name]) =>
-                                                        _.findWhere(group.issue.labels, {name}),
-                                                ),
-                                                ([name, letter]) => (
-                                                    <span
-                                                        key={name}
-                                                        className={`label ${name.toLowerCase()}`}
-                                                        title={name}
-                                                    >
-                                                        {letter}
-                                                    </span>
-                                                ),
-                                            )}
-                                            <a
-                                                href={group.issue.url}
-                                                target="_blank"
-                                                rel="noreferrer noopener"
-                                            >
-                                                {group.issue.title}
-                                            </a>
-                                        </span>
-                                    ) : (
-                                        <span>No linked issue</span>
-                                    )}
-                                    <span className="pr-issue-group-actions">
-                                        <span className="Counter pr-issue-group-count">
-                                            {`${group.prs.length} ${group.prs.length === 1 ? 'PR' : 'PRs'}`}
-                                        </span>
-                                        {shouldShowOpenAllButtons && (
-                                            <button
-                                                type="button"
-                                                className="btn btn-sm"
-                                                onClick={() => openAllUrls(group.prs)}
-                                                title={`Open all ${group.prs.length} PRs in new tabs`}
-                                            >
-                                                Open All
-                                            </button>
+                {_.map(groups, group => (
+                    <div
+                        key={group.issue ? group.issue.url : 'unlinked'}
+                        className={shouldGroupPRsByIssue ? 'pr-issue-group' : undefined}
+                    >
+                        {shouldGroupPRsByIssue && (
+                            <h4 className="pr-issue-group-title">
+                                {group.issue ? (
+                                    <span className="pr-issue-group-issue">
+                                        {/* Shown the same way as on the issue rows above */}
+                                        {_.map(
+                                            _.filter(_.pairs(CONST.PRIORITY_LETTERS), ([name]) =>
+                                                _.findWhere(group.issue.labels, {name}),
+                                            ),
+                                            ([name, letter]) => (
+                                                <span
+                                                    key={name}
+                                                    className={`label ${name.toLowerCase()}`}
+                                                    title={name}
+                                                >
+                                                    {letter}
+                                                </span>
+                                            ),
                                         )}
+                                        <a
+                                            href={group.issue.url}
+                                            target="_blank"
+                                            rel="noreferrer noopener"
+                                        >
+                                            {group.issue.title}
+                                        </a>
                                     </span>
-                                </h4>
-                            )}
-                            {_.map(group.prs, pr => (
-                                <ListItemPull
-                                    key={pr.id}
-                                    pr={pr}
-                                    check={checks[pr.id]}
-                                    shouldShowNumber={shouldShowPRNumbers}
-                                />
-                            ))}
-                        </div>
-                    ),
-                )}
+                                ) : (
+                                    <span>No linked issue</span>
+                                )}
+                                <span className="pr-issue-group-actions">
+                                    <span className="Counter pr-issue-group-count">
+                                        {`${group.prs.length} ${group.prs.length === 1 ? 'PR' : 'PRs'}`}
+                                    </span>
+                                    {shouldShowOpenAllButtons && (
+                                        <button
+                                            type="button"
+                                            className="btn btn-sm"
+                                            onClick={() => openAllUrls(group.prs)}
+                                            title={`Open all ${group.prs.length} PRs in new tabs`}
+                                        >
+                                            Open All
+                                        </button>
+                                    )}
+                                </span>
+                            </h4>
+                        )}
+                        {_.map(group.prs, pr => (
+                            <ListItemPull
+                                key={pr.id}
+                                pr={pr}
+                                check={checks[pr.id]}
+                                shouldShowNumber={shouldShowPRNumbers}
+                            />
+                        ))}
+                    </div>
+                ))}
             </div>
         );
     }

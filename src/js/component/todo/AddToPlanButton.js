@@ -43,7 +43,11 @@ function AddToPlanButton(props) {
             title={isInPlan ? 'Already on your to-do list' : 'Add to your to-do list'}
             // The issue lists can be dragged, so a press on this button shouldn't start a drag
             onPointerDown={event => event.stopPropagation()}
-            onClick={() => Todo.addToPlan(props.url, props.title, props.issueURLs)}
+            onClick={() =>
+                Todo.addAllToPlan([
+                    {url: props.url, title: props.title, issueURLs: props.issueURLs},
+                ])
+            }
         >
             {isInPlan ? '✓ In plan' : '+ Add to plan'}
         </button>

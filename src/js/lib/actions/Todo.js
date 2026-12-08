@@ -206,14 +206,12 @@ function deleteItem(id) {
 }
 
 /**
- * Adds a GitHub issue or PR from the dashboard to the top of the list, or a PR under its issue
+ * Adds GitHub issues and PRs from the dashboard to the top of the list in the order given, or a PR under its issue
  *
- * @param {String} url
- * @param {String} title
- * @param {String[]} issueURLs The issues a PR addresses
+ * @param {Object[]} entries Each with url, title, and for a PR, issueURLs: the issues it addresses
  */
-function addToPlan(url, title, issueURLs) {
-    saveItems(TodoList.addToPlan(items, url, title, issueURLs));
+function addAllToPlan(entries) {
+    saveItems(TodoList.addAllToPlan(items, entries));
 }
 
 /**
@@ -393,7 +391,7 @@ function send10am() {
 
 export {
     COMPANION_STATUS,
-    addToPlan,
+    addAllToPlan,
     deleteItem,
     dropRows,
     dropEarlierDone,

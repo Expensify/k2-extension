@@ -4,6 +4,7 @@ import PropTypes from 'prop-types';
 import ReactNativeOnyx from 'react-native-onyx';
 import ONYXKEYS from '../../ONYXKEYS';
 import * as Preferences from '../../lib/actions/Preferences';
+import AddAllToPlanButton from '../todo/AddAllToPlanButton';
 
 const propTypes = {
     /** The text to display */
@@ -14,6 +15,9 @@ const propTypes = {
 
     /** Callback to open all items in new tabs */
     onOpenAll: PropTypes.func,
+
+    /** The GitHub issues and PRs listed, top to bottom, for the Add all to plan button */
+    planEntries: PropTypes.arrayOf(PropTypes.object),
 
     /** Checkboxes to show next to the title */
     checkboxes: PropTypes.arrayOf(
@@ -36,6 +40,7 @@ const propTypes = {
 const defaultProps = {
     count: null,
     onOpenAll: null,
+    planEntries: [],
     checkboxes: [],
 };
 
@@ -65,7 +70,7 @@ class Title extends React.Component {
     }
 
     render() {
-        const {text, count, onOpenAll, checkboxes} = this.props;
+        const {text, count, onOpenAll, planEntries, checkboxes} = this.props;
         return (
             <div>
                 <h3 className="panel-title panel-title-with-actions">
@@ -88,16 +93,19 @@ class Title extends React.Component {
                             </label>
                         ))}
                     </span>
-                    {onOpenAll && count > 0 && this.state.showOpenAllButtons && (
-                        <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={onOpenAll}
-                            title={`Open all ${count} items in new tabs`}
-                        >
-                            Open All
-                        </button>
-                    )}
+                    <span className="panel-title-actions">
+                        <AddAllToPlanButton entries={planEntries} />
+                        {onOpenAll && count > 0 && this.state.showOpenAllButtons && (
+                            <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={onOpenAll}
+                                title={`Open all ${count} items in new tabs`}
+                            >
+                                Open All
+                            </button>
+                        )}
+                    </span>
                 </h3>
             </div>
         );

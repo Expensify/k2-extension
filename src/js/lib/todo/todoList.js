@@ -798,29 +798,43 @@ function setChatStatus(items, session, status, statusAt, parentID, chat) {
 }
 
 /**
- * Adds a GitHub issue or PR from the dashboard, unless the list already links to it. A PR goes under the first
- * of its issues that is on the list and not done yet, at the end of that issue's notes; anything else goes at the
- * top of the list.
+ * Adds GitHub issues and PRs from the dashboard, skipping any the list already links to. A PR goes under the first
+ * of its issues that is on the list and not done yet, at the end of that issue's notes. The rest go at the top of
+ * the list in the order given.
  *
  * @param {Object[]} items
- * @param {String} url
- * @param {String} title
- * @param {String[]} issueURLs The issues a PR addresses
+ * @param {Object[]} entries Each with url, title, and for a PR, issueURLs: the issues it addresses
  * @returns {Object[]}
  */
-function addToPlan(items, url, title, issueURLs) {
-    if (findItemWithLink(items, url)) {
-        return cloneItems(items);
-    }
-    const html = `<a href="${escapeHTML(url)}">${escapeHTML(getGitHubShortName(url) || url)}</a> ${escapeHTML(title)}`;
-    const toDo = items.slice(0, getDoneStart(items));
-    const issue = _.find(_.map(issueURLs, issueURL => findItemWithLink(toDo, issueURL)));
-    if (!issue) {
-        return insertItem(items, null, html, 0).items;
-    }
-    const issueIndex = _.findIndex(items, {id: issue.id});
-    const lastNote = items[getBlockEnd(items, issueIndex) - 1];
-    return insertItem(items, lastNote.id, html, issue.indent + 1).items;
+function addAllToPlan(items, entries) {
+    let next = cloneItems(items);
+    let lastAddedID = null;
+    _.each(entries, ({url, title, issueURLs}) => {
+        if (findItemWithLink(next, url)) {
+            return;
+        }
+        const html = `<a href="${escapeHTML(url)}">${escapeHTML(getGitHubShortName(url) || url)}</a> ${escapeHTML(title)}`;
+        const toDo = next.slice(0, getDoneStart(next));
+        const issue = _.find(_.map(issueURLs, issueURL => findItemWithLink(toDo, issueURL)));
+        if (issue) {
+            const issueIndex = _.findIndex(next, {id: issue.id});
+            next = insertItem(
+                next,
+                next[getBlockEnd(next, issueIndex) - 1].id,
+                html,
+                issue.indent + 1,
+            ).items;
+            return;
+        }
+
+        // After the last item added at the top, and any PRs added under it
+        const lastAddedIndex = _.findIndex(next, {id: lastAddedID});
+        const afterID = lastAddedID ? next[getBlockEnd(next, lastAddedIndex) - 1].id : null;
+        const result = insertItem(next, afterID, html, 0);
+        next = result.items;
+        lastAddedID = result.id;
+    });
+    return next;
 }
 
 /**
@@ -1039,8 +1053,8 @@ function applyCompanionEvent(items, event) {
 
 export {
     applyCompanionEvent,
+    addAllToPlan,
     addLink,
-    addToPlan,
     deleteItem,
     dropRows,
     dropEarlierDone,
