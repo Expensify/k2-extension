@@ -122,7 +122,7 @@ function WorkflowDispatchMenu({prUrl, variant}) {
     } else if (result === 'error') {
         summaryContent = isSidebar ? '✗ Failed to trigger' : '✗';
     } else {
-        summaryContent = isSidebar ? 'Run workflow ▾' : '⚡';
+        summaryContent = isSidebar ? 'Run App workflow ▾' : '⚡';
     }
 
     const containerClassName = _.compact([
