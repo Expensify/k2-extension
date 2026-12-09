@@ -1,6 +1,7 @@
 import $ from 'jquery';
 import Base from './_base';
 import ToggleTimestamps from '../../../module/ToggleTimestamps/ToggleTimestamps';
+import WorkflowMenu from '../../../module/WorkflowMenu/WorkflowMenu';
 import ToggleAutoLoadMore from '../../../module/ToggleAutoLoadMore/ToggleAutoLoadMore';
 import * as autoLoadMoreComments from '../../autoLoadMoreComments';
 import * as loadMoreUntilAnchor from '../../loadMoreUntilAnchor';
@@ -92,6 +93,30 @@ const refreshSidebar = function () {
     if (autoLoadMoreWrapper.length && autoLoadMoreWrapper.children().length === 0) {
         new ToggleAutoLoadMore().draw();
     }
+};
+
+const refreshWorkflowMenu = function () {
+    if (!window.location.pathname.startsWith('/Expensify/App/pull/')) {
+        return;
+    }
+
+    const timestampWrapper = $('.k2toggletimestamps-wrapper');
+    if (!timestampWrapper.length) {
+        return;
+    }
+
+    if (!$('.k2workflowmenu-wrapper').length) {
+        timestampWrapper.after(
+            '<div class="discussion-sidebar-item js-discussion-sidebar-item k2workflowmenu-wrapper"></div>',
+        );
+    }
+
+    if ($('.k2workflowmenu-wrapper').children().length > 0) {
+        return;
+    }
+
+    const prUrl = window.location.href.match(/^(.*?\/pull\/\d+)/)[1];
+    new WorkflowMenu().draw(prUrl);
 };
 
 /**
@@ -191,6 +216,8 @@ export default function () {
      */
     PrPage.setup = function () {
         setTimeout(refreshSidebar, 500);
+        setTimeout(refreshWorkflowMenu, 700);
+        setInterval(refreshWorkflowMenu, 5000);
         setInterval(refreshHold, 1000);
         setInterval(renderReplaceChecklistButton, 2000);
 
