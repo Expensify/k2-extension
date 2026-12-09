@@ -250,7 +250,6 @@ function TodoPanel(props) {
             true,
         ),
     ];
-    const lastToDoID = doneStart ? items[doneStart - 1].id : null;
     const draggedIDs = TodoList.getMovingIDs(items, draggingIDs);
     const selectedIDs = rowSelection
         ? TodoList.getRangeIDs(items, rowSelection.anchorID, rowSelection.focusID)
@@ -401,13 +400,6 @@ function TodoPanel(props) {
                     </div>
                 )}
 
-                <ul
-                    ref={listRef}
-                    className={`k2-todo-items${selectedIDs.length ? ' selecting-rows' : ''}`}
-                >
-                    {_.map(items.slice(0, doneStart), renderItem)}
-                </ul>
-
                 <input
                     className="form-control input-sm k2-todo-add"
                     placeholder="Add a task, or # and a section name…"
@@ -420,11 +412,18 @@ function TodoPanel(props) {
                         ) {
                             return;
                         }
-                        Todo.insertItem(lastToDoID, TodoList.escapeHTML(event.target.value), 0);
+                        Todo.insertItem(null, TodoList.escapeHTML(event.target.value), 0);
                         // eslint-disable-next-line no-param-reassign -- Clearing the uncontrolled input after adding its text
                         event.target.value = '';
                     }}
                 />
+
+                <ul
+                    ref={listRef}
+                    className={`k2-todo-items${selectedIDs.length ? ' selecting-rows' : ''}`}
+                >
+                    {_.map(items.slice(0, doneStart), renderItem)}
+                </ul>
 
                 {doneRows.length > 0 && (
                     <>
