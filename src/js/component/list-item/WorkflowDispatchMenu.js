@@ -12,7 +12,7 @@ const REVIEW_CONFIRMATION =
 const OPTIONS = [
     {
         key: 'all-platforms',
-        label: 'Ad hoc build: all platforms',
+        label: 'Ad hoc build: All platforms',
         workflowId: 'testBuild.yml',
         buildInputs: prUrl => ({
             APP_PULL_REQUEST_URL: prUrl,
