@@ -3,6 +3,7 @@ import _ from 'underscore';
 import PropTypes from 'prop-types';
 import ReactNativeOnyx from 'react-native-onyx';
 import ONYXKEYS from '../../ONYXKEYS';
+import TableViewToggle from '../table-toggle/TableViewToggle';
 import * as Preferences from '../../lib/actions/Preferences';
 
 const propTypes = {
@@ -43,6 +44,9 @@ const propTypes = {
 
     /** The name the collapsed state of the panel is saved under. Leave it out for a panel that cannot be collapsed. */
     collapseKey: PropTypes.string,
+
+    /** The name the table view of the panel is saved under. Leave it out for a panel without one. */
+    tableKey: PropTypes.string,
 };
 
 const defaultProps = {
@@ -53,6 +57,7 @@ const defaultProps = {
     className: '',
     children: null,
     collapseKey: null,
+    tableKey: null,
 };
 
 class Title extends React.Component {
@@ -139,6 +144,9 @@ class Title extends React.Component {
                     >
                         Open all
                     </button>
+                )}
+                {this.props.tableKey && !isCollapsed && (
+                    <TableViewToggle tableKey={this.props.tableKey} text={text} />
                 )}
                 {collapseKey && (
                     <button

@@ -121,7 +121,7 @@ class ListItemIssue extends React.Component {
 
     render() {
         this.parseIssue();
-        const {displayTitle, statuses, tags} = IssueTags.getIssueTags(this.props.issue);
+        const {displayTitle, statuses, cells, tags} = IssueTags.getIssueTags(this.props.issue);
         return (
             <div className="panel-item">
                 <a
@@ -168,18 +168,26 @@ class ListItemIssue extends React.Component {
                     </div>
                 )}
 
-                <div className="k2-issue-tags">
-                    {_.map(statuses, status => (
-                        <IssueTag
-                            key={status.text}
-                            text={status.text}
-                            className={`k2-status ${status.className}`}
-                        />
-                    ))}
-                    {_.map(tags, tag => (
-                        <IssueTag key={tag} text={tag} className="k2-tag" />
-                    ))}
-                </div>
+                {statuses.length + tags.length > 0 && (
+                    <div className="k2-issue-tags">
+                        <span className="k2-cell k2-cell-status">
+                            {_.map(statuses, status => (
+                                <IssueTag
+                                    key={status.text}
+                                    text={status.text}
+                                    className={`k2-status ${status.className}`}
+                                />
+                            ))}
+                        </span>
+                        {_.map(cells, cell => (
+                            <span className={`k2-cell k2-cell-${cell.key}`} key={cell.key}>
+                                {_.map(cell.tags, tag => (
+                                    <IssueTag key={tag} text={tag} className="k2-tag" />
+                                ))}
+                            </span>
+                        ))}
+                    </div>
+                )}
             </div>
         );
     }

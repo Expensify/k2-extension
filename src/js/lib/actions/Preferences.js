@@ -119,7 +119,33 @@ function setPanelCollapsed(panelKey, isCollapsed) {
     ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {collapsedPanels: {[panelKey]: isCollapsed}});
 }
 
+/**
+ * @param {String} groupKey
+ * @param {String[]} order the ids of the panels of that group
+ */
+function setPanelOrder(groupKey, order) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {panelOrder: {[groupKey]: order}});
+}
+
+/**
+ * @param {String} tableKey
+ * @param {Boolean} isTable
+ */
+function setTableView(tableKey, isTable) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {tableViews: {[tableKey]: isTable}});
+}
+
+/**
+ * @param {Boolean} value
+ */
+function setIsLayoutStacked(value) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {isLayoutStacked: value});
+}
+
 export {
+    setIsLayoutStacked,
+    setTableView,
+    setPanelOrder,
     isPanelCollapsed,
     setPanelCollapsed,
     getLegacyGitHubAuth,

@@ -115,6 +115,7 @@ class ListPRsAssigned extends React.Component {
                     count={_.size(this.props.prs) || 0}
                     onOpenAll={() => openAllUrls(this.props.prs)}
                     collapseKey="prs-assigned"
+                    tableKey="prs-assigned"
                     checkboxes={[
                         {
                             id: 'shouldShowPRNumbers',

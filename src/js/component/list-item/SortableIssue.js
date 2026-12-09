@@ -19,12 +19,12 @@ function SortableIssue(props) {
         transform: CSS.Transform.toString(transform),
         transition,
         zIndex: isDragging ? 2 : 1,
-        opacity: isDragging ? 0.4 : undefined,
     };
 
     return (
         <div
             ref={setNodeRef}
+            className={isDragging ? 'k2-placeholder' : undefined}
             style={style}
 
             // eslint-disable-next-line react/jsx-props-no-spreading -- Spreading is required for dnd-kit drag-and-drop attributes

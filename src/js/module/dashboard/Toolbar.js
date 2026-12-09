@@ -1,5 +1,7 @@
 import React, {useState} from 'react';
-import ReactNativeOnyx from 'react-native-onyx';
+import ReactNativeOnyx, {useOnyx} from 'react-native-onyx';
+import ONYXKEYS from '../../ONYXKEYS';
+import * as Preferences from '../../lib/actions/Preferences';
 import * as GitHubOAuth from '../../lib/GitHubOAuth';
 import ToggleOpenAll from '../ToggleOpenAll/Toggle';
 import * as Issues from '../../lib/actions/Issues';
@@ -7,6 +9,8 @@ import * as PullRequests from '../../lib/actions/PullRequests';
 
 function Toolbar() {
     const [isRefreshing, setIsRefreshing] = useState(false);
+    const [preferences] = useOnyx(ONYXKEYS.PREFERENCES);
+    const isStacked = !!(preferences || {}).isLayoutStacked;
 
     function refresh() {
         setIsRefreshing(true);
@@ -47,6 +51,16 @@ function Toolbar() {
                 title="Reload every list now"
             >
                 {isRefreshing ? 'Refreshing…' : 'Refresh'}
+            </button>
+
+            <button
+                type="button"
+                className="k2-chip"
+                aria-pressed={isStacked ? 'true' : 'false'}
+                title="Put your pull requests and Hot Picks in a row above or below the assigned issues, instead of beside them"
+                onClick={() => Preferences.setIsLayoutStacked(!isStacked)}
+            >
+                {isStacked ? 'Layout: Stacked' : 'Layout: Side by side'}
             </button>
 
             <ToggleOpenAll />

@@ -3,8 +3,6 @@ import moment from 'moment';
 // eslint-disable-next-line import/extensions -- the node test runner cannot resolve it without the extension
 import parseIssueTitle from './issueTitle.js';
 
-const OPEN_STATUS = {text: 'Open', className: 'open'};
-
 /**
  * @param {Object} issue
  * @param {String} name
@@ -19,7 +17,7 @@ function hasLabel(issue, name) {
  * the tag filter matches on the same texts, so the two cannot drift apart.
  *
  * @param {Object} issue
- * @returns {{displayTitle: String, statuses: Array<{text: String, className: String}>, tags: String[]}}
+ * @returns {{displayTitle: String, statuses: Array<{text: String, className: String}>, cells: Array<{key: String, tags: String[]}>, tags: String[]}}
  */
 function getIssueTags(issue) {
     const {displayTitle, bounties, paymentDates, sentryIds} = parseIssueTitle(issue.title);
@@ -47,27 +45,45 @@ function getIssueTags(issue) {
         Boolean,
     );
 
-    const tags = [
-        ...bounties,
-        ..._.map(paymentDates, date => `Payment due ${moment(date).format('D MMM')}`),
-        ..._.map(sentryIds, id => `Sentry ${id}`),
-        ..._.filter(
-            [
-                hasLabel(issue, 'External') && 'External',
-                hasLabel(issue, 'Improvement') && 'Improvement',
-                hasLabel(issue, 'Task') && 'Task',
-                hasLabel(issue, 'NewFeature') && 'New feature',
-                issue.currentUserIsOwner && 'Owner',
-                issue.issueHasOwner && !issue.currentUserIsOwner && 'Owned by someone else',
+    // One entry per column of the table view. The card view shows them in the same order.
+    const cells = [
+        {key: 'bounty', tags: _.uniq(bounties)},
+        {
+            key: 'payment',
+            tags: _.map(paymentDates, date => `Payment due ${moment(date).format('D MMM')}`),
+        },
+        {
+            key: 'type',
+            tags: [
+                ..._.map(sentryIds, id => `Sentry ${id}`),
+                ..._.filter(
+                    [
+                        hasLabel(issue, 'External') && 'External',
+                        hasLabel(issue, 'Improvement') && 'Improvement',
+                        hasLabel(issue, 'Task') && 'Task',
+                        hasLabel(issue, 'NewFeature') && 'New feature',
+                    ],
+                    Boolean,
+                ),
             ],
-            Boolean,
-        ),
+        },
+        {
+            key: 'owner',
+            tags: _.filter(
+                [
+                    issue.currentUserIsOwner && 'Owner',
+                    issue.issueHasOwner && !issue.currentUserIsOwner && 'Owned by someone else',
+                ],
+                Boolean,
+            ),
+        },
     ];
 
     return {
         displayTitle,
-        statuses: statuses.length ? statuses : [OPEN_STATUS],
-        tags: _.uniq(tags),
+        statuses,
+        cells,
+        tags: _.flatten(_.pluck(cells, 'tags')),
     };
 }
 

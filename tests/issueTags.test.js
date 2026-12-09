@@ -13,14 +13,18 @@ test('lists the statuses and tags of an issue', () => {
     assert.deepEqual(getIssueTags(issue), {
         displayTitle: 'TrackExpense fails',
         statuses: [{text: 'Overdue', className: 'overdue'}],
+        cells: [
+            {key: 'bounty', tags: ['$175']},
+            {key: 'payment', tags: ['Payment due 15 Dec']},
+            {key: 'type', tags: ['Sentry APP-PPW', 'External']},
+            {key: 'owner', tags: ['Owner']},
+        ],
         tags: ['$175', 'Payment due 15 Dec', 'Sentry APP-PPW', 'External', 'Owner'],
     });
 });
 
-test('falls back to Open when the issue has no other status', () => {
-    assert.deepEqual(getIssueTags({title: 'Plain issue', labels: []}).statuses, [
-        {text: 'Open', className: 'open'},
-    ]);
+test('gives no status to an issue that is only open', () => {
+    assert.deepEqual(getIssueTags({title: 'Plain issue', labels: []}).statuses, []);
 });
 
 test('marks an issue owned by someone else', () => {

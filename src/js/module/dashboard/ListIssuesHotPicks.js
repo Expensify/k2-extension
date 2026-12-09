@@ -6,6 +6,7 @@ import ONYXKEYS from '../../ONYXKEYS';
 import IssuePropTypes from '../../component/list-item/IssuePropTypes';
 import ListItemIssue from '../../component/list-item/ListItemIssue';
 import Title from '../../component/panel-title/Title';
+import IssueTableHead from '../../component/table-head/IssueTableHead';
 import * as Issues from '../../lib/actions/Issues';
 import openAllUrls from '../../lib/openAllUrls';
 
@@ -55,7 +56,9 @@ class ListIssuesHotPicks extends React.Component {
                     count={this.props.issues.length}
                     onOpenAll={() => openAllUrls(this.props.issues)}
                     collapseKey="hot-picks"
+                    tableKey="hot-picks"
                 />
+                <IssueTableHead showAttendees />
 
                 {!this.props.issues && (
                     <div className="blankslate capped clean-background">Loading</div>

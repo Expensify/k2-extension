@@ -12,6 +12,7 @@ import _ from 'underscore';
 import PropTypes from 'prop-types';
 import {withOnyx, useOnyx} from 'react-native-onyx';
 import Title from '../panel-title/Title';
+import IssueTableHead from '../table-head/IssueTableHead';
 import IssuePropTypes from '../list-item/IssuePropTypes';
 import ListItemIssue from '../list-item/ListItemIssue';
 import ONYXKEYS from '../../ONYXKEYS';
@@ -225,6 +226,7 @@ function PanelIssues(props) {
                     onOpenAll={() => openAllUrls(filteredData)}
                     collapseKey={`issues-${props.title}`}
                 />
+                <IssueTableHead />
                 {!_.size(filteredData) ? (
                     <div className="blankslate capped clean-background">No items</div>
                 ) : (

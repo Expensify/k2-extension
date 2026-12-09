@@ -40,7 +40,8 @@ $color-dark-yellow: #daa520;
     max-width: 1360px;
     padding: 28px 32px 40px;
 
-    .issueList {
+    .issueList,
+    .k2-sections {
         display: flex;
         flex-direction: column;
         gap: 28px;
@@ -183,7 +184,7 @@ $color-dark-yellow: #daa520;
     min-width: 0;
 }
 
-.k2-side {
+.k2-side-slot {
     flex: 1 1 340px;
     min-width: 0;
 }
@@ -195,7 +196,7 @@ $color-dark-yellow: #daa520;
     gap: 16px;
 }
 
-.k2-column-wrapper {
+.k2-columns > .k2-sortable-panel {
     flex: 1 1 270px;
     min-width: 0;
 
@@ -203,6 +204,45 @@ $color-dark-yellow: #daa520;
     &:has(.k2-collapsed) {
         flex: 0 0 auto;
     }
+}
+
+.k2-sortable-panel {
+    // A panel with nothing to show renders nothing, and its wrapper must not hold a gap open
+    &:empty {
+        display: none;
+    }
+}
+
+// What is being dragged follows the pointer in an overlay. Its own element stays in the list,
+// emptied, to mark where it will land.
+.k2dashboard .k2-placeholder {
+    background: var(--bgColor-accent-muted, #ddf4ff);
+    border-radius: 12px;
+    outline: 2px dashed var(--borderColor-accent-emphasis, #0969da);
+    outline-offset: -2px;
+
+    > * {
+        visibility: hidden;
+    }
+}
+
+.k2-panel-overlay {
+    background: var(--bgColor-default, #ffffff);
+    border: 1px solid var(--borderColor-default, #d1d9e0);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    color: var(--fgColor-default, #1f2328);
+    cursor: grabbing;
+    display: inline-block;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 8px 12px;
+}
+
+// Panels are dragged by their header
+.k2dashboard .k2-sortable-panel .panel-title {
+    cursor: grab;
+    user-select: none;
 }
 
 .k2-drag-overlay {
@@ -551,6 +591,20 @@ $color-dark-yellow: #daa520;
 
         &:has(> .k2-collapsed) {
             padding: 14px 10px;
+        }
+
+        // A long column scrolls inside itself so the columns beside it stay in view
+        max-height: max(480px, calc(100vh - 140px));
+        overflow-y: auto;
+
+        > .panel-title:not(.k2-collapsed) {
+            background: var(--bgColor-muted, #f6f8fa);
+            // Covers the top padding of the column too, so cards do not show above the header while scrolling
+            margin: -14px 0 0;
+            padding: 14px 0 0;
+            position: sticky;
+            top: -14px;
+            z-index: 2;
         }
 
         .panel-title {
@@ -942,8 +996,8 @@ $color-dark-yellow: #daa520;
 }
 
 // Columns close sideways and every other panel closes upwards, so the icon turns to match
-.k2-side .k2-minimize svg,
-.k2-section-head .k2-minimize svg {
+.k2-side .k2-minimize:not(.k2-table-toggle) svg,
+.k2-section-head .k2-minimize:not(.k2-table-toggle) svg {
     transform: rotate(90deg);
 }
 
@@ -992,6 +1046,191 @@ $color-dark-yellow: #daa520;
         }
         .k2-title-count {
             margin: 0;
+        }
+    }
+}
+
+// Cells only matter to the table view. In cards the tags flow as one wrapped line.
+.k2-cell {
+    display: contents;
+}
+
+.k2-table-head {
+    display: none;
+}
+
+// A table needs the full width, so the issues and the side column stack once either holds one.
+// The side panels then sit in a row, and one shown as a table takes a row of its own.
+.k2-stacked .k2-layout,
+.k2-layout:has(.k2-table) {
+    align-items: stretch;
+    flex-direction: column;
+    flex-wrap: nowrap;
+
+    > .k2-sortable-panel {
+        flex: none;
+    }
+
+    .k2-side {
+        align-items: flex-start;
+        column-gap: 16px;
+        display: flex;
+        flex-wrap: wrap;
+
+        > .k2-sortable-panel {
+            flex: 1 1 340px;
+            min-width: 0;
+
+            &.k2-table {
+                flex-basis: 100%;
+            }
+        }
+    }
+}
+
+.k2-table-toggle[aria-pressed='true'] {
+    background: var(--bgColor-success-muted, #dafbe1);
+    color: var(--fgColor-success, #1a7f37);
+}
+
+$k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
+
+.k2dashboard .k2-table {
+    .k2-columns {
+        align-items: stretch;
+        flex-direction: column;
+        flex-wrap: nowrap;
+    }
+    .k2-columns > .k2-sortable-panel {
+        flex: none;
+    }
+    .panel.k2-column {
+        max-height: none;
+    }
+
+    .panel:not(.k2-rows),
+    .panel.k2-column {
+        gap: 0;
+        padding: 0 0 4px;
+    }
+    .panel:not(.k2-rows) > .panel-title,
+    .panel.k2-column > .panel-title:not(.k2-collapsed),
+    .k2-column > .panel-title.k2-collapsed {
+        flex-direction: row;
+        margin: 0;
+        padding: 10px 14px;
+        top: 0;
+    }
+    .k2-column > .panel-title.k2-collapsed .k2-title-main {
+        flex: 1;
+    }
+    .k2-column > .panel-title.k2-collapsed .k2-title-text {
+        display: block;
+        writing-mode: horizontal-tb;
+
+        &::before {
+            margin-right: 8px;
+        }
+    }
+    .k2-column > .panel-title.k2-collapsed .k2-title-count {
+        margin-left: 6px;
+    }
+    .k2-minimize:not(.k2-table-toggle) svg {
+        transform: rotate(90deg);
+    }
+
+    .k2-table-head,
+    .panel:not(.k2-rows) .panel-item,
+    .panel.k2-column .panel-item {
+        align-items: center;
+        column-gap: 12px;
+        display: grid;
+        grid-template-columns: $k2-issue-columns;
+        padding: 7px 14px;
+    }
+    .waq .k2-table-head,
+    .waq .panel-item {
+        grid-template-columns: $k2-issue-columns 64px;
+    }
+    .k2-table-head {
+        color: var(--fgColor-muted, #59636e);
+        font-size: 12px;
+        font-weight: 600;
+    }
+    .panel:not(.k2-rows) .panel-item,
+    .panel.k2-column .panel-item {
+        background: none;
+        border: none;
+        border-radius: 0;
+        border-top: 1px solid var(--borderColor-muted, #{$color-neutral-light});
+        margin: 0;
+    }
+
+    .panel-item > .issue {
+        grid-column: 1;
+        grid-row: 1;
+        min-width: 0;
+    }
+    .k2-issue-tags {
+        display: contents;
+    }
+    .k2-cell {
+        display: flex;
+        gap: 4px;
+        grid-row: 1;
+        min-width: 0;
+        overflow: hidden;
+    }
+    .k2-cell-status {
+        grid-column: 2;
+    }
+    .k2-cell-bounty {
+        grid-column: 3;
+    }
+    .k2-cell-payment {
+        grid-column: 4;
+    }
+    .k2-cell-type {
+        grid-column: 5;
+    }
+    .k2-cell-owner {
+        grid-column: 6;
+    }
+    .panel-item .AvatarStack {
+        float: none !important;
+        grid-column: 7;
+        grid-row: 1;
+        justify-self: end;
+        margin: 0 !important;
+        top: 0;
+    }
+
+    // PRs keep one line: title on the left, state and counts in fixed widths on the right
+    .panel:not(.k2-rows) .panel-item.k2-pr {
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 12px;
+
+        .issue {
+            flex: 1 1 0;
+        }
+        .panel-item-meta {
+            column-gap: 12px;
+            flex: none;
+            flex-wrap: nowrap;
+            margin: 0;
+        }
+        .github-actions-status {
+            width: 120px;
+        }
+        .mergeable-state {
+            width: 150px;
+        }
+        .comments {
+            width: 96px;
+        }
+        .age {
+            width: 150px;
         }
     }
 }

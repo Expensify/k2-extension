@@ -1,5 +1,4 @@
 import React from 'react';
-import ReactDOM from 'react-dom';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
 import {withOnyx} from 'react-native-onyx';
@@ -7,6 +6,8 @@ import * as Issues from '../../lib/actions/Issues';
 import PanelIssues from '../../component/panel/PanelIssues';
 import ONYXKEYS from '../../ONYXKEYS';
 import IssuePropTypes from '../../component/list-item/IssuePropTypes';
+import SortableGroup from '../../component/sortable-group/SortableGroup';
+import TableViewToggle from '../../component/table-toggle/TableViewToggle';
 import FilterChip from '../../component/filter-chip/FilterChip';
 import TagFilterContext from '../../component/list-item/ItemContext';
 import * as IssueTags from '../../lib/issueTags';
@@ -18,8 +19,15 @@ const propTypes = {
     /** All the GH issues assigned to the current user */
     issues: PropTypes.objectOf(IssuePropTypes),
 
-    /** The element in the side column that the No Priority panel is rendered into */
-    noPrioritySlot: PropTypes.instanceOf(Element),
+    /** The other panels of the side column. No Priority joins them there because it shares the filters of this list. */
+    sidePanels: PropTypes.arrayOf(
+        PropTypes.shape({
+            id: PropTypes.string.isRequired,
+            node: PropTypes.node,
+            label: PropTypes.string.isRequired,
+            tableKey: PropTypes.string,
+        }),
+    ),
 
     checkboxes: PropTypes.shape({
         /** Should issues that are on HOLD be hidden? */
@@ -40,7 +48,7 @@ const propTypes = {
 };
 const defaultProps = {
     issues: null,
-    noPrioritySlot: null,
+    sidePanels: [],
     checkboxes: {
         shouldHideOnHold: false,
         shouldHideUnderReview: false,
@@ -336,22 +344,25 @@ class ListIssuesAssigned extends React.Component {
             ),
         );
 
-        if (!this.props.issues) {
-            return <div className="blankslate capped clean-background">Loading</div>;
-        }
-
-        if (!_.size(this.props.issues)) {
-            return <div className="blankslate capped clean-background">No items</div>;
-        }
-
         const {activeTags} = this.state.tagFilter;
+        const shownCount = _.reduce(
+            [hourlyIssues, dailyIssues, weeklyIssues, monthlyIssues, issuesNoLabel],
+            (total, list) => total + _.size(list),
+            0,
+        );
 
-        return (
-            <TagFilterContext.Provider value={this.state.tagFilter}>
+        let main = <div className="blankslate capped clean-background">Loading</div>;
+        if (this.props.issues && !_.size(this.props.issues)) {
+            main = <div className="blankslate capped clean-background">No items</div>;
+        } else if (this.props.issues) {
+            main = (
                 <section className="k2-section">
                     <div className="panel-title k2-section-head">
                         <div className="k2-title-main">
-                            <h2 className="k2-title-text">Assigned issues</h2>
+                            <h2 className="k2-title-text">
+                                Assigned issues
+                                <span className="k2-title-count">{shownCount}</span>
+                            </h2>
                         </div>
                         <span className="k2-hide-label">Hide</span>
                         <FilterChip
@@ -400,54 +411,114 @@ class ListIssuesAssigned extends React.Component {
                             value={this.state.searchInputText}
                             onChange={this.applySearchFilter}
                         />
+                        <TableViewToggle tableKey="issues" text="assigned issues" />
                     </div>
-                    <div className="k2-columns">
-                        <PanelIssues
-                            title="Hourly"
-                            key="hourly"
-                            extraClass="k2-column hourly"
-                            wrapperClass="k2-column-wrapper"
-                            hideOnEmpty
-                            data={hourlyIssues}
-                        />
-                        <PanelIssues
-                            title="Daily"
-                            key="daily"
-                            extraClass="k2-column daily"
-                            wrapperClass="k2-column-wrapper"
-                            hideOnEmpty
-                            data={dailyIssues}
-                        />
-                        <PanelIssues
-                            title="Weekly"
-                            key="weekly"
-                            extraClass="k2-column weekly"
-                            wrapperClass="k2-column-wrapper"
-                            hideOnEmpty
-                            data={weeklyIssues}
-                        />
-                        <PanelIssues
-                            title="Monthly"
-                            key="monthly"
-                            extraClass="k2-column monthly"
-                            wrapperClass="k2-column-wrapper"
-                            hideOnEmpty
-                            data={monthlyIssues}
-                        />
-                    </div>
-                    {this.props.noPrioritySlot &&
-                        ReactDOM.createPortal(
-                            <PanelIssues
-                                title="No priority"
-                                key="no-priority"
-                                extraClass="no-priority mb-3"
-                                wrapperClass=""
-                                hideOnEmpty
-                                data={issuesNoLabel}
-                            />,
-                            this.props.noPrioritySlot,
-                        )}
+                    <SortableGroup
+                        groupKey="issue-columns"
+                        className="k2-columns"
+                        items={[
+                            {
+                                id: 'hourly',
+                                label: 'Hourly',
+                                node: (
+                                    <PanelIssues
+                                        title="Hourly"
+                                        extraClass="k2-column hourly"
+                                        wrapperClass=""
+                                        hideOnEmpty
+                                        data={hourlyIssues}
+                                    />
+                                ),
+                            },
+                            {
+                                id: 'daily',
+                                label: 'Daily',
+                                node: (
+                                    <PanelIssues
+                                        title="Daily"
+                                        extraClass="k2-column daily"
+                                        wrapperClass=""
+                                        hideOnEmpty
+                                        data={dailyIssues}
+                                    />
+                                ),
+                            },
+                            {
+                                id: 'weekly',
+                                label: 'Weekly',
+                                node: (
+                                    <PanelIssues
+                                        title="Weekly"
+                                        extraClass="k2-column weekly"
+                                        wrapperClass=""
+                                        hideOnEmpty
+                                        data={weeklyIssues}
+                                    />
+                                ),
+                            },
+                            {
+                                id: 'monthly',
+                                label: 'Monthly',
+                                node: (
+                                    <PanelIssues
+                                        title="Monthly"
+                                        extraClass="k2-column monthly"
+                                        wrapperClass=""
+                                        hideOnEmpty
+                                        data={monthlyIssues}
+                                    />
+                                ),
+                            },
+                        ]}
+                    />
                 </section>
+            );
+        }
+
+        return (
+            <TagFilterContext.Provider value={this.state.tagFilter}>
+                {/* The issues and the side column can trade places */}
+                <SortableGroup
+                    groupKey="layout"
+                    className="k2-layout"
+                    items={[
+                        {
+                            id: 'issues',
+                            label: 'Assigned issues',
+                            className: 'k2-main',
+                            tableKey: 'issues',
+                            node: main,
+                        },
+                        {
+                            id: 'side',
+                            label: 'Side column',
+                            className: 'k2-side-slot',
+                            node: (
+                                <SortableGroup
+                                    groupKey="side"
+                                    className="k2-side"
+                                    items={[
+                                        ...this.props.sidePanels,
+                                        {
+                                            id: 'no-priority',
+                                            label: 'No priority',
+                                            tableKey: 'issues',
+                                            node: (
+                                                <PanelIssues
+                                                    title="No priority"
+                                                    extraClass="no-priority mb-3"
+                                                    wrapperClass=""
+                                                    hideOnEmpty
+                                                    data={issuesNoLabel}
+                                                />
+                                            ),
+                                        },
+                                    ]}
+                                />
+                            ),
+                        },
+                    ]}
+                />
             </TagFilterContext.Provider>
         );
     }
