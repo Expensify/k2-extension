@@ -12,7 +12,7 @@ const REVIEW_CONFIRMATION =
 const OPTIONS = [
     {
         key: 'all-platforms',
-        label: 'Test build (all platforms)',
+        label: 'Ad hoc build: all platforms',
         workflowId: 'testBuild.yml',
         buildInputs: prUrl => ({
             APP_PULL_REQUEST_URL: prUrl,
@@ -25,7 +25,7 @@ const OPTIONS = [
     },
     {
         key: 'web-only',
-        label: 'Test build (web only)',
+        label: 'Ad hoc build: Web only',
         workflowId: 'testBuild.yml',
         buildInputs: prUrl => ({
             APP_PULL_REQUEST_URL: prUrl,
@@ -38,7 +38,7 @@ const OPTIONS = [
     },
     {
         key: 'native-skip-cache',
-        label: 'Test build (native, skip cache)',
+        label: 'Ad hoc build: iOS and Android, full rebuild (no cache)',
         workflowId: 'testBuild.yml',
         buildInputs: prUrl => ({
             APP_PULL_REQUEST_URL: prUrl,
