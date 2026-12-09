@@ -17,6 +17,9 @@ const propTypes = {
     /** All the PRs assigned to the current user */
     prs: PropTypes.objectOf(pullRequestPropTypes),
 
+    /** Check results keyed by PR ID */
+    checks: PropTypes.object,
+
     /** The preferences of the current user */
     preferences: PropTypes.shape({
         /** Whether the repo tag also shows the number of the PR */
@@ -31,6 +34,7 @@ const propTypes = {
 };
 const defaultProps = {
     prs: null,
+    checks: null,
     preferences: {},
 };
 
@@ -101,6 +105,7 @@ class ListPRsAssigned extends React.Component {
         const shouldShowPRNumbers = this.props.preferences.shouldShowPRNumbers !== false;
         const shouldGroupPRsByIssue = !!this.props.preferences.shouldGroupPRsByIssue;
         const shouldShowOpenAllButtons = this.props.preferences.showOpenAllButtons !== false;
+        const checks = this.props.checks || {};
 
         return (
             <div className="panel your-pull-requests mb-3">
@@ -169,6 +174,7 @@ class ListPRsAssigned extends React.Component {
                             <ListItemPull
                                 key={pr.id}
                                 pr={pr}
+                                check={checks[pr.id]}
                                 shouldShowNumber={shouldShowPRNumbers}
                             />
                         ))}
@@ -185,6 +191,9 @@ ListPRsAssigned.defaultProps = defaultProps;
 export default withOnyx({
     prs: {
         key: ONYXKEYS.PRS.ASSIGNED,
+    },
+    checks: {
+        key: ONYXKEYS.PRS.ASSIGNED_CHECKS,
     },
     preferences: {
         key: ONYXKEYS.PREFERENCES,

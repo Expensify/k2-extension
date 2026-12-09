@@ -6,6 +6,8 @@ import CONST from '../../CONST';
 import ActionThrottle from '../ActionThrottle';
 import getPullRequestIssueURLs from '../getPullRequestIssueURLs';
 
+const CHECK_POLL_TIMEOUT_MS = 10000;
+
 /**
  * Resolve each issue once, even when several PRs address it.
  *
@@ -46,76 +48,88 @@ function getLinkedIssues(prs) {
     );
 }
 
-function getChecks(prs, onyxKey) {
-    const checkRunPromises = _.reduce(
-        prs,
-        (finalPromiseArray, pr) => {
-            finalPromiseArray.push(
-                API.getCheckRuns(pr.repository.name, pr.headRefOid).then(response => {
-                    if (!response.data.check_runs || !response.data.check_runs.length) {
-                        return;
-                    }
-                    ReactNativeOnyx.merge(onyxKey, {
-                        [pr.id]: {
-                            checkConclusion: _.reduce(
-                                response.data.check_runs,
-                                (previousValue, currentValue) => {
-                                    if (
-                                        _.contains(CONST.IGNORED_CHECK_RUN_NAMES, currentValue.name)
-                                    ) {
-                                        return previousValue;
-                                    }
-
-                                    const conclusion = currentValue.conclusion;
-
-                                    // If any check runs are failing, mark it failed
-                                    if (conclusion === 'failure' || previousValue === 'failure') {
-                                        return 'failure';
-                                    }
-
-                                    // Check runs only get a conclusion once they complete, so any run that isn't
-                                    // completed yet means the overall result is still pending
-                                    if (
-                                        currentValue.status !== 'completed' ||
-                                        previousValue === 'pending'
-                                    ) {
-                                        return 'pending';
-                                    }
-
-                                    // If the current check run is successful, mark it success. If the previous one is
-                                    // successful, this one could only be successful or skipped, and either way, we
-                                    // want to mark the whole thing as successful
-                                    if (conclusion === 'success' || previousValue === 'success') {
-                                        return 'success';
-                                    }
-
-                                    // If the check is skipped, mark it skipped
-                                    if (conclusion === 'skipped') {
-                                        return 'skipped';
-                                    }
-
-                                    // All possible states include: action_required, cancelled, failure, neutral,
-                                    // success, skipped, stale, timed_out. We may wish to consider some of these states
-                                    // failures, such as "cancelled". If we get here, we have reached a state we have
-                                    // not handled above and therefore consider "unknown." In that case, return
-                                    // previousValue which should be set to the seed value of 'unknown'.
-                                    return previousValue;
-                                },
-                                'unknown',
-                            ),
-                        },
-                    });
-                }),
+async function getChecks(prs, onyxKey) {
+    const checks = {};
+    let failure;
+    let isCollecting = true;
+    let timeoutID;
+    const deadline = new Promise(resolve => {
+        timeoutID = setTimeout(() => {
+            isCollecting = false;
+            resolve();
+        }, CHECK_POLL_TIMEOUT_MS);
+    });
+    const requests = _.map(prs, async pr => {
+        try {
+            const {data} = await API.getCheckRuns(
+                pr.repository.owner.login,
+                pr.repository.name,
+                pr.headRefOid,
             );
-            return finalPromiseArray;
-        },
-        [],
-    );
-    return Promise.all(checkRunPromises);
+            if (!isCollecting || !data.check_runs || !data.check_runs.length) {
+                return;
+            }
+            checks[pr.id] = {
+                headRefOid: pr.headRefOid,
+                conclusion: _.reduce(
+                    data.check_runs,
+                    (previousValue, currentValue) => {
+                        if (_.contains(CONST.IGNORED_CHECK_RUN_NAMES, currentValue.name)) {
+                            return previousValue;
+                        }
+
+                        const conclusion = currentValue.conclusion;
+
+                        // If any check runs are failing, mark it failed
+                        if (conclusion === 'failure' || previousValue === 'failure') {
+                            return 'failure';
+                        }
+
+                        // Check runs only get a conclusion once they complete, so any run that isn't
+                        // completed yet means the overall result is still pending
+                        if (currentValue.status !== 'completed' || previousValue === 'pending') {
+                            return 'pending';
+                        }
+
+                        // If the current check run is successful, mark it success. If the previous one is
+                        // successful, this one could only be successful or skipped, and either way, we
+                        // want to mark the whole thing as successful
+                        if (conclusion === 'success' || previousValue === 'success') {
+                            return 'success';
+                        }
+
+                        // If the check is skipped, mark it skipped
+                        if (conclusion === 'skipped') {
+                            return 'skipped';
+                        }
+
+                        // All possible states include: action_required, cancelled, failure, neutral,
+                        // success, skipped, stale, timed_out. We may wish to consider some of these states
+                        // failures, such as "cancelled". If we get here, we have reached a state we have
+                        // not handled above and therefore consider "unknown." In that case, return
+                        // previousValue which should be set to the seed value of 'unknown'.
+                        return previousValue;
+                    },
+                    'unknown',
+                ),
+            };
+        } catch (error) {
+            if (isCollecting && !failure) {
+                failure = error;
+            }
+        }
+    });
+    await Promise.race([Promise.all(requests), deadline]);
+    clearTimeout(timeoutID);
+    // Check results belong to a commit and must never mutate the PR list.
+    await ReactNativeOnyx.set(onyxKey, checks);
+    if (failure) {
+        throw failure;
+    }
 }
 
 function getAssigned() {
-    ActionThrottle('getAssigned', () =>
+    return ActionThrottle('getAssigned', () =>
         API.getPullsByType('assignee').then(prs =>
             API.getPullsByType('author')
                 .then(authorPrs => {
@@ -134,15 +148,14 @@ function getAssigned() {
                     // that get closed and are no longer assigned
                     ReactNativeOnyx.set(ONYXKEYS.PRS.ASSIGNED, prsWithIssues);
 
-                    // Get the check-runs for each PR and then merge that information into the PR information in Onyx.
-                    return getChecks(prsWithIssues, ONYXKEYS.PRS.ASSIGNED);
+                    return getChecks(prsWithIssues, ONYXKEYS.PRS.ASSIGNED_CHECKS);
                 }),
         ),
     );
 }
 
 function getReviewing() {
-    ActionThrottle('getReviewing', () => {
+    return ActionThrottle('getReviewing', () => {
         const promises = [];
         promises.push(API.getPullsByType('review-requested'));
         promises.push(API.getPullsByType('reviewed-by'));
@@ -169,8 +182,7 @@ function getReviewing() {
             // that get closed and are no longer assigned
             ReactNativeOnyx.set(ONYXKEYS.PRS.REVIEWING, prsAuthoredByOtherUsers);
 
-            // Get the check-runs for each PR and then merge that information into the PR information in Onyx.
-            return getChecks(prsAuthoredByOtherUsers, ONYXKEYS.PRS.REVIEWING);
+            return getChecks(prsAuthoredByOtherUsers, ONYXKEYS.PRS.REVIEWING_CHECKS);
         });
     });
 }

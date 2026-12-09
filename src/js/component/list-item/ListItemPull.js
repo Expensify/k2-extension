@@ -12,17 +12,27 @@ const propTypes = {
     /** Data about the pull request being displayed */
     pr: pullRequestPropTypes,
 
+    /** The separately cached check result for this PR */
+    check: PropTypes.shape({
+        headRefOid: PropTypes.string.isRequired,
+        conclusion: PropTypes.string.isRequired,
+    }),
+
     /** Whether the repo tag also shows the number of the PR */
     shouldShowNumber: PropTypes.bool,
 };
 const defaultProps = {
     data: null,
     pr: null,
+    check: null,
     shouldShowNumber: false,
 };
 
 function ListItemPull(props) {
     const pr = props.pr || props.data;
+    const {check} = props;
+    const checkConclusion =
+        check && check.headRefOid === pr.headRefOid ? check.conclusion : pr.checkConclusion;
     const numberTag = props.shouldShowNumber && pr.number ? ` #${pr.number}` : '';
     const repoPrefix = pr.repository ? `[${pr.repository.name}${numberTag}]` : '';
 
@@ -88,9 +98,9 @@ function ListItemPull(props) {
 
                 <span className="comments">Reviews: {pr.reviews.totalCount}</span>
 
-                {pr.checkConclusion && (
-                    <span className={`github-actions-status ${pr.checkConclusion}`}>
-                        Github Actions: {pr.checkConclusion},
+                {checkConclusion && (
+                    <span className={`github-actions-status ${checkConclusion}`}>
+                        Github Actions: {checkConclusion},
                     </span>
                 )}
 
