@@ -608,6 +608,26 @@ describe('getSelectionMarkdown', () => {
     });
 });
 
+describe('isCaretAtStart', () => {
+    test('the caret is at the start only before all of the text, including inside a leading link', () => {
+        const text = document.createElement('div');
+        text.innerHTML = '<a href="https://example.com/c">Check C</a> today';
+        const link = text.querySelector('a');
+        const at = (node, offset, endOffset = offset) => {
+            const range = document.createRange();
+            range.setStart(node, offset);
+            range.setEnd(node, endOffset);
+            return TodoList.isCaretAtStart(text, range);
+        };
+
+        assert.strictEqual(at(text, 0), true);
+        assert.strictEqual(at(link.firstChild, 0), true);
+        assert.strictEqual(at(link.firstChild, 1), false);
+        assert.strictEqual(at(text.lastChild, 0), false);
+        assert.strictEqual(at(link.firstChild, 0, 5), false);
+    });
+});
+
 describe('AI chat links', () => {
     const chat = {session: SESSION, client: 'vscode', cwd: '/repo', time: '09:05'};
 

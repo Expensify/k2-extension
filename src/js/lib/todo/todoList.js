@@ -426,6 +426,21 @@ function linkify(text) {
 }
 
 /**
+ * @param {Element} element
+ * @param {Range} range
+ * @returns {Boolean} Whether the range is a caret with none of the element's text before it
+ */
+function isCaretAtStart(element, range) {
+    if (!range.collapsed) {
+        return false;
+    }
+    const before = document.createRange();
+    before.selectNodeContents(element);
+    before.setEnd(range.startContainer, range.startOffset);
+    return before.toString() === '';
+}
+
+/**
  * Writes the selected part of a task as Markdown, with its links like [App#123](https://github.com/...), so
  * copying a link pastes as a Markdown link
  *
@@ -1149,6 +1164,7 @@ export {
     getSelectionMarkdown,
     indentItems,
     insertItem,
+    isCaretAtStart,
     isHeading,
     isTask,
     linkChat,

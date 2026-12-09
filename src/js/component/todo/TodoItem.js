@@ -142,6 +142,15 @@ function TodoItem(props) {
                 false,
             );
         } else if (
+            event.key === 'Enter' &&
+            window.getSelection().rangeCount &&
+            TodoList.isCaretAtStart(textRef.current, window.getSelection().getRangeAt(0))
+        ) {
+            // Shift+Enter with the caret at the start adds a task above this one, at its indent
+            event.preventDefault();
+            saveText();
+            props.onRequestFocus(Todo.insertItem(props.previousID, '', indent), false);
+        } else if (
             event.key === 'Backspace' &&
             textRef.current.textContent === '' &&
             !textRef.current.querySelector('a')
