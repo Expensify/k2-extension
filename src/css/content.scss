@@ -1138,6 +1138,15 @@ $color-dark-yellow: #daa520;
     color: $color-black;
 }
 
+.k2-workflow-menu-note {
+    padding: 6px 12px;
+    border-bottom: 1px solid $color-neutral-light;
+    color: $color-neutral;
+    font-size: 11px;
+    line-height: 1.4;
+    white-space: normal;
+}
+
 .k2-workflow-menu-item {
     display: block;
     width: 100%;

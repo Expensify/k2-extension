@@ -6,6 +6,9 @@ import * as API from '../../lib/api';
 const APP_OWNER = 'Expensify';
 const APP_REPO = 'App';
 
+const REVIEW_CONFIRMATION =
+    'Running a workflow confirms you reviewed this pull request and verified it contains no malicious code.';
+
 const OPTIONS = [
     {
         key: 'all-platforms',
@@ -146,12 +149,13 @@ function WorkflowDispatchMenu({prUrl, variant}) {
                     event.stopPropagation();
                     setIsOpen(open => !open);
                 }}
-                title="Run an Expensify/App workflow on this PR"
+                title={REVIEW_CONFIRMATION}
             >
                 {summaryContent}
             </button>
             {isOpen && (
                 <ul className="k2-workflow-menu-panel">
+                    <li className="k2-workflow-menu-note">{REVIEW_CONFIRMATION}</li>
                     {_.map(OPTIONS, option => (
                         <li key={option.key}>
                             <button

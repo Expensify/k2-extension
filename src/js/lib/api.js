@@ -800,7 +800,6 @@ function triggerWorkflow(workflowId, options = {}) {
     const repo = options.repo || params.repo;
     const inputs = options.inputs || {
         PULL_REQUEST_URL: `https://github.com/${owner}/${repo}/pull/${params.issue_number}`,
-        REVIEWED_CODE: 'true',
     };
     return getOctokit().rest.actions.createWorkflowDispatch({
         owner,
