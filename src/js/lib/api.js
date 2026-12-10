@@ -787,19 +787,26 @@ function setCurrentIssueBody(body) {
 }
 
 /**
- * @param {String} workflow
+ * @param {String} workflowId
+ * @param {Object} [options]
+ * @param {String} [options.owner] defaults to the owner of the current page
+ * @param {String} [options.repo] defaults to the repo of the current page
+ * @param {Object} [options.inputs] defaults to the inputs for the current pull request
  * @returns {Promise}
  */
-function triggerWorkflow(workflow) {
-    const {owner, repo, issue_number} = getRequestParams();
+function triggerWorkflow(workflowId, options = {}) {
+    const params = getRequestParams();
+    const owner = options.owner || params.owner;
+    const repo = options.repo || params.repo;
+    const inputs = options.inputs || {
+        PULL_REQUEST_URL: `https://github.com/${owner}/${repo}/pull/${params.issue_number}`,
+    };
     return getOctokit().rest.actions.createWorkflowDispatch({
         owner,
         repo,
-        workflow_id: workflow,
+        workflow_id: workflowId,
         ref: 'main',
-        inputs: {
-            PULL_REQUEST_URL: `https://github.com/${owner}/${repo}/pull/${issue_number}`,
-        },
+        inputs,
     });
 }
 
