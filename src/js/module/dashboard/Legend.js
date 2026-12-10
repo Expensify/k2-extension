@@ -2,6 +2,7 @@ import React from 'react';
 import ReactNativeOnyx from 'react-native-onyx';
 import * as GitHubOAuth from '../../lib/GitHubOAuth';
 import ToggleOpenAll from '../ToggleOpenAll/Toggle';
+import ToggleTodo from '../ToggleTodo/Toggle';
 
 function Legend() {
     async function signOut() {
@@ -51,6 +52,8 @@ function Legend() {
             </a>
 
             <ToggleOpenAll />
+
+            <ToggleTodo />
 
             <br />
             <div className="issue reviewing">Under Review</div>

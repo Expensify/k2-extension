@@ -2,6 +2,7 @@ import React from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
 import {withOnyx} from 'react-native-onyx';
+import CONST from '../../CONST';
 import ONYXKEYS from '../../ONYXKEYS';
 import pullRequestPropTypes from '../../lib/pullRequestPropTypes';
 import Title from '../../component/panel-title/Title';
@@ -9,6 +10,8 @@ import ListItemPull from '../../component/list-item/ListItemPull';
 import * as PullRequests from '../../lib/actions/PullRequests';
 import * as Preferences from '../../lib/actions/Preferences';
 import openAllUrls from '../../lib/openAllUrls';
+import getPullRequestGroups from '../../lib/getPullRequestGroups';
+import getPullRequestIssueURLs from '../../lib/getPullRequestIssueURLs';
 
 const propTypes = {
     /** The number of milliseconds to refresh the data */
@@ -27,6 +30,9 @@ const propTypes = {
 
         /** Whether PRs are grouped under the issues they address */
         shouldGroupPRsByIssue: PropTypes.bool,
+
+        /** Whether PRs, or their issue groups, are sorted from Hourly to Monthly first */
+        shouldSortPRsByPriority: PropTypes.bool,
 
         /** Whether the Open All buttons are shown */
         showOpenAllButtons: PropTypes.bool,
@@ -56,38 +62,6 @@ class ListPRsAssigned extends React.Component {
         clearInterval(this.interval);
     }
 
-    /**
-     * Order groups by their most recently updated PR, with unlinked PRs last.
-     * PRs addressing multiple issues appear in each issue's group.
-     *
-     * @returns {Object[]}
-     */
-    getGroups() {
-        const prs = _.sortBy(this.props.prs, 'updatedAt').reverse();
-        const unlinkedGroup = {issue: null, prs: []};
-        if (!this.props.preferences.shouldGroupPRsByIssue) {
-            return [{issue: null, prs}];
-        }
-
-        const groups = {};
-        _.each(prs, pr => {
-            if (!_.size(pr.linkedIssues)) {
-                unlinkedGroup.prs.push(pr);
-                return;
-            }
-
-            _.each(pr.linkedIssues, issue => {
-                const key = issue.url.toLowerCase();
-                if (!groups[key]) {
-                    groups[key] = {issue, prs: []};
-                }
-                groups[key].prs.push(pr);
-            });
-        });
-
-        return [..._.values(groups), ...(unlinkedGroup.prs.length ? [unlinkedGroup] : [])];
-    }
-
     fetch() {
         PullRequests.getAssigned();
 
@@ -104,8 +78,14 @@ class ListPRsAssigned extends React.Component {
         // Defaults to true so the numbers show until the user turns them off.
         const shouldShowPRNumbers = this.props.preferences.shouldShowPRNumbers !== false;
         const shouldGroupPRsByIssue = !!this.props.preferences.shouldGroupPRsByIssue;
+        const shouldSortPRsByPriority = !!this.props.preferences.shouldSortPRsByPriority;
         const shouldShowOpenAllButtons = this.props.preferences.showOpenAllButtons !== false;
         const checks = this.props.checks || {};
+        const groups = getPullRequestGroups(
+            this.props.prs,
+            shouldGroupPRsByIssue,
+            shouldSortPRsByPriority,
+        );
 
         return (
             <div className="panel your-pull-requests mb-3">
@@ -113,6 +93,11 @@ class ListPRsAssigned extends React.Component {
                     text="Your Pull Requests"
                     count={_.size(this.props.prs) || 0}
                     onOpenAll={() => openAllUrls(this.props.prs)}
+                    planEntries={_.map(_.flatten(_.pluck(groups, 'prs'), true), pr => ({
+                        url: pr.url,
+                        title: pr.title,
+                        issueURLs: getPullRequestIssueURLs(pr),
+                    }))}
                     checkboxes={[
                         {
                             id: 'shouldShowPRNumbers',
@@ -128,6 +113,13 @@ class ListPRsAssigned extends React.Component {
                             onChange: () =>
                                 Preferences.setShouldGroupPRsByIssue(!shouldGroupPRsByIssue),
                         },
+                        {
+                            id: 'shouldSortPRsByPriority',
+                            label: 'Sort by priority',
+                            isChecked: shouldSortPRsByPriority,
+                            onChange: () =>
+                                Preferences.setShouldSortPRsByPriority(!shouldSortPRsByPriority),
+                        },
                     ]}
                 />
 
@@ -135,7 +127,7 @@ class ListPRsAssigned extends React.Component {
                     <div className="blankslate capped clean-background">Loading</div>
                 )}
 
-                {_.map(this.getGroups(), group => (
+                {_.map(groups, group => (
                     <div
                         key={group.issue ? group.issue.url : 'unlinked'}
                         className={shouldGroupPRsByIssue ? 'pr-issue-group' : undefined}
@@ -143,13 +135,30 @@ class ListPRsAssigned extends React.Component {
                         {shouldGroupPRsByIssue && (
                             <h4 className="pr-issue-group-title">
                                 {group.issue ? (
-                                    <a
-                                        href={group.issue.url}
-                                        target="_blank"
-                                        rel="noreferrer noopener"
-                                    >
-                                        {group.issue.title}
-                                    </a>
+                                    <span className="pr-issue-group-issue">
+                                        {/* Shown the same way as on the issue rows above */}
+                                        {_.map(
+                                            _.filter(_.pairs(CONST.PRIORITY_LETTERS), ([name]) =>
+                                                _.findWhere(group.issue.labels, {name}),
+                                            ),
+                                            ([name, letter]) => (
+                                                <span
+                                                    key={name}
+                                                    className={`label ${name.toLowerCase()}`}
+                                                    title={name}
+                                                >
+                                                    {letter}
+                                                </span>
+                                            ),
+                                        )}
+                                        <a
+                                            href={group.issue.url}
+                                            target="_blank"
+                                            rel="noreferrer noopener"
+                                        >
+                                            {group.issue.title}
+                                        </a>
+                                    </span>
                                 ) : (
                                     <span>No linked issue</span>
                                 )}

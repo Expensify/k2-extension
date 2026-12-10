@@ -495,12 +495,17 @@ $color-dark-yellow: #daa520;
     margin: 0;
     padding: $gutter ($gutter * 2);
 
+    .pr-issue-group-issue {
+        min-width: 0;
+    }
+
     a {
         min-width: 0;
         overflow-wrap: anywhere;
     }
 }
 
+.panel-title-actions,
 .pr-issue-group-actions {
     align-items: center;
     display: flex;
@@ -1160,4 +1165,489 @@ body.k2-page-active {
 
 body:not(.k2-page-active) .k2-dashboard-host {
     display: none;
+}
+
+// The to-do list at the top of the dashboard. Colors come from GitHub's theme variables so it follows dark mode.
+.k2-todo {
+    // The chat picker opens below a task and may reach past the panel, so the panel doesn't clip what overflows
+    // it, and its title keeps the panel's rounded corners on its own
+    overflow: visible;
+
+    > .panel-title {
+        border-radius: 8px 8px 0 0;
+    }
+
+    .k2-todo-actions {
+        align-items: center;
+        display: flex;
+        font-weight: normal;
+        gap: ($gutter * 2);
+    }
+
+    .k2-todo-body {
+        padding: ($gutter * 2);
+    }
+
+    .k2-todo-prompt {
+        color: var(--fgColor-muted, #656d76);
+        font-size: 12px;
+        margin: 0 0 $gutter;
+    }
+
+    .k2-todo-guide {
+        background: var(--bgColor-muted, #f6f8fa);
+        border: 1px solid var(--borderColor-default, #d0d7de);
+        border-radius: 6px;
+        margin-bottom: ($gutter * 2);
+        padding: ($gutter * 2);
+
+        h4 {
+            font-size: 14px;
+            margin: 0 0 $gutter;
+        }
+
+        ol {
+            margin: 0 0 ($gutter * 2);
+            padding-left: 20px;
+        }
+
+        li {
+            margin-bottom: $gutter;
+        }
+
+        code {
+            white-space: nowrap;
+        }
+
+        .k2-todo-guide-command {
+            display: block;
+            margin: 4px 0;
+            overflow-wrap: anywhere;
+            white-space: normal;
+        }
+
+        .k2-todo-guide-ok {
+            color: var(--fgColor-success, #1a7f37);
+            margin: 4px 0 0;
+        }
+
+        .k2-todo-guide-steps {
+            margin: 4px 0 0;
+        }
+
+        .k2-todo-guide-copied,
+        .k2-todo-guide-hint {
+            color: var(--fgColor-muted, #656d76);
+            font-size: 12px;
+        }
+
+        .k2-todo-guide-hint {
+            margin-left: $gutter;
+        }
+    }
+
+    .k2-todo-preview {
+        margin-bottom: ($gutter * 2);
+
+        .k2-todo-preview-help {
+            font-size: 12px;
+            margin: 0 0 $gutter;
+        }
+
+        .k2-todo-preview-actions {
+            align-items: center;
+            display: flex;
+            gap: $gutter;
+        }
+
+        .k2-todo-preview-status {
+            font-size: 12px;
+            margin-left: $gutter;
+
+            &.error {
+                color: var(--fgColor-danger, #d1242f);
+            }
+        }
+
+        pre {
+            background: var(--bgColor-muted, #f6f8fa);
+            border: 1px solid var(--borderColor-default, #d0d7de);
+            border-radius: 6px;
+            font-size: 12px;
+            margin-bottom: $gutter;
+            padding: ($gutter * 2);
+            white-space: pre-wrap;
+        }
+    }
+
+    .k2-todo-items {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+    }
+
+    // Built off screen for a moment, as the picture the browser shows under the cursor while dragging
+    .k2-todo-drag-image {
+        background: var(--bgColor-default, #fff);
+        border-radius: 6px;
+        left: -10000px;
+        position: absolute;
+        top: 0;
+    }
+
+    .k2-todo-item {
+        align-items: flex-start;
+        border-radius: 6px;
+        display: flex;
+        gap: 6px;
+        padding: 2px 4px;
+
+        &:hover {
+            background: var(--bgColor-muted, #f6f8fa);
+        }
+
+        &[data-indent='1'] {
+            margin-left: 28px;
+        }
+
+        &[data-indent='2'] {
+            margin-left: 56px;
+        }
+
+        &[data-indent='3'] {
+            margin-left: 84px;
+        }
+
+        // A section heading has no checkbox, so its name lines up with the checkboxes of the tasks below it
+        &.heading {
+            margin-top: $gutter;
+
+            .k2-todo-text {
+                font-weight: 600;
+            }
+        }
+
+        &.done .k2-todo-text {
+            color: var(--fgColor-muted, #656d76);
+            text-decoration: line-through;
+        }
+
+        // Selected rows can be dragged from anywhere, to move them together
+        &.selected,
+        &.selected:hover {
+            background: var(--bgColor-accent-muted, #ddf4ff);
+            cursor: grab;
+
+            .k2-todo-text {
+                cursor: grab;
+            }
+        }
+
+        // The item being dragged and its sub-items, which move with it
+        &.dragging {
+            opacity: 0.4;
+        }
+
+        &.drop-before {
+            box-shadow: inset 0 2px 0 var(--fgColor-accent, #0969da);
+        }
+
+        &.drop-after {
+            box-shadow: inset 0 -2px 0 var(--fgColor-accent, #0969da);
+        }
+
+        input[type='checkbox'] {
+            cursor: pointer;
+            flex: none;
+            margin: 4px 0 0;
+        }
+    }
+
+    .k2-todo-item {
+        position: relative;
+    }
+
+    // While whole rows are selected, the text selection the browser keeps in the first row is hidden
+    .k2-todo-items.selecting-rows {
+        caret-color: transparent;
+
+        ::selection {
+            background: transparent;
+        }
+    }
+
+    .k2-todo-handle,
+    .k2-todo-delete,
+    .k2-todo-link-chat {
+        color: var(--fgColor-muted, #656d76);
+        opacity: 0;
+        user-select: none;
+    }
+
+    .k2-todo-handle {
+        cursor: grab;
+        font-size: 11px;
+        padding-top: 3px;
+        width: 10px;
+    }
+
+    .k2-todo-delete {
+        background: none;
+        border: none;
+        cursor: pointer;
+        font-size: 15px;
+        line-height: 1;
+        padding: 2px 4px;
+    }
+
+    .k2-todo-item:hover,
+    .k2-todo-item:focus-within {
+        .k2-todo-handle,
+        .k2-todo-delete,
+        .k2-todo-link-chat,
+        .k2-todo-priority.unset {
+            opacity: 1;
+        }
+    }
+
+    .k2-todo-link-chat {
+        background: none;
+        border: none;
+        cursor: pointer;
+        flex: none;
+        font-size: 12px;
+        padding: 1px 4px;
+
+        &.open {
+            opacity: 1;
+        }
+    }
+
+    // Recent AI chats to link to a task, shown under the task's row
+    .k2-todo-chat-picker {
+        background: var(--overlay-bgColor, var(--bgColor-default, #fff));
+        border: 1px solid var(--borderColor-default, #d0d7de);
+        border-radius: 8px;
+        box-shadow: var(--shadow-floating-small, 0 8px 24px rgba(140, 149, 159, 0.2));
+        max-height: 360px;
+        overflow-y: auto;
+        position: absolute;
+        right: 0;
+        top: 100%;
+        width: 420px;
+        z-index: 20;
+
+        .k2-todo-chat-picker-heading {
+            border-bottom: 1px solid var(--borderColor-muted, #d8dee4);
+            font-size: 12px;
+            font-weight: 600;
+            padding: 8px 12px;
+        }
+
+        .k2-todo-chat-picker-message {
+            color: var(--fgColor-muted, #656d76);
+            font-size: 12px;
+            margin: 0;
+            padding: 8px 12px;
+        }
+
+        ul {
+            list-style: none;
+            margin: 0;
+            padding: 4px 0;
+        }
+
+        button {
+            background: none;
+            border: none;
+            color: inherit;
+            cursor: pointer;
+            display: block;
+            padding: 6px 12px;
+            text-align: left;
+            width: 100%;
+
+            &:hover:not(:disabled),
+            &:focus-visible {
+                background: var(--bgColor-muted, #f6f8fa);
+            }
+
+            &:disabled {
+                cursor: default;
+                opacity: 0.6;
+            }
+        }
+
+        .k2-todo-chat-picker-title {
+            display: block;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .k2-todo-chat-picker-details {
+            color: var(--fgColor-muted, #656d76);
+            display: block;
+            font-size: 12px;
+        }
+    }
+
+    // A native select sits invisibly over the priority badge, so clicking the badge opens the menu. The badge is
+    // at the end of the row, so a task without one doesn't look indented.
+    .k2-todo-priority {
+        flex: none;
+        min-width: 18px;
+        padding-top: 1px;
+        position: relative;
+
+        &.unset {
+            opacity: 0;
+        }
+
+        .label {
+            margin-right: 0;
+        }
+
+        select {
+            cursor: pointer;
+            inset: 0;
+            opacity: 0;
+            position: absolute;
+            width: 100%;
+        }
+    }
+
+    .k2-todo-priority-placeholder {
+        border: 1px dashed var(--borderColor-default, #d0d7de);
+        border-radius: 2em;
+        color: var(--fgColor-muted, #656d76);
+        display: inline-block;
+        font-size: 11px;
+        line-height: 16px;
+        text-align: center;
+        width: 18px;
+    }
+
+    .k2-todo-text {
+        flex: 1;
+        min-width: 0;
+        outline: none;
+        overflow-wrap: anywhere;
+
+        &:empty::before {
+            color: var(--fgColor-muted, #656d76);
+            content: 'New task';
+        }
+
+        a {
+            cursor: pointer;
+        }
+    }
+
+    .k2-todo-chat {
+        background: var(--bgColor-accent-muted, #ddf4ff);
+        border: none;
+        border-radius: 10px;
+        color: var(--fgColor-accent, #0969da);
+        cursor: pointer;
+        flex: none;
+        font-size: 12px;
+        margin-top: 1px;
+        padding: 1px 7px;
+        white-space: nowrap;
+
+        &:hover {
+            text-decoration: underline;
+        }
+
+        &.working .k2-todo-chat-dot {
+            animation: k2-todo-pulse 1.2s ease-in-out infinite;
+            background: #f5a623;
+        }
+
+        &.ready .k2-todo-chat-dot {
+            background: #34c759;
+        }
+
+        &.needs_input .k2-todo-chat-dot {
+            background: #ff3b30;
+        }
+
+        &.ready .k2-todo-chat-state,
+        &.needs_input .k2-todo-chat-state {
+            color: var(--fgColor-default, #1f2328);
+            font-weight: 600;
+        }
+    }
+
+    .k2-todo-chat-dot {
+        border-radius: 50%;
+        display: inline-block;
+        height: 7px;
+        margin-right: 5px;
+        vertical-align: 1px;
+        width: 7px;
+    }
+
+    .k2-todo-chat-state,
+    .k2-todo-chat-subagents {
+        color: var(--fgColor-muted, #656d76);
+        margin-left: 4px;
+    }
+
+    .k2-todo-add {
+        margin-bottom: $gutter;
+        width: 100%;
+    }
+
+    .k2-todo-done-heading {
+        border-top: 1px solid var(--borderColor-default, #d0d7de);
+        color: var(--fgColor-muted, #656d76);
+        font-size: 12px;
+        margin: ($gutter * 2) 0 $gutter;
+        padding-top: $gutter;
+        text-transform: uppercase;
+    }
+
+    // The name of the section that finished tasks belong to, shown in the Done section. It lines up with the
+    // checkboxes (row padding plus the drag handle column), like section headings in the list.
+    .k2-todo-done-group {
+        color: var(--fgColor-muted, #656d76);
+        font-weight: 600;
+        margin-top: $gutter;
+        padding: 2px 4px 0 20px;
+    }
+
+    .k2-todo-footer {
+        color: var(--fgColor-muted, #656d76);
+        font-size: 11px;
+        margin-top: $gutter;
+    }
+}
+
+@keyframes k2-todo-pulse {
+    50% {
+        opacity: 0.25;
+    }
+}
+
+// Shown on hover so the issue and PR lists stay quiet
+.k2-add-to-plan {
+    font-size: 11px;
+    margin: 0 ($gutter * 2) 0 $gutter;
+    opacity: 0;
+
+    &.in-plan {
+        color: var(--fgColor-muted, #656d76) !important;
+        text-decoration: none !important;
+    }
+}
+
+.panel-item:hover .k2-add-to-plan,
+.k2-add-to-plan:focus {
+    opacity: 1;
+}
+
+.panel-item > .k2-add-to-plan {
+    float: right;
 }

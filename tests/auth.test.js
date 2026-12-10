@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const {registerHooks} = require('node:module');
+const {extname} = require('node:path');
 const {beforeEach, test} = require('node:test');
 
 let storage = {};
@@ -30,7 +31,7 @@ globalThis.chrome = {
 // Resolve the extensionless imports normally handled by Webpack.
 const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
-        if (specifier.startsWith('./') && !specifier.endsWith('.js')) {
+        if (/^\.\.?\//.test(specifier) && !extname(specifier)) {
             return {...nextResolve(`${specifier}.js`, context), format: 'module'};
         }
         return nextResolve(specifier, context);

@@ -544,14 +544,43 @@ query($owner:String!, $repo:String!, $number:Int!, $cursor:String) {
 }
 
 /**
- * @param {String} url A GitHub issue URL
- * @returns {Promise<Object>}
+ * Looks up GitHub issues and PRs in one request: each one's title, URL and labels, and for a PR also its body and
+ * the issues it closes, since its priority comes from the issues it addresses.
+ *
+ * @param {String[]} urls
+ * @returns {Promise<Array<Object|null>>} GitHub's issue or PR for each URL, or null for one the user can't see
  */
-function getIssueByURL(url) {
-    const [, owner, repo, , issueNumber] = new URL(url).pathname.split('/');
+function getIssuesAndPullRequests(urls) {
+    const fields = `
+        ... on Issue { title url labels(first: 50) { nodes { name } } }
+        ... on PullRequest {
+            title
+            url
+            body
+            closingIssuesReferences(first: 10) { nodes { url labels(first: 50) { nodes { name } } } }
+        }`;
+    // GitHub's resource(url:) lookup is case-sensitive, so look each one up by its repository and number instead
+    const lookups = _.map(urls, (url, index) => {
+        const [, owner, repo, , number] = new URL(url).pathname.split('/');
+        return `r${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) {
+            issueOrPullRequest(number: ${Number(number)}) { ${fields} }
+        }`;
+    });
     return getOctokit()
-        .rest.issues.get({owner, repo, issue_number: Number(issueNumber)})
-        .then(response => ({title: response.data.title, url: response.data.html_url}));
+        .graphql(`query { ${lookups.join('\n')} }`)
+        .catch(error => {
+            // GitHub answers the URLs it can resolve and reports the others, like private repos, as errors
+            if (error.data) {
+                return error.data;
+            }
+            throw error;
+        })
+        .then(data =>
+            _.map(urls, (url, index) => {
+                const repository = data[`r${index}`];
+                return (repository && repository.issueOrPullRequest) || null;
+            }),
+        );
 }
 
 function getCheckRuns(owner, repo, headSHA) {
@@ -938,7 +967,7 @@ export {
     getMilestones,
     getCurrentUser,
     getPullsByType,
-    getIssueByURL,
+    getIssuesAndPullRequests,
     getCurrentIssueDescription,
     getCurrentIssuePullRequests,
     setCurrentIssueBody,

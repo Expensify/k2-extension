@@ -89,6 +89,20 @@ function setShowOpenAllButtons(value) {
 /**
  * @param {Boolean} value
  */
+function setShowTodo(value) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {showTodo: value});
+}
+
+/**
+ * Records that the user closed the to-do list's getting-started guide, so it no longer opens on its own
+ */
+function dismissTodoGuide() {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {todoGuideDismissed: true});
+}
+
+/**
+ * @param {Boolean} value
+ */
 function setShouldShowPRNumbers(value) {
     ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {shouldShowPRNumbers: value});
 }
@@ -100,6 +114,13 @@ function setShouldGroupPRsByIssue(value) {
     ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {shouldGroupPRsByIssue: value});
 }
 
+/**
+ * @param {Boolean} value
+ */
+function setShouldSortPRsByPriority(value) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {shouldSortPRsByPriority: value});
+}
+
 export {
     getLegacyGitHubAuth,
     clearLegacyGitHubAuth,
@@ -109,6 +130,9 @@ export {
     setAutoLoadMoreComments,
     getShowOpenAllButtons,
     setShowOpenAllButtons,
+    dismissTodoGuide,
+    setShowTodo,
     setShouldShowPRNumbers,
     setShouldGroupPRsByIssue,
+    setShouldSortPRsByPriority,
 };

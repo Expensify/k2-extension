@@ -1,6 +1,9 @@
+import _ from 'underscore';
 import * as messenger from './lib/messenger';
 import * as GitHubOAuth from './lib/GitHubOAuth';
 import ksBrowser from './lib/browser';
+import sendToChronos from './lib/sendToChronos';
+import CONST from './CONST';
 
 let inflightRefreshPromise = null;
 
@@ -225,6 +228,79 @@ async function migrateLegacyAuth(request) {
     return {success: true, ...getAuthState(legacyAuthData)};
 }
 
+// The local companion that reports AI chat activity for the to-do list, see companion/README.md
+const COMPANION_URL = 'http://127.0.0.1:4767';
+
+/**
+ * @param {String} feature companion or chronos
+ * @returns {Promise<Boolean>}
+ */
+function hasPermission(feature) {
+    return Promise.resolve(
+        ksBrowser.permissions.contains({origins: CONST.TODO_OPTIONAL_ORIGINS[feature]}),
+    ).catch(() => false);
+}
+
+/**
+ * Calls the to-do companion. The custom header keeps web pages from calling it, since they can't send it
+ * without a CORS preflight the companion never approves.
+ *
+ * @param {String} path
+ * @param {Object} [body] Sent as JSON in a POST
+ * @returns {Promise<Object>}
+ */
+function callCompanion(path, body) {
+    return fetch(`${COMPANION_URL}${path}`, {
+        method: body ? 'POST' : 'GET',
+        headers: {'X-K2-Todo': '1', 'Content-Type': 'application/json'},
+        body: body ? JSON.stringify(body) : undefined,
+    }).then(response => {
+        if (!response.ok) {
+            throw new Error(`Companion responded ${response.status}`);
+        }
+        return response.json();
+    });
+}
+
+const GITHUB_ITEM_URL =
+    /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)(?=$|[/?#])/i;
+
+/**
+ * Switches to a tab that's already open on a GitHub issue or PR, preferring one in the sender's window, or opens
+ * the link in a new tab next to the sender. GitHub serves a PR at its issue URL too, so either URL matches, as
+ * does any page of it, like a PR's Files tab.
+ *
+ * @param {String} url
+ * @param {Object} [senderTab]
+ */
+async function openGitHubLink(url, senderTab) {
+    const getKey = tabURL => {
+        const match = (tabURL || '').match(GITHUB_ITEM_URL);
+        return match ? `${match[1].toLowerCase()}#${match[2]}` : null;
+    };
+    const key = getKey(url);
+    const tabs = await ksBrowser.tabs.query({url: '*://github.com/*'});
+    const openTabs = _.filter(tabs, tab => key && getKey(tab.url) === key);
+    const tab =
+        _.find(openTabs, openTab => senderTab && openTab.windowId === senderTab.windowId) ||
+        openTabs[0];
+    if (tab) {
+        await ksBrowser.tabs.update(tab.id, {active: true});
+        await ksBrowser.windows.update(tab.windowId, {focused: true});
+        return;
+    }
+    await ksBrowser.tabs.create(
+        senderTab
+            ? {
+                  url,
+                  windowId: senderTab.windowId,
+                  index: senderTab.index + 1,
+                  openerTabId: senderTab.id,
+              }
+            : {url},
+    );
+}
+
 // Start navigation event publisher
 messenger.startNavEventPublisher();
 
@@ -265,6 +341,64 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
             });
 
         // Let the runtime know we'll send a response asynchronously
+        return true;
+    }
+
+    if (request.action === 'todo-companion-events') {
+        hasPermission('companion').then(isAllowed => {
+            if (!isAllowed) {
+                sendResponse({isOnline: false, needsPermission: true});
+                return;
+            }
+            callCompanion(`/api/events?after=${request.after === null ? '' : request.after}`)
+                .then(result => sendResponse({isOnline: true, ...result}))
+                .catch(() => sendResponse({isOnline: false}));
+        });
+        return true;
+    }
+
+    if (request.action === 'todo-companion-list') {
+        callCompanion('/api/list', {items: request.items})
+            .then(() => sendResponse({isOnline: true}))
+            .catch(() => sendResponse({isOnline: false}));
+        return true;
+    }
+
+    if (request.action === 'todo-companion-chats') {
+        callCompanion('/api/chats')
+            .then(sendResponse)
+            .catch(() => sendResponse(null));
+        return true;
+    }
+
+    if (request.action === 'request-permission') {
+        if (!CONST.TODO_OPTIONAL_ORIGINS[request.feature]) {
+            return false;
+        }
+        ksBrowser.tabs.create({
+            url: ksBrowser.runtime.getURL(`permissions.html?for=${request.feature}`),
+        });
+        sendResponse({success: true});
+        return false;
+    }
+
+    if (request.action === 'open-github-link') {
+        openGitHubLink(request.url, sender.tab)
+            .then(() => sendResponse({success: true}))
+            .catch(error => sendResponse({success: false, error: error.message}));
+        return true;
+    }
+
+    if (request.action === 'send-10am') {
+        hasPermission('chronos').then(isAllowed => {
+            if (!isAllowed) {
+                sendResponse({success: false, needsPermission: true});
+                return;
+            }
+            sendToChronos(request.html)
+                .then(sendResponse)
+                .catch(error => sendResponse({success: false, error: error.message}));
+        });
         return true;
     }
 
