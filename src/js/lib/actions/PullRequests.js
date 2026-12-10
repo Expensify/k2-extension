@@ -128,63 +128,75 @@ async function getChecks(prs, onyxKey) {
     }
 }
 
-function getAssigned() {
-    return ActionThrottle('getAssigned', () =>
-        API.getPullsByType('assignee').then(prs =>
-            API.getPullsByType('author')
-                .then(authorPrs => {
-                    _.each(authorPrs, authorPr => {
-                        if (authorPr.assignees.nodes.length > 0) {
-                            return;
-                        }
+function getAssigned(shouldForce = false) {
+    return ActionThrottle(
+        'getAssigned',
+        () =>
+            API.getPullsByType('assignee').then(prs =>
+                API.getPullsByType('author')
+                    .then(authorPrs => {
+                        _.each(authorPrs, authorPr => {
+                            if (authorPr.assignees.nodes.length > 0) {
+                                return;
+                            }
 
-                        // eslint-disable-next-line no-param-reassign
-                        prs[authorPr.id] = authorPr;
-                    });
-                    return getLinkedIssues(prs);
-                })
-                .then(prsWithIssues => {
-                    // Always use set() here because there is no way to remove issues from Onyx
-                    // that get closed and are no longer assigned
-                    ReactNativeOnyx.set(ONYXKEYS.PRS.ASSIGNED, prsWithIssues);
+                            // eslint-disable-next-line no-param-reassign
+                            prs[authorPr.id] = authorPr;
+                        });
+                        return getLinkedIssues(prs);
+                    })
+                    .then(prsWithIssues => {
+                        // Always use set() here because there is no way to remove issues from Onyx
+                        // that get closed and are no longer assigned
+                        ReactNativeOnyx.set(ONYXKEYS.PRS.ASSIGNED, prsWithIssues);
 
-                    return getChecks(prsWithIssues, ONYXKEYS.PRS.ASSIGNED_CHECKS);
-                }),
-        ),
+                        return getChecks(prsWithIssues, ONYXKEYS.PRS.ASSIGNED_CHECKS);
+                    }),
+            ),
+        shouldForce,
     );
 }
 
-function getReviewing() {
-    return ActionThrottle('getReviewing', () => {
-        const promises = [];
-        promises.push(API.getPullsByType('review-requested'));
-        promises.push(API.getPullsByType('reviewed-by'));
+function getReviewing(shouldForce = false) {
+    return ActionThrottle(
+        'getReviewing',
+        () => {
+            const promises = [];
+            promises.push(API.getPullsByType('review-requested'));
+            promises.push(API.getPullsByType('reviewed-by'));
 
-        return Promise.all(promises).then(values => {
-            const reviewRequested = _.mapObject(values[0], pr => ({
-                ...pr,
-                isReviewRequested: true,
-            }));
-            const reviewedBy = _.mapObject(values[1], pr => ({...pr, isReviewRequested: false}));
-            const allPRs = {
-                ...reviewedBy,
-                ...reviewRequested,
-            };
+            return Promise.all(promises).then(values => {
+                const reviewRequested = _.mapObject(values[0], pr => ({
+                    ...pr,
+                    isReviewRequested: true,
+                }));
+                const reviewedBy = _.mapObject(values[1], pr => ({
+                    ...pr,
+                    isReviewRequested: false,
+                }));
+                const allPRs = {
+                    ...reviewedBy,
+                    ...reviewRequested,
+                };
 
-            const currentUser = API.getCurrentUser();
-            const prsAuthoredByOtherUsers = _.chain(allPRs)
-                .reject(pr => pr.author.login === currentUser)
-                .reject(pr => _.any(pr.assignees.nodes, assignee => assignee.login === currentUser))
-                .indexBy('id')
-                .value();
+                const currentUser = API.getCurrentUser();
+                const prsAuthoredByOtherUsers = _.chain(allPRs)
+                    .reject(pr => pr.author.login === currentUser)
+                    .reject(pr =>
+                        _.any(pr.assignees.nodes, assignee => assignee.login === currentUser),
+                    )
+                    .indexBy('id')
+                    .value();
 
-            // Always use set() here because there is no way to remove issues from Onyx
-            // that get closed and are no longer assigned
-            ReactNativeOnyx.set(ONYXKEYS.PRS.REVIEWING, prsAuthoredByOtherUsers);
+                // Always use set() here because there is no way to remove issues from Onyx
+                // that get closed and are no longer assigned
+                ReactNativeOnyx.set(ONYXKEYS.PRS.REVIEWING, prsAuthoredByOtherUsers);
 
-            return getChecks(prsAuthoredByOtherUsers, ONYXKEYS.PRS.REVIEWING_CHECKS);
-        });
-    });
+                return getChecks(prsAuthoredByOtherUsers, ONYXKEYS.PRS.REVIEWING_CHECKS);
+            });
+        },
+        shouldForce,
+    );
 }
 
 /**

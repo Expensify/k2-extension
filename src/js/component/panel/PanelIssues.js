@@ -12,6 +12,7 @@ import _ from 'underscore';
 import PropTypes from 'prop-types';
 import {withOnyx, useOnyx} from 'react-native-onyx';
 import Title from '../panel-title/Title';
+import IssueTableHead from '../table-head/IssueTableHead';
 import IssuePropTypes from '../list-item/IssuePropTypes';
 import ListItemIssue from '../list-item/ListItemIssue';
 import ONYXKEYS from '../../ONYXKEYS';
@@ -223,7 +224,9 @@ function PanelIssues(props) {
                     text={props.title}
                     count={_.size(filteredData) || 0}
                     onOpenAll={() => openAllUrls(filteredData)}
+                    collapseKey={`issues-${props.title}`}
                 />
+                <IssueTableHead />
                 {!_.size(filteredData) ? (
                     <div className="blankslate capped clean-background">No items</div>
                 ) : (
@@ -240,14 +243,7 @@ function PanelIssues(props) {
                         </SortableContext>
                         <DragOverlay>
                             {activeIssue ? (
-                                <div
-                                    style={{
-                                        lineHeight: 1.2,
-                                        background: '#fff',
-                                        opacity: 1,
-                                        boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
-                                    }}
-                                >
+                                <div className="k2-drag-overlay">
                                     <ListItemIssue issue={activeIssue} />
                                 </div>
                             ) : null}

@@ -21,10 +21,6 @@ $color-light-blue: #12a4d5;
 $color-darker-green: #2cb528;
 $color-dark-yellow: #daa520;
 
-.owner {
-    color: $color-dark-yellow !important;
-}
-
 .k2dashboard,
 .passwordform {
     max-width: min(1680px, calc(100vw - 100px));
@@ -34,6 +30,228 @@ $color-dark-yellow: #daa520;
 
 .passwordform {
     max-width: 1000px;
+}
+
+.k2dashboard {
+    box-sizing: border-box;
+    font-size: 14px;
+    line-height: 1.45;
+    margin-top: 0;
+    max-width: 1360px;
+    padding: 28px 32px 40px;
+
+    .issueList,
+    .k2-sections {
+        display: flex;
+        flex-direction: column;
+        gap: 28px;
+    }
+
+    .k2-chip:focus-visible,
+    .k2-btn:focus-visible,
+    .k2-search:focus-visible,
+    .k2-open-all:focus-visible {
+        outline: 2px solid #03d47c;
+        outline-offset: 2px;
+    }
+}
+
+.k2-toolbar {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.k2-brand {
+    align-items: center;
+    display: flex;
+    flex: 1 1 200px;
+    gap: 12px;
+}
+
+.k2-brand-mark {
+    align-items: center;
+    background: #03d47c;
+    border-radius: 9px;
+    color: #04130c;
+    display: flex;
+    font-size: 15px;
+    font-weight: 700;
+    height: 36px;
+    justify-content: center;
+    width: 36px;
+}
+
+.k2-brand-title {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    margin: 0;
+}
+
+.k2-chip {
+    background: transparent;
+    border: 1px solid var(--borderColor-default, #d1d9e0);
+    border-radius: 22px;
+    color: var(--fgColor-muted, #59636e);
+    cursor: pointer;
+    font-size: 13px;
+    min-height: 28px;
+    padding: 0 10px;
+
+    &[aria-pressed='true'] {
+        background: var(--bgColor-success-muted, #dafbe1);
+        border-color: var(--borderColor-success-muted, #4ac26b);
+        color: var(--fgColor-success, #1a7f37);
+    }
+}
+
+.k2-btn {
+    align-items: center;
+    background: transparent;
+    border: 1px solid var(--borderColor-default, #d1d9e0);
+    border-radius: 8px;
+    color: var(--fgColor-default, #1f2328);
+    cursor: pointer;
+    display: inline-flex;
+    font-size: 14px;
+    min-height: 32px;
+    padding: 0 12px;
+
+    &:hover {
+        text-decoration: none;
+    }
+    &:disabled {
+        cursor: default;
+        opacity: 0.6;
+    }
+    &.k2-btn-primary {
+        background: #03d47c;
+        border-color: transparent;
+        color: #04130c;
+        font-weight: 600;
+    }
+    &.k2-btn-quiet {
+        color: var(--fgColor-muted, #59636e);
+        padding: 0 10px;
+    }
+}
+
+.k2-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.k2-hide-label {
+    color: var(--fgColor-muted, #59636e);
+    font-weight: 400;
+}
+
+// One flex item, so the label and its pills move to the next line together
+.k2-only-group {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-end;
+}
+
+.k2-search {
+    background: var(--bgColor-default, #ffffff);
+    border: 1px solid var(--borderColor-default, #d1d9e0);
+    border-radius: 8px;
+    box-sizing: border-box;
+    color: var(--fgColor-default, #1f2328);
+    flex: 0 1 220px;
+    font-size: 14px;
+    font-weight: 400;
+    min-height: 32px;
+    padding: 0 10px;
+}
+
+.k2-layout {
+    align-items: flex-start;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 24px;
+}
+
+// The side column wraps below the issues once they would get narrower than 560px
+.k2-main {
+    flex: 999 1 560px;
+    min-width: 0;
+}
+
+.k2-side-slot {
+    flex: 1 1 340px;
+    min-width: 0;
+}
+
+.k2-columns {
+    align-items: flex-start;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+
+.k2-columns > .k2-sortable-panel {
+    flex: 1 1 270px;
+    min-width: 0;
+
+    // A minimized column shrinks to a strip so the other columns get its width
+    &:has(.k2-collapsed) {
+        flex: 0 0 auto;
+    }
+}
+
+.k2-sortable-panel {
+    // A panel with nothing to show renders nothing, and its wrapper must not hold a gap open
+    &:empty {
+        display: none;
+    }
+}
+
+// What is being dragged follows the pointer in an overlay. Its own element stays in the list,
+// emptied, to mark where it will land.
+.k2dashboard .k2-placeholder {
+    background: var(--bgColor-accent-muted, #ddf4ff);
+    border-radius: 12px;
+    outline: 2px dashed var(--borderColor-accent-emphasis, #0969da);
+    outline-offset: -2px;
+
+    > * {
+        visibility: hidden;
+    }
+}
+
+.k2-panel-overlay {
+    background: var(--bgColor-default, #ffffff);
+    border: 1px solid var(--borderColor-default, #d1d9e0);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    color: var(--fgColor-default, #1f2328);
+    cursor: grabbing;
+    display: inline-block;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 8px 12px;
+}
+
+// Panels are dragged by their header
+.k2dashboard .k2-sortable-panel .panel-title {
+    cursor: grab;
+    user-select: none;
+}
+
+.k2-drag-overlay {
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+
+    .panel-item {
+        margin: 0;
+    }
 }
 
 .passwordform.k2-passwordform {
@@ -358,56 +576,121 @@ $color-dark-yellow: #daa520;
         margin: 8px 0 4px;
     }
 }
-.panel {
-    border: 1px solid $color-neutral-light;
-    border-radius: 8px;
+.k2dashboard .panel {
+    background: var(--bgColor-muted, #f6f8fa);
+    border: 1px solid var(--borderColor-default, #{$color-neutral-light});
+    border-radius: 12px;
     overflow: hidden;
-    &.hourly {
-        .label {
-            display: none;
+    padding-bottom: 8px;
+
+    &.k2-column {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 14px;
+
+        &:has(> .k2-collapsed) {
+            padding: 14px 10px;
+        }
+
+        // A long column scrolls inside itself so the columns beside it stay in view
+        max-height: max(480px, calc(100vh - 140px));
+        overflow-y: auto;
+
+        > .panel-title:not(.k2-collapsed) {
+            background: var(--bgColor-muted, #f6f8fa);
+            // Covers the top padding of the column too, so cards do not show above the header while scrolling
+            margin: -14px 0 0;
+            padding: 14px 0 0;
+            position: sticky;
+            top: -14px;
+            z-index: 2;
         }
 
         .panel-title {
-            background-color: $color-alert;
-            color: $color-white;
+            padding: 0;
+        }
+        .k2-open-all {
+            font-size: 13px;
+            min-height: 28px;
+            padding: 0 10px;
+        }
+        .panel-item {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin: 0;
+        }
+        .k2-issue-tags {
+            margin-top: 0;
         }
     }
-    &.daily {
-        .label {
-            display: none;
-        }
 
-        .panel-title {
-            background-color: $color-orange;
-            color: $color-white;
-        }
-    }
-    &.weekly {
-        .label {
-            display: none;
-        }
+    // The review list is one surface with divided rows instead of cards
+    &.k2-rows {
+        padding: 0;
 
-        .panel-title {
-            background-color: $color-green;
-            color: $color-white;
+        .panel-item {
+            align-items: center;
+            background: none;
+            border: none;
+            border-bottom: 1px solid var(--borderColor-muted, #{$color-neutral-light});
+            border-radius: 0;
+            gap: 8px 16px;
+            margin: 0;
+            padding: 10px 16px;
+
+            &:last-child {
+                border-bottom: none;
+            }
+        }
+        .panel-item-meta {
+            column-gap: 16px;
+            margin-top: 0;
+        }
+        .k2-pr-info {
+            flex: 0 0 250px;
+            text-align: right;
         }
     }
+
+    &.hourly,
+    &.daily,
+    &.weekly,
     &.monthly {
         .label {
             display: none;
         }
 
-        .panel-title {
-            background-color: $color-purple;
+        // The priority color moves from the whole header bar to a badge in front of the title
+        .k2-title-text::before {
+            border-radius: 50%;
             color: $color-white;
+            display: inline-block;
+            font-size: 12px;
+            font-weight: 700;
+            height: 22px;
+            line-height: 22px;
+            margin-right: 8px;
+            text-align: center;
+            width: 22px;
         }
     }
-    &.no-priority,
-    &.your-pull-requests,
-    &.waq {
-        .panel-title {
-            color: $color-black;
-        }
+    &.hourly .k2-title-text::before {
+        background-color: $color-alert;
+        content: 'H';
+    }
+    &.daily .k2-title-text::before {
+        background-color: $color-orange;
+        content: 'D';
+    }
+    &.weekly .k2-title-text::before {
+        background-color: $color-green;
+        content: 'W';
+    }
+    &.monthly .k2-title-text::before {
+        background-color: $color-purple;
+        content: 'M';
     }
 }
 .label {
@@ -450,15 +733,57 @@ $color-dark-yellow: #daa520;
 }
 
 .panel-title {
-    background: $color-neutral-lighter;
-    font-size: 14px;
+    align-items: center;
+    color: var(--fgColor-default, #1f2328);
+    display: flex;
+    gap: 8px;
     margin: 0px;
-    padding: $gutter ($gutter * 2);
+    padding: ($gutter * 2) 12px 2px;
 
-    &.panel-title-with-actions {
+    .k2-title-main {
+        flex: 1;
+        min-width: 0;
+    }
+    .k2-title-text {
+        font-size: 14px;
+        font-weight: 600;
+        margin: 0;
+    }
+    .k2-title-count {
+        color: var(--fgColor-muted, #59636e);
+        font-weight: 400;
+        margin-left: 6px;
+    }
+    .k2-title-options {
         display: flex;
-        align-items: center;
-        justify-content: space-between;
+        flex-wrap: wrap;
+    }
+
+    // Section headings sit above their panel and carry the filters
+    &.k2-section-head {
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: flex-end;
+        padding: 0;
+
+        .k2-title-main {
+            flex: 1 1 160px;
+        }
+        .k2-title-text {
+            font-size: 16px;
+        }
+    }
+    &.k2-section-head .k2-open-all,
+    .k2-column > & .k2-open-all {
+        background: var(--bgColor-default, #ffffff);
+        border: 1px solid var(--borderColor-default, #d1d9e0);
+        border-radius: 8px;
+        box-shadow: none;
+        color: var(--fgColor-default, #1f2328);
+        font-size: 14px;
+        font-weight: 400;
+        min-height: 32px;
+        padding: 0 10px;
     }
 }
 
@@ -466,7 +791,7 @@ $color-dark-yellow: #daa520;
     display: inline-block;
     font-size: 12px;
     font-weight: normal;
-    margin-left: ($gutter * 2);
+    margin-right: ($gutter * 2);
     white-space: nowrap;
 
     input[type='checkbox'] {
@@ -476,86 +801,84 @@ $color-dark-yellow: #daa520;
 }
 
 .pr-issue-group {
-    margin-top: ($gutter * 2);
-
-    .panel-item {
-        border-left: 2px solid $color-neutral-light;
-        margin-left: ($gutter * 2);
-    }
+    margin-top: 12px;
 }
 
+// One muted line per group: the PR cards below it carry the detail
 .pr-issue-group-title {
     align-items: baseline;
-    background-color: $color-neutral-lighter;
-    color: rgb(48, 54, 61);
+    color: var(--fgColor-muted, #59636e);
     display: flex;
-    font-size: inherit;
-    gap: ($gutter * 2);
-    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 400;
+    gap: 6px;
     margin: 0;
-    padding: $gutter ($gutter * 2);
+    padding: 0 12px;
 
-    a {
+    a,
+    .pr-issue-group-none {
+        color: var(--fgColor-default, #1f2328);
+        flex: 1;
         min-width: 0;
-        overflow-wrap: anywhere;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .pr-issue-group + & {
+        margin-top: 12px;
     }
 }
 
 .pr-issue-group-actions {
-    align-items: center;
     display: flex;
     flex-shrink: 0;
-    gap: $gutter;
+    gap: 6px;
+
+    .btn-link {
+        font-size: 12px;
+    }
 }
 
-// The group header keeps a light background in every theme, so the counter needs dark text
-// that beats GitHub's own `.Counter` colors.
-.pr-issue-group-title .Counter.pr-issue-group-count {
-    background-color: $color-neutral-light;
-    color: rgb(48, 54, 61);
-    white-space: nowrap;
-}
-
-.panel-item {
-    border-top: 1px solid $color-neutral-light;
+.k2dashboard .panel-item {
+    background: var(--bgColor-default, #{$color-white});
+    border: 1px solid var(--borderColor-muted, #{$color-neutral-light});
+    border-radius: 8px;
     display: block;
-    padding: 4px 8px;
+    margin: 8px 8px 0;
+    padding: 10px 12px;
     .AvatarStack {
         display: inline-block !important;
         float: right !important;
         top: -5px;
     }
     &.reviewed {
-        color: $color-neutral-light !important;
-        .issue,
-        .panel-item-meta {
-            color: $color-neutral-light !important;
+        opacity: 0.55;
+    }
+    // Title on the left, state on the right. The 340px basis makes the state wrap under the title in the side column
+    &.k2-pr {
+        align-items: baseline;
+        column-gap: 16px;
+        display: flex;
+        flex-wrap: wrap;
+
+        .issue {
+            flex: 1 1 340px;
+            min-width: 0;
         }
-        .github-actions-status,
-        .mergeable-state {
-            color: color.mix($color-neutral-light, $color-dark-yellow, 75%) !important;
-            &.success,
-            &.MERGEABLE:not(.CHANGES_REQUESTED):not(.REVIEW_REQUIRED) {
-                color: color.mix($color-neutral-light, $color-darker-green, 75%) !important;
-            }
-            &.failure,
-            &.CONFLICTING,
-            &.CHANGES_REQUESTED {
-                color: color.mix($color-neutral-light, $color-alert, 75%) !important;
-            }
+        .panel-item-meta {
+            margin-top: 4px;
         }
     }
 }
 
 .panel-item-meta {
-    color: $color-neutral;
-    font-size: 10px;
-    float: right;
-    & > span,
-    & > a,
-    .octicon {
-        padding-right: $gutter;
-    }
+    align-items: center;
+    color: var(--fgColor-muted, #{$color-neutral});
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: ($gutter * 2);
+    font-size: 12px;
+    margin-top: 6px;
 }
 
 .panel-footer {
@@ -563,48 +886,352 @@ $color-dark-yellow: #daa520;
     border-top: 1px solid $color-neutral-light;
 }
 
-.issue {
-    line-height: 1em;
+.k2dashboard .issue {
+    color: var(--fgColor-default, #1f2328);
+    font-weight: 500;
+    line-height: 1.35;
 
     &:hover {
+        color: var(--fgColor-accent, #0969da);
         text-decoration: none;
     }
-    // define before overdue so overdue issues will still appears red, since
-    // issue erosion still happens for "held issues"
-    &.help-wanted,
-    &.challenge-sent,
-    &.hold,
-    &.nonowner {
-        color: color.adjust($color-neutral-light, $lightness: -20%) !important;
-        .issue-link {
-            color: color.adjust($color-neutral-light, $lightness: -20%) !important;
-        }
-        .label {
-            background-color: color.adjust($color-neutral-light, $lightness: -20%) !important;
-        }
+    // Only show the alert icon if the item is overdue
+    &.overdue .octicon-alert {
+        display: inline;
     }
-    &.planning {
-        color: $color-dark-yellow !important;
+}
+
+.k2-issue-tags {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.k2-status {
+    align-items: center;
+    color: var(--fgColor-muted, #656d76);
+    display: inline-flex;
+    font-size: 12px;
+    font-weight: 500;
+    gap: 6px;
+    margin-right: 4px;
+    white-space: nowrap;
+
+    &::before {
+        background-color: currentColor;
+        border-radius: 50%;
+        content: '';
+        height: 8px;
+        width: 8px;
     }
     &.overdue {
-        color: $color-alert !important;
-        // Only show the alert icon if the item is overdue
-        .octicon-alert {
-            display: inline;
-        }
+        color: var(--fgColor-danger, #{$color-alert});
     }
     &.reviewing {
-        color: $color-neutral-light !important;
-        .issue-link {
-            color: $color-neutral-light !important;
-        }
-        .label {
-            background-color: $color-neutral-light !important;
+        color: var(--fgColor-accent, #0969da);
+    }
+    &.planning {
+        color: var(--fgColor-attention, #9a6700);
+    }
+    &.help-wanted {
+        color: var(--fgColor-success, #1a7f37);
+    }
+}
+
+.k2-tag {
+    border: 1px solid var(--borderColor-default, #d0d7de);
+    border-radius: 10px;
+    color: var(--fgColor-default, #1f2328);
+    font-size: 12px;
+    line-height: 18px;
+    padding: 0 7px;
+    white-space: nowrap;
+}
+
+.k2-tag-button {
+    cursor: pointer;
+    font-family: inherit;
+
+    &.k2-tag {
+        background: none;
+    }
+    &.k2-status {
+        background: none;
+        border: none;
+        padding: 0;
+    }
+    &:hover {
+        text-decoration: underline;
+    }
+    &.k2-tag[aria-pressed='true'] {
+        background: var(--bgColor-success-muted, #dafbe1);
+        border-color: var(--borderColor-success-muted, #4ac26b);
+        color: var(--fgColor-success, #1a7f37);
+    }
+    &.k2-status[aria-pressed='true'] {
+        text-decoration: underline;
+    }
+}
+
+.k2-minimize {
+    align-items: center;
+    background: none;
+    border: none;
+    border-radius: 6px;
+    color: var(--fgColor-muted, #59636e);
+    cursor: pointer;
+    display: flex;
+    flex: none;
+    height: 28px;
+    justify-content: center;
+    padding: 0;
+    width: 28px;
+
+    &:hover {
+        background: var(--bgColor-neutral-muted, rgba(129, 139, 152, 0.12));
+        color: var(--fgColor-default, #1f2328);
+    }
+}
+
+// Columns close sideways and every other panel closes upwards, so the icon turns to match
+.k2-side .k2-minimize:not(.k2-table-toggle) svg,
+.k2-section-head .k2-minimize:not(.k2-table-toggle) svg {
+    transform: rotate(90deg);
+}
+
+// The rows of a panel are siblings of its title, and for a section the panel itself is
+.k2dashboard .panel-title.k2-collapsed {
+    cursor: pointer;
+    padding-bottom: 6px;
+
+    ~ * {
+        display: none;
+    }
+
+    // A minimized section has no panel left to sit above, so it takes the panel look itself
+    &.k2-section-head {
+        background: var(--bgColor-muted, #f6f8fa);
+        border: 1px solid var(--borderColor-default, #{$color-neutral-light});
+        border-radius: 12px;
+        padding: 8px 12px;
+
+        .k2-title-text {
+            font-size: 14px;
         }
     }
-    &.waiting-for-customer,
-    &.contributor-assigned {
-        color: $color-light-purple;
+}
+
+.k2dashboard .k2-column {
+    > .panel-title.k2-collapsed {
+        flex-direction: column;
+        gap: 10px;
+        padding: 0;
+
+        .k2-title-main {
+            flex: none;
+        }
+        .k2-title-text {
+            align-items: center;
+            display: flex;
+            gap: 8px;
+            white-space: nowrap;
+            writing-mode: vertical-rl;
+
+            &::before {
+                margin: 0;
+                writing-mode: horizontal-tb;
+            }
+        }
+        .k2-title-count {
+            margin: 0;
+        }
+    }
+}
+
+// Cells only matter to the table view. In cards the tags flow as one wrapped line.
+.k2-cell {
+    display: contents;
+}
+
+.k2-table-head {
+    display: none;
+}
+
+// A table needs the full width, so the issues and the side column stack once either holds one.
+// The side panels then sit in a row, and one shown as a table takes a row of its own.
+.k2-stacked .k2-layout,
+.k2-layout:has(.k2-table) {
+    align-items: stretch;
+    flex-direction: column;
+    flex-wrap: nowrap;
+
+    > .k2-sortable-panel {
+        flex: none;
+    }
+
+    .k2-side {
+        align-items: flex-start;
+        column-gap: 16px;
+        display: flex;
+        flex-wrap: wrap;
+
+        > .k2-sortable-panel {
+            flex: 1 1 340px;
+            min-width: 0;
+
+            &.k2-table {
+                flex-basis: 100%;
+            }
+        }
+    }
+}
+
+.k2-table-toggle[aria-pressed='true'] {
+    background: var(--bgColor-success-muted, #dafbe1);
+    color: var(--fgColor-success, #1a7f37);
+}
+
+$k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
+
+.k2dashboard .k2-table {
+    .k2-columns {
+        align-items: stretch;
+        flex-direction: column;
+        flex-wrap: nowrap;
+    }
+    .k2-columns > .k2-sortable-panel {
+        flex: none;
+    }
+    .panel.k2-column {
+        max-height: none;
+    }
+
+    .panel:not(.k2-rows),
+    .panel.k2-column {
+        gap: 0;
+        padding: 0 0 4px;
+    }
+    .panel:not(.k2-rows) > .panel-title,
+    .panel.k2-column > .panel-title:not(.k2-collapsed),
+    .k2-column > .panel-title.k2-collapsed {
+        flex-direction: row;
+        margin: 0;
+        padding: 10px 14px;
+        top: 0;
+    }
+    .k2-column > .panel-title.k2-collapsed .k2-title-main {
+        flex: 1;
+    }
+    .k2-column > .panel-title.k2-collapsed .k2-title-text {
+        display: block;
+        writing-mode: horizontal-tb;
+
+        &::before {
+            margin-right: 8px;
+        }
+    }
+    .k2-column > .panel-title.k2-collapsed .k2-title-count {
+        margin-left: 6px;
+    }
+    .k2-minimize:not(.k2-table-toggle) svg {
+        transform: rotate(90deg);
+    }
+
+    .k2-table-head,
+    .panel:not(.k2-rows) .panel-item,
+    .panel.k2-column .panel-item {
+        align-items: center;
+        column-gap: 12px;
+        display: grid;
+        grid-template-columns: $k2-issue-columns;
+        padding: 7px 14px;
+    }
+    .waq .k2-table-head,
+    .waq .panel-item {
+        grid-template-columns: $k2-issue-columns 64px;
+    }
+    .k2-table-head {
+        color: var(--fgColor-muted, #59636e);
+        font-size: 12px;
+        font-weight: 600;
+    }
+    .panel:not(.k2-rows) .panel-item,
+    .panel.k2-column .panel-item {
+        background: none;
+        border: none;
+        border-radius: 0;
+        border-top: 1px solid var(--borderColor-muted, #{$color-neutral-light});
+        margin: 0;
+    }
+
+    .panel-item > .issue {
+        grid-column: 1;
+        grid-row: 1;
+        min-width: 0;
+    }
+    .k2-issue-tags {
+        display: contents;
+    }
+    .k2-cell {
+        display: flex;
+        gap: 4px;
+        grid-row: 1;
+        min-width: 0;
+        overflow: hidden;
+    }
+    .k2-cell-status {
+        grid-column: 2;
+    }
+    .k2-cell-bounty {
+        grid-column: 3;
+    }
+    .k2-cell-payment {
+        grid-column: 4;
+    }
+    .k2-cell-type {
+        grid-column: 5;
+    }
+    .k2-cell-owner {
+        grid-column: 6;
+    }
+    .panel-item .AvatarStack {
+        float: none !important;
+        grid-column: 7;
+        grid-row: 1;
+        justify-self: end;
+        margin: 0 !important;
+        top: 0;
+    }
+
+    // PRs keep one line: title on the left, state and counts in fixed widths on the right
+    .panel:not(.k2-rows) .panel-item.k2-pr {
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 12px;
+
+        .issue {
+            flex: 1 1 0;
+        }
+        .panel-item-meta {
+            column-gap: 12px;
+            flex: none;
+            flex-wrap: nowrap;
+            margin: 0;
+        }
+        .github-actions-status {
+            width: 120px;
+        }
+        .mergeable-state {
+            width: 150px;
+        }
+        .comments {
+            width: 96px;
+        }
+        .age {
+            width: 150px;
+        }
     }
 }
 
@@ -630,18 +1257,6 @@ $color-dark-yellow: #daa520;
 .milestones,
 .issueList {
     position: relative;
-
-    .legend {
-        position: absolute;
-        top: 0;
-        left: -210px;
-        width: 200px;
-        text-align: right;
-
-        > div {
-            line-height: 1.5em;
-        }
-    }
 }
 
 .github-actions-status {
@@ -907,9 +1522,9 @@ $color-dark-yellow: #daa520;
 }
 
 .issue-filter {
-    border-radius: 8px;
     background: none;
-    border: 1px solid rgb(221, 221, 221);
+    border: none;
+    color: var(--fgColor-muted, #656d76);
 }
 
 .search-filter-input {
@@ -919,14 +1534,8 @@ $color-dark-yellow: #daa520;
 }
 
 @media (prefers-color-scheme: dark) {
-    .panel,
-    .panel-item,
     .issue-filter {
         border-color: rgb(48, 54, 61);
-    }
-    .panel-title,
-    .panel-footer {
-        color: rgb(48, 54, 61);
     }
     .issue-filter {
         color: rgb(230, 237, 243);

@@ -9,6 +9,7 @@ import ListItemPull from '../../component/list-item/ListItemPull';
 import * as PullRequests from '../../lib/actions/PullRequests';
 import * as Preferences from '../../lib/actions/Preferences';
 import openAllUrls from '../../lib/openAllUrls';
+import parseIssueTitle from '../../lib/issueTitle';
 
 const propTypes = {
     /** The number of milliseconds to refresh the data */
@@ -113,6 +114,8 @@ class ListPRsAssigned extends React.Component {
                     text="Your Pull Requests"
                     count={_.size(this.props.prs) || 0}
                     onOpenAll={() => openAllUrls(this.props.prs)}
+                    collapseKey="prs-assigned"
+                    tableKey="prs-assigned"
                     checkboxes={[
                         {
                             id: 'shouldShowPRNumbers',
@@ -142,32 +145,34 @@ class ListPRsAssigned extends React.Component {
                     >
                         {shouldGroupPRsByIssue && (
                             <h4 className="pr-issue-group-title">
+                                <span className="pr-issue-group-label">Issue</span>
                                 {group.issue ? (
                                     <a
                                         href={group.issue.url}
+                                        title={group.issue.title}
                                         target="_blank"
                                         rel="noreferrer noopener"
                                     >
-                                        {group.issue.title}
+                                        {parseIssueTitle(group.issue.title).displayTitle}
                                     </a>
                                 ) : (
-                                    <span>No linked issue</span>
+                                    <span className="pr-issue-group-none">No linked issue</span>
                                 )}
-                                <span className="pr-issue-group-actions">
-                                    <span className="Counter pr-issue-group-count">
-                                        {`${group.prs.length} ${group.prs.length === 1 ? 'PR' : 'PRs'}`}
+                                {group.prs.length > 1 && (
+                                    <span className="pr-issue-group-actions">
+                                        {`${group.prs.length} PRs`}
+                                        {shouldShowOpenAllButtons && (
+                                            <button
+                                                type="button"
+                                                className="btn-link"
+                                                onClick={() => openAllUrls(group.prs)}
+                                                title={`Open all ${group.prs.length} PRs in new tabs`}
+                                            >
+                                                Open all
+                                            </button>
+                                        )}
                                     </span>
-                                    {shouldShowOpenAllButtons && (
-                                        <button
-                                            type="button"
-                                            className="btn btn-sm"
-                                            onClick={() => openAllUrls(group.prs)}
-                                            title={`Open all ${group.prs.length} PRs in new tabs`}
-                                        >
-                                            Open All
-                                        </button>
-                                    )}
-                                </span>
+                                )}
                             </h4>
                         )}
                         {_.map(group.prs, pr => (
