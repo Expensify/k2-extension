@@ -7,7 +7,8 @@ that the K2 extension reads from http://127.0.0.1:4767, and starts that local se
 Usage:
   k2_todo.py install          Register the Claude Code and Codex hooks and the OpenCode plugin
   k2_todo.py add URL [--title TEXT] [--session ID] [--status TEXT]
-  k2_todo.py show             Print the to-do list as K2 last shared it
+  k2_todo.py show             Print the to-do list as K2 last shared it, with each item's ID
+  k2_todo.py reorder ID [ID ...]   Put these open tasks in this order, among the places they hold now
   k2_todo.py serve [--port N]
   k2_todo.py hook [--client codex]   Claude Code or Codex hook; reads the hook JSON on stdin
   k2_todo.py opencode         OpenCode plugin event; reads JSON on stdin
@@ -599,7 +600,20 @@ def show():
         chats = [f"chat {chat.get('time', '')} ({chat.get('client', 'vscode')}, {chat.get('state', 'no state')}): {chat['session']}"
                  for chat in item.get("chats", [])]
         mark = "x" if item.get("done") else " "
-        print("  " * item.get("indent", 0) + f"- [{mark}] {plain_text(item['html'])}" + "".join(f"\n      {line}" for line in links + chats))
+        print("  " * item.get("indent", 0) + f"- [{mark}] {plain_text(item['html'])} (id {item.get('id')})"
+              + "".join(f"\n      {line}" for line in links + chats))
+
+
+def reorder(ids):
+    """Asks K2 to put these open tasks in this order. K2 swaps them among the places they hold and keeps everything else
+    about them, so only their IDs are sent."""
+    # K2 decides which IDs are open tasks and skips the rest, so this only catches IDs that aren't on the list
+    known = {item.get("id") for item in load_json(STATE_DIR / "list.json", {}).get("items", [])}
+    unknown = [task_id for task_id in ids if task_id not in known]
+    if unknown:
+        raise SystemExit(f"Not on the list K2 last shared: {', '.join(unknown)}. Run show for their IDs.")
+    ensure_server()
+    append_event({"type": "reorder", "ids": ids})
 
 
 OPENCODE_PLUGIN = Path(__file__).with_name("opencode-plugin.js")
@@ -678,6 +692,8 @@ def main():
     add_parser.add_argument("--session", help="The chat to link, such as $CLAUDE_CODE_SESSION_ID")
     add_parser.add_argument("--status", help="What the chat is doing, shown as a sub-item that holds the chat link")
     commands.add_parser("show")
+    reorder_parser = commands.add_parser("reorder")
+    reorder_parser.add_argument("ids", nargs="+", help="Open task IDs from show, first to last")
     serve_parser = commands.add_parser("serve")
     serve_parser.add_argument("--port", type=int, default=PORT)
     hook_parser = commands.add_parser("hook")
@@ -694,6 +710,9 @@ def main():
         print(f"Added {args.url} to the K2 to-do list")
     elif args.command == "show":
         show()
+    elif args.command == "reorder":
+        reorder(args.ids)
+        print(f"Asked K2 to reorder {len(args.ids)} tasks")
     elif args.command == "serve":
         serve(args.port)
     else:
