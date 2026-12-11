@@ -11,7 +11,7 @@ const Session = requireSource('../src/js/lib/actions/Session', {
         'export const clearGitHubAuth = (...args) => globalThis.sessionFixtures.clearGitHubAuth(...args);',
 });
 
-test('signing out keeps the to-do list, GitHub priorities, preferences and filters, but not legacy credentials', async () => {
+test('signing out keeps the to-do list, preferences, filters and issue order, but not legacy credentials', async () => {
     await Session.signOut();
 
     assert.strictEqual(clearGitHubAuth.mock.callCount(), 1);
@@ -19,10 +19,15 @@ test('signing out keeps the to-do list, GitHub priorities, preferences and filte
         [
             'todoItems',
             'todoCompanionEvent',
-            'todoGitHubPriorities',
             'preferences',
             'prsCheckboxes',
             'issueCheckboxes',
+            'issuePriorities_Hourly',
+            'issuePriorities_Daily',
+            'issuePriorities_Weekly',
+            'issuePriorities_Monthly',
+            'issuePriorities_No Priority',
+            'issuePriorities_OldDot',
         ],
     ]);
     assert.deepStrictEqual(onyx.merge.mock.calls[0].arguments, [
