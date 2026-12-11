@@ -3,6 +3,7 @@ import ReactNativeOnyx, {useOnyx} from 'react-native-onyx';
 import ONYXKEYS from '../../ONYXKEYS';
 import * as Preferences from '../../lib/actions/Preferences';
 import * as GitHubOAuth from '../../lib/GitHubOAuth';
+import Dropdown from '../../component/dropdown/Dropdown';
 import ToggleOpenAll from '../ToggleOpenAll/Toggle';
 import * as Issues from '../../lib/actions/Issues';
 import * as PullRequests from '../../lib/actions/PullRequests';
@@ -10,7 +11,7 @@ import * as PullRequests from '../../lib/actions/PullRequests';
 function Toolbar() {
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [preferences] = useOnyx(ONYXKEYS.PREFERENCES);
-    const isStacked = !!(preferences || {}).isLayoutStacked;
+    const isStacked = (preferences || {}).isLayoutStacked !== false;
 
     function refresh() {
         setIsRefreshing(true);
@@ -53,38 +54,40 @@ function Toolbar() {
                 {isRefreshing ? 'Refreshing…' : 'Refresh'}
             </button>
 
-            <button
-                type="button"
-                className="k2-chip"
-                aria-pressed={isStacked ? 'true' : 'false'}
-                title="Put your pull requests and Hot Picks in a row above or below the assigned issues, instead of beside them"
-                onClick={() => Preferences.setIsLayoutStacked(!isStacked)}
-            >
-                {isStacked ? 'Layout: Stacked' : 'Layout: Side by side'}
-            </button>
+            <Dropdown label="Menu">
+                <button
+                    type="button"
+                    className="k2-chip"
+                    aria-pressed={isStacked ? 'true' : 'false'}
+                    title="Put your pull requests and Hot Picks in a row above or below the assigned issues, instead of beside them"
+                    onClick={() => Preferences.setIsLayoutStacked(!isStacked)}
+                >
+                    {isStacked ? 'Layout: Stacked' : 'Layout: Side by side'}
+                </button>
 
-            <ToggleOpenAll />
+                <ToggleOpenAll />
 
-            <a
-                className="k2-btn k2-btn-primary"
-                href="https://github.com/Expensify/App/issues/new/choose"
-                target="_blank"
-                rel="noopener noreferrer"
-            >
-                New App issue
-            </a>
-            <a
-                className="k2-btn"
-                href="https://github.com/Expensify/Expensify/issues/new/choose"
-                target="_blank"
-                rel="noopener noreferrer"
-            >
-                New issue
-            </a>
+                <a
+                    className="k2-btn k2-btn-primary"
+                    href="https://github.com/Expensify/App/issues/new/choose"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                >
+                    New App issue
+                </a>
+                <a
+                    className="k2-btn"
+                    href="https://github.com/Expensify/Expensify/issues/new/choose"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                >
+                    New issue
+                </a>
 
-            <button type="button" onClick={signOut} className="k2-btn k2-btn-quiet">
-                Sign out
-            </button>
+                <button type="button" onClick={signOut} className="k2-btn k2-btn-quiet">
+                    Sign out
+                </button>
+            </Dropdown>
         </header>
     );
 }

@@ -58,7 +58,7 @@ HeaderPointerSensor.activators = [
                 return false;
             }
             const header = target.closest('.panel-title');
-            if (!header || target.closest('button, input, a, label')) {
+            if (!header || target.closest('button, input, a, label, .k2-menu-panel')) {
                 return false;
             }
             return header.closest('[data-k2-sortable]') === event.currentTarget;

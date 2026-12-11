@@ -8,6 +8,7 @@ import ONYXKEYS from '../../ONYXKEYS';
 import IssuePropTypes from '../../component/list-item/IssuePropTypes';
 import SortableGroup from '../../component/sortable-group/SortableGroup';
 import TableViewToggle from '../../component/table-toggle/TableViewToggle';
+import Dropdown from '../../component/dropdown/Dropdown';
 import FilterChip from '../../component/filter-chip/FilterChip';
 import TagFilterContext from '../../component/list-item/ItemContext';
 import * as IssueTags from '../../lib/issueTags';
@@ -351,6 +352,13 @@ class ListIssuesAssigned extends React.Component {
             0,
         );
 
+        const hiddenCount = _.filter([
+            this.state.shouldHideHeldIssues,
+            this.state.shouldHideUnderReviewIssues,
+            this.state.shouldHideOwnedBySomeoneElseIssues,
+            this.state.shouldHideNotOverdueIssues,
+            this.state.shouldHideAwaitingPaymentIssues,
+        ]).length;
         let main = <div className="blankslate capped clean-background">Loading</div>;
         if (this.props.issues && !_.size(this.props.issues)) {
             main = <div className="blankslate capped clean-background">No items</div>;
@@ -364,32 +372,33 @@ class ListIssuesAssigned extends React.Component {
                                 <span className="k2-title-count">{shownCount}</span>
                             </h2>
                         </div>
-                        <span className="k2-hide-label">Hide</span>
-                        <FilterChip
-                            label="On hold"
-                            isOn={this.state.shouldHideHeldIssues}
-                            onToggle={this.toggleHeldFilter}
-                        />
-                        <FilterChip
-                            label="Under review"
-                            isOn={this.state.shouldHideUnderReviewIssues}
-                            onToggle={this.toggleUnderReviewFilter}
-                        />
-                        <FilterChip
-                            label="Owned by someone else"
-                            isOn={this.state.shouldHideOwnedBySomeoneElseIssues}
-                            onToggle={this.toggleOwnedBySomeoneElseFilter}
-                        />
-                        <FilterChip
-                            label="Not overdue"
-                            isOn={this.state.shouldHideNotOverdueIssues}
-                            onToggle={this.toggleNotOverdueFilter}
-                        />
-                        <FilterChip
-                            label="Awaiting payment"
-                            isOn={this.state.shouldHideAwaitingPaymentIssues}
-                            onToggle={this.toggleAwaitingPaymentFilter}
-                        />
+                        <Dropdown label="Show" note={hiddenCount ? `${hiddenCount} hidden` : 'All'}>
+                            <FilterChip
+                                label="On hold"
+                                isOn={!this.state.shouldHideHeldIssues}
+                                onToggle={this.toggleHeldFilter}
+                            />
+                            <FilterChip
+                                label="Under review"
+                                isOn={!this.state.shouldHideUnderReviewIssues}
+                                onToggle={this.toggleUnderReviewFilter}
+                            />
+                            <FilterChip
+                                label="Owned by someone else"
+                                isOn={!this.state.shouldHideOwnedBySomeoneElseIssues}
+                                onToggle={this.toggleOwnedBySomeoneElseFilter}
+                            />
+                            <FilterChip
+                                label="Not overdue"
+                                isOn={!this.state.shouldHideNotOverdueIssues}
+                                onToggle={this.toggleNotOverdueFilter}
+                            />
+                            <FilterChip
+                                label="Awaiting payment"
+                                isOn={!this.state.shouldHideAwaitingPaymentIssues}
+                                onToggle={this.toggleAwaitingPaymentFilter}
+                            />
+                        </Dropdown>
                         {activeTags.length > 0 && (
                             <span className="k2-only-group">
                                 <span className="k2-hide-label">Only</span>

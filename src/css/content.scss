@@ -138,6 +138,49 @@ $color-dark-yellow: #daa520;
     }
 }
 
+.k2-menu {
+    position: relative;
+}
+
+.k2-menu-button {
+    gap: 6px;
+}
+
+.k2-menu-note {
+    color: var(--fgColor-muted, #59636e);
+}
+
+.k2-menu-panel {
+    align-items: stretch;
+    background: var(--bgColor-default, #ffffff);
+    border: 1px solid var(--borderColor-default, #d1d9e0);
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    cursor: default;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 220px;
+    padding: 10px;
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    z-index: 10;
+
+    .k2-chip,
+    .k2-btn {
+        justify-content: flex-start;
+        text-align: left;
+    }
+}
+
+// An overdue issue has to stand out from the rest of its column
+.k2dashboard .k2-table .panel .panel-item:has(> .issue.overdue),
+.k2dashboard .panel-item:has(> .issue.overdue) {
+    background: var(--bgColor-danger-muted, #ffebe9);
+    border-color: var(--borderColor-danger-muted, #ff8182);
+}
+
 .k2-section {
     display: flex;
     flex-direction: column;
@@ -662,35 +705,26 @@ $color-dark-yellow: #daa520;
             display: none;
         }
 
-        // The priority color moves from the whole header bar to a badge in front of the title
-        .k2-title-text::before {
-            border-radius: 50%;
+        // The priority color sits on the count of the column
+        .k2-title-count {
+            border-radius: 22px;
             color: $color-white;
-            display: inline-block;
             font-size: 12px;
             font-weight: 700;
-            height: 22px;
-            line-height: 22px;
-            margin-right: 8px;
-            text-align: center;
-            width: 22px;
+            padding: 2px 8px;
         }
     }
-    &.hourly .k2-title-text::before {
+    &.hourly .k2-title-count {
         background-color: $color-alert;
-        content: 'H';
     }
-    &.daily .k2-title-text::before {
+    &.daily .k2-title-count {
         background-color: $color-orange;
-        content: 'D';
     }
-    &.weekly .k2-title-text::before {
+    &.weekly .k2-title-count {
         background-color: $color-green;
-        content: 'W';
     }
-    &.monthly .k2-title-text::before {
+    &.monthly .k2-title-count {
         background-color: $color-purple;
-        content: 'M';
     }
 }
 .label {
@@ -1039,10 +1073,6 @@ $color-dark-yellow: #daa520;
             white-space: nowrap;
             writing-mode: vertical-rl;
 
-            &::before {
-                margin: 0;
-                writing-mode: horizontal-tb;
-            }
         }
         .k2-title-count {
             margin: 0;
@@ -1127,10 +1157,6 @@ $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
     .k2-column > .panel-title.k2-collapsed .k2-title-text {
         display: block;
         writing-mode: horizontal-tb;
-
-        &::before {
-            margin-right: 8px;
-        }
     }
     .k2-column > .panel-title.k2-collapsed .k2-title-count {
         margin-left: 6px;

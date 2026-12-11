@@ -8,6 +8,7 @@ import Title from '../../component/panel-title/Title';
 import ListItemPull from '../../component/list-item/ListItemPull';
 import * as PullRequests from '../../lib/actions/PullRequests';
 import openAllUrls from '../../lib/openAllUrls';
+import Dropdown from '../../component/dropdown/Dropdown';
 import FilterChip from '../../component/filter-chip/FilterChip';
 
 const propTypes = {
@@ -176,6 +177,12 @@ class ListPRsReviewing extends React.Component {
         const filteredPRs = this.props.prs ? this.filterPRs(this.props.prs) : [];
         const checks = this.props.checks || {};
 
+        const hiddenCount = _.filter([
+            this.state.shouldHideDraft,
+            this.state.shouldHideAlreadyReviewed,
+            this.state.shouldHideOnHold,
+        ]).length;
+
         return (
             <section className="k2-section">
                 <Title
@@ -186,22 +193,23 @@ class ListPRsReviewing extends React.Component {
                     onOpenAll={() => openAllUrls(filteredPRs)}
                     collapseKey="prs-reviewing"
                 >
-                    <span className="k2-hide-label">Hide</span>
-                    <FilterChip
-                        label="Draft"
-                        isOn={this.state.shouldHideDraft}
-                        onToggle={this.toggleDraftFilter}
-                    />
-                    <FilterChip
-                        label="Already reviewed"
-                        isOn={this.state.shouldHideAlreadyReviewed}
-                        onToggle={this.toggleAlreadyReviewedFilter}
-                    />
-                    <FilterChip
-                        label="On hold"
-                        isOn={this.state.shouldHideOnHold}
-                        onToggle={this.toggleOnHoldFilter}
-                    />
+                    <Dropdown label="Show" note={hiddenCount ? `${hiddenCount} hidden` : 'All'}>
+                        <FilterChip
+                            label="Draft"
+                            isOn={!this.state.shouldHideDraft}
+                            onToggle={this.toggleDraftFilter}
+                        />
+                        <FilterChip
+                            label="Already reviewed"
+                            isOn={!this.state.shouldHideAlreadyReviewed}
+                            onToggle={this.toggleAlreadyReviewedFilter}
+                        />
+                        <FilterChip
+                            label="On hold"
+                            isOn={!this.state.shouldHideOnHold}
+                            onToggle={this.toggleOnHoldFilter}
+                        />
+                    </Dropdown>
                     <input
                         type="search"
                         placeholder="Filter PRs by title"

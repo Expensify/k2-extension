@@ -20,7 +20,8 @@ const propTypes = {
 
 function ListIssues(props) {
     const [preferences] = useOnyx(ONYXKEYS.PREFERENCES);
-    const isStacked = !!(preferences || {}).isLayoutStacked;
+    // Stacked unless the user chose the side column
+    const isStacked = (preferences || {}).isLayoutStacked !== false;
 
     return (
         <div className={`issueList${isStacked ? ' k2-stacked' : ''}`}>
