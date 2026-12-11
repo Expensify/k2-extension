@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const {mock, test} = require('node:test');
 const requireSource = require('./requireSource');
 
-const onyx = {clear: mock.fn(async () => {})};
+const onyx = {clear: mock.fn(async () => {}), merge: mock.fn(async () => {}), connect: () => {}};
 const clearGitHubAuth = mock.fn(async () => {});
 globalThis.sessionFixtures = {onyx, clearGitHubAuth};
 const Session = requireSource('../src/js/lib/actions/Session', {
@@ -11,11 +11,15 @@ const Session = requireSource('../src/js/lib/actions/Session', {
         'export const clearGitHubAuth = (...args) => globalThis.sessionFixtures.clearGitHubAuth(...args);',
 });
 
-test('signing out keeps the to-do list and the last companion event', async () => {
+test('signing out keeps the to-do list, GitHub priorities and preferences, but not legacy credentials', async () => {
     await Session.signOut();
 
     assert.strictEqual(clearGitHubAuth.mock.callCount(), 1);
     assert.deepStrictEqual(onyx.clear.mock.calls[0].arguments, [
-        ['todoItems', 'todoCompanionEvent'],
+        ['todoItems', 'todoCompanionEvent', 'todoGitHubPriorities', 'preferences'],
+    ]);
+    assert.deepStrictEqual(onyx.merge.mock.calls[0].arguments, [
+        'preferences',
+        {ghToken: null, auth: null},
     ]);
 });

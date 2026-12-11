@@ -1,16 +1,26 @@
 import ReactNativeOnyx from 'react-native-onyx';
 import ONYXKEYS from '../../ONYXKEYS';
 import * as GitHubOAuth from '../GitHubOAuth';
+import * as Preferences from './Preferences';
 
 /**
- * Signs out of GitHub and clears K2's data, except the to-do list. The list only lives in this browser, and it keeps
- * the number of the last AI chat companion event it applied so signing back in doesn't apply every event again.
+ * Signs out of GitHub and clears K2's cached GitHub data. The to-do list, its GitHub priorities, and the preferences
+ * belong to this browser rather than the GitHub account, so they're kept. The list also keeps the number of the last
+ * AI chat companion event it applied, so signing back in doesn't apply every event again.
  *
  * @returns {Promise<void>}
  */
 async function signOut() {
     await GitHubOAuth.clearGitHubAuth();
-    await ReactNativeOnyx.clear([ONYXKEYS.TODO.ITEMS, ONYXKEYS.TODO.COMPANION_EVENT]);
+    await ReactNativeOnyx.clear([
+        ONYXKEYS.TODO.ITEMS,
+        ONYXKEYS.TODO.COMPANION_EVENT,
+        ONYXKEYS.TODO.GITHUB_PRIORITIES,
+        ONYXKEYS.PREFERENCES,
+    ]);
+
+    // The dashboard signs in with any credentials an older K2 left in the preferences, so they can't be kept
+    await Preferences.clearLegacyGitHubAuth();
 }
 
 // eslint-disable-next-line import/prefer-default-export
