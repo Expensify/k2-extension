@@ -4,9 +4,9 @@ import * as GitHubOAuth from '../GitHubOAuth';
 import * as Preferences from './Preferences';
 
 /**
- * Signs out of GitHub and clears K2's cached GitHub data. The to-do list, its GitHub priorities, and the preferences
- * belong to this browser rather than the GitHub account, so they're kept. The list also keeps the number of the last
- * AI chat companion event it applied, so signing back in doesn't apply every event again.
+ * Signs out of GitHub and clears K2's cached GitHub data. The to-do list, its GitHub priorities, the preferences, and
+ * the PR and issue filters belong to this browser rather than the GitHub account, so they're kept. The list also keeps
+ * the number of the last AI chat companion event it applied, so signing back in doesn't apply every event again.
  *
  * @returns {Promise<void>}
  */
@@ -17,6 +17,8 @@ async function signOut() {
         ONYXKEYS.TODO.COMPANION_EVENT,
         ONYXKEYS.TODO.GITHUB_PRIORITIES,
         ONYXKEYS.PREFERENCES,
+        ONYXKEYS.PRS.CHECKBOXES,
+        ONYXKEYS.ISSUES.CHECKBOXES,
     ]);
 
     // The dashboard signs in with any credentials an older K2 left in the preferences, so they can't be kept

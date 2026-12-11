@@ -11,12 +11,19 @@ const Session = requireSource('../src/js/lib/actions/Session', {
         'export const clearGitHubAuth = (...args) => globalThis.sessionFixtures.clearGitHubAuth(...args);',
 });
 
-test('signing out keeps the to-do list, GitHub priorities and preferences, but not legacy credentials', async () => {
+test('signing out keeps the to-do list, GitHub priorities, preferences and filters, but not legacy credentials', async () => {
     await Session.signOut();
 
     assert.strictEqual(clearGitHubAuth.mock.callCount(), 1);
     assert.deepStrictEqual(onyx.clear.mock.calls[0].arguments, [
-        ['todoItems', 'todoCompanionEvent', 'todoGitHubPriorities', 'preferences'],
+        [
+            'todoItems',
+            'todoCompanionEvent',
+            'todoGitHubPriorities',
+            'preferences',
+            'prsCheckboxes',
+            'issueCheckboxes',
+        ],
     ]);
     assert.deepStrictEqual(onyx.merge.mock.calls[0].arguments, [
         'preferences',
