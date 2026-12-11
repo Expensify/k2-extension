@@ -1,14 +1,12 @@
 import React from 'react';
-import ReactNativeOnyx from 'react-native-onyx';
-import * as GitHubOAuth from '../../lib/GitHubOAuth';
+import * as Session from '../../lib/actions/Session';
 import ToggleOpenAll from '../ToggleOpenAll/Toggle';
 import ToggleTodo from '../ToggleTodo/Toggle';
 
 function Legend() {
     async function signOut() {
         try {
-            await GitHubOAuth.clearGitHubAuth();
-            await ReactNativeOnyx.clear();
+            await Session.signOut();
         } catch (error) {
             console.error('Unable to sign out of K2', error);
             return;
