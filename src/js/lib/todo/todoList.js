@@ -837,10 +837,9 @@ function shiftBlock(items, id, isUp) {
  * @returns {Object[]}
  */
 function reorderTasks(items, ids) {
-    const toDoCount = getDoneStart(items);
     const starts = _.filter(
         _.map(_.uniq(ids), id => _.findIndex(items, {id})),
-        index => index !== -1 && index < toDoCount && isTask(items, index) && !items[index].done,
+        index => index !== -1 && isTask(items, index) && !items[index].done,
     );
 
     // The tasks in each section trade places only with each other
@@ -1171,7 +1170,7 @@ function applyCompanionEvent(items, event) {
             return [item, ...cloneItems(items)];
         }
         case 'reorder':
-            return reorderTasks(items, event.ids || []);
+            return reorderTasks(items, event.ids);
         case 'replace':
             // Each item event puts its item on top, so the items are added last to first
             return _.reduceRight(
@@ -1211,7 +1210,6 @@ export {
     isTask,
     linkChat,
     moveBlock,
-    reorderTasks,
     sanitizeHTML,
     setChatState,
     setChatStatus,

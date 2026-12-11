@@ -605,19 +605,13 @@ def show():
 
 
 def reorder(ids):
-    """Asks K2 to put these open tasks in this order. K2 swaps them among the places they hold, within their sections,
-    and keeps everything else about them, so only their IDs leave this script."""
-    items = load_json(STATE_DIR / "list.json", {}).get("items", [])
-    known = set()
-    for index, item in enumerate(items):
-        # A task is a top-level item or one directly under a section heading. Anything under a task is a note.
-        parent = next((items[i] for i in range(index - 1, -1, -1) if items[i]["indent"] < item["indent"]), None)
-        is_heading = HEADING.match(plain_text(item["html"]))
-        if not is_heading and not item.get("done") and (not parent or HEADING.match(plain_text(parent["html"]))):
-            known.add(item.get("id"))
+    """Asks K2 to put these open tasks in this order. K2 swaps them among the places they hold and keeps everything else
+    about them, so only their IDs are sent."""
+    # K2 decides which IDs are open tasks and skips the rest, so this only catches IDs that aren't on the list
+    known = {item.get("id") for item in load_json(STATE_DIR / "list.json", {}).get("items", [])}
     unknown = [task_id for task_id in ids if task_id not in known]
     if unknown:
-        raise SystemExit(f"Not open tasks on the list K2 last shared: {', '.join(unknown)}. Run show for their IDs.")
+        raise SystemExit(f"Not on the list K2 last shared: {', '.join(unknown)}. Run show for their IDs.")
     ensure_server()
     append_event({"type": "reorder", "ids": ids})
 

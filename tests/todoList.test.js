@@ -557,7 +557,6 @@ describe('moving', () => {
         ]);
         assert.deepStrictEqual(_.findWhere(reordered, {id: 'A'}), items[0]);
         assert.strictEqual(_.findWhere(reordered, {id: 'r1 status'}).auto, true);
-        assert.deepStrictEqual(TodoList.applyCompanionEvent(items, {type: 'reorder'}), items);
     });
 });
 

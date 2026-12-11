@@ -306,7 +306,7 @@ class InstallTest(CompanionTestCase):
 
 
 class ReorderTest(CompanionTestCase):
-    def test_show_prints_ids_and_reorder_sends_only_open_task_ids(self):
+    def test_show_prints_ids_and_reorder_sends_only_ids_on_the_list(self):
         k2_todo.write_json(k2_todo.STATE_DIR / "list.json", {"items": [
             {"id": "a1", "html": "Review <b>my</b> PR", "indent": 0},
             {"id": "n1", "html": "a note", "indent": 1},
@@ -323,9 +323,8 @@ class ReorderTest(CompanionTestCase):
 
         k2_todo.reorder(["r1", "a1"])
         self.assertEqual(self.events(), [{"type": "reorder", "ids": ["r1", "a1"]}])
-        for not_open_task in ("n1", "h1", "d1", "missing"):
-            with self.assertRaises(SystemExit):
-                k2_todo.reorder(["a1", not_open_task])
+        with self.assertRaises(SystemExit):
+            k2_todo.reorder(["a1", "missing"])
         self.assertEqual(len(self.events()), 1)
 
 
