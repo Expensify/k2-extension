@@ -522,6 +522,43 @@ describe('moving', () => {
         items = TodoList.shiftBlock(items, 'R', false);
         assert.deepStrictEqual(order(), ['Q', 'q', 'R', 'P', 'c']);
     });
+
+    test('a reorder event swaps the named tasks among their places, within their sections', () => {
+        const chat = {session: SESSION, client: 'vscode', time: '09:05'};
+        const items = [
+            item('A', {priority: 'Daily', chats: [chat]}),
+            item('a note', {indent: 1}),
+            item('B'),
+            item('# PR reviews'),
+            item('R1', {indent: 1}),
+            item('r1 status', {indent: 2, auto: true}),
+            item('R2', {indent: 1}),
+            item('C'),
+            item('D'),
+            item('Done', {done: true, doneAt: TODAY}),
+        ];
+
+        const reordered = TodoList.applyCompanionEvent(items, {
+            type: 'reorder',
+            ids: ['D', 'R2', 'missing', 'a note', '# PR reviews', 'Done', 'D', 'A', 'R1'],
+        });
+
+        assert.deepStrictEqual(outline(reordered), [
+            ['D', 0, false],
+            ['B', 0, false],
+            ['# PR reviews', 0, false],
+            ['R2', 1, false],
+            ['R1', 1, false],
+            ['r1 status', 2, false],
+            ['C', 0, false],
+            ['A', 0, false],
+            ['a note', 1, false],
+            ['Done', 0, true],
+        ]);
+        assert.deepStrictEqual(_.findWhere(reordered, {id: 'A'}), items[0]);
+        assert.strictEqual(_.findWhere(reordered, {id: 'r1 status'}).auto, true);
+        assert.deepStrictEqual(TodoList.applyCompanionEvent(items, {type: 'reorder'}), items);
+    });
 });
 
 describe('sanitizeHTML', () => {

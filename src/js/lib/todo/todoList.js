@@ -826,6 +826,46 @@ function shiftBlock(items, id, isUp) {
 }
 
 /**
+ * Puts the listed open tasks in the given order, each with its notes, by swapping them among the places they
+ * already hold. Every other item stays where it is, and each task stays in its section. The items keep all their
+ * fields, so an AI agent can rank the list by naming its items' IDs.
+ *
+ * For example, with tasks A, B, C, D, the order [D, B] gives A, D, C, B.
+ *
+ * @param {Object[]} items
+ * @param {String[]} ids Open tasks, first to last. Unknown IDs, notes, headings, and done tasks are ignored.
+ * @returns {Object[]}
+ */
+function reorderTasks(items, ids) {
+    const toDoCount = getDoneStart(items);
+    const starts = _.filter(
+        _.map(_.uniq(ids), id => _.findIndex(items, {id})),
+        index => index !== -1 && index < toDoCount && isTask(items, index) && !items[index].done,
+    );
+
+    // The tasks in each section trade places only with each other
+    const next = [];
+    const startsBySection = _.groupBy(starts, start => getSectionIndex(items, start));
+    const placedStarts = {};
+    _.each(startsBySection, sectionStarts => {
+        _.each(_.sortBy(sectionStarts), (place, rank) => {
+            placedStarts[place] = sectionStarts[rank];
+        });
+    });
+    for (let index = 0; index < items.length;) {
+        if (_.has(placedStarts, index)) {
+            const start = placedStarts[index];
+            next.push(...items.slice(start, getBlockEnd(items, start)));
+            index = getBlockEnd(items, index);
+        } else {
+            next.push(items[index]);
+            index++;
+        }
+    }
+    return cloneItems(next);
+}
+
+/**
  * @param {Object[]} items
  * @param {String} id
  * @returns {Object[]}
@@ -1130,6 +1170,8 @@ function applyCompanionEvent(items, event) {
             };
             return [item, ...cloneItems(items)];
         }
+        case 'reorder':
+            return reorderTasks(items, event.ids || []);
         case 'replace':
             // Each item event puts its item on top, so the items are added last to first
             return _.reduceRight(
@@ -1169,6 +1211,7 @@ export {
     isTask,
     linkChat,
     moveBlock,
+    reorderTasks,
     sanitizeHTML,
     setChatState,
     setChatStatus,

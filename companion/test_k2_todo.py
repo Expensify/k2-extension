@@ -305,6 +305,30 @@ class InstallTest(CompanionTestCase):
             ["UserPromptSubmit", "Stop", "SessionEnd", "Interrupt", "PermissionRequest", "SubagentStart", "SubagentStop"]))
 
 
+class ReorderTest(CompanionTestCase):
+    def test_show_prints_ids_and_reorder_sends_only_open_task_ids(self):
+        k2_todo.write_json(k2_todo.STATE_DIR / "list.json", {"items": [
+            {"id": "a1", "html": "Review <b>my</b> PR", "indent": 0},
+            {"id": "n1", "html": "a note", "indent": 1},
+            {"id": "h1", "html": "# PR reviews", "indent": 0},
+            {"id": "r1", "html": "Review App#1", "indent": 1},
+            {"id": "d1", "html": "Done task", "indent": 0, "done": True},
+        ]})
+
+        with mock.patch("sys.stdout") as stdout:
+            k2_todo.show()
+        printed = "".join(call.args[0] for call in stdout.write.call_args_list)
+        self.assertIn("- [ ] Review my PR (id a1)", printed)
+        self.assertIn("  - [ ] Review App#1 (id r1)", printed)
+
+        k2_todo.reorder(["r1", "a1"])
+        self.assertEqual(self.events(), [{"type": "reorder", "ids": ["r1", "a1"]}])
+        for not_open_task in ("n1", "h1", "d1", "missing"):
+            with self.assertRaises(SystemExit):
+                k2_todo.reorder(["a1", not_open_task])
+        self.assertEqual(len(self.events()), 1)
+
+
 class ServerTest(CompanionTestCase):
     def test_requires_the_k2_header_and_serves_events_and_the_list(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), k2_todo.Handler)
