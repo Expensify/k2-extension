@@ -8,7 +8,10 @@ const NON_MAC_PLATFORM = /win|linux|x11/i;
  * @returns {Boolean}
  */
 export default function isMac(nav = globalThis.navigator) {
-    const platform = nav?.userAgentData?.platform || nav?.platform || '';
+    if (!nav) {
+        return true;
+    }
+    const platform = (nav.userAgentData && nav.userAgentData.platform) || nav.platform || '';
     return !NON_MAC_PLATFORM.test(platform);
 }
 
