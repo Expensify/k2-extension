@@ -1143,6 +1143,13 @@ $color-dark-yellow: #daa520;
     color: $color-black;
 }
 
+.k2-workflow-menu-panel--floating {
+    position: fixed;
+    top: 0;
+    right: 0;
+    z-index: 1000;
+}
+
 .k2-workflow-menu-note {
     padding: 6px 12px;
     border-bottom: 1px solid $color-neutral-light;

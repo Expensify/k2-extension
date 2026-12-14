@@ -1,10 +1,13 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import PropTypes from 'prop-types';
 import _ from 'underscore';
 import * as API from '../../lib/api';
 
 const APP_OWNER = 'Expensify';
 const APP_REPO = 'App';
+
+const PANEL_GAP = 2;
 
 const REVIEW_CONFIRMATION =
     'Running a workflow confirms you reviewed this pull request and verified it contains no malicious code.';
@@ -73,15 +76,23 @@ function WorkflowDispatchMenu({prUrl, variant}) {
     const [isOpen, setIsOpen] = useState(false);
     const [isDispatching, setIsDispatching] = useState(false);
     const [result, setResult] = useState(null);
+    const [floatingPosition, setFloatingPosition] = useState(null);
     const containerRef = useRef(null);
+    const buttonRef = useRef(null);
+    const panelRef = useRef(null);
     const resultTimeoutRef = useRef(null);
+    const isSidebar = variant === 'sidebar';
 
     useEffect(() => {
         if (!isOpen) {
             return undefined;
         }
         const handleClickOutside = event => {
-            if (!containerRef.current || containerRef.current.contains(event.target)) {
+            const isInside = _.some(
+                [containerRef.current, panelRef.current],
+                element => element && element.contains(event.target),
+            );
+            if (isInside) {
                 return;
             }
             setIsOpen(false);
@@ -89,6 +100,33 @@ function WorkflowDispatchMenu({prUrl, variant}) {
         document.addEventListener('mousedown', handleClickOutside);
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, [isOpen]);
+
+    useLayoutEffect(() => {
+        if (!isOpen || isSidebar) {
+            setFloatingPosition(null);
+            return undefined;
+        }
+        const buttonRect = buttonRef.current.getBoundingClientRect();
+        const panelHeight = panelRef.current.offsetHeight;
+        const viewportHeight = document.documentElement.clientHeight;
+        const fitsBelow = buttonRect.bottom + PANEL_GAP + panelHeight <= viewportHeight;
+        const fitsAbove = buttonRect.top - PANEL_GAP - panelHeight >= 0;
+        setFloatingPosition({
+            top:
+                fitsBelow || !fitsAbove
+                    ? buttonRect.bottom + PANEL_GAP
+                    : buttonRect.top - PANEL_GAP - panelHeight,
+            right: document.documentElement.clientWidth - buttonRect.right,
+        });
+
+        const close = () => setIsOpen(false);
+        window.addEventListener('scroll', close, true);
+        window.addEventListener('resize', close);
+        return () => {
+            window.removeEventListener('scroll', close, true);
+            window.removeEventListener('resize', close);
+        };
+    }, [isOpen, isSidebar]);
 
     useEffect(() => () => clearTimeout(resultTimeoutRef.current), []);
 
@@ -111,8 +149,6 @@ function WorkflowDispatchMenu({prUrl, variant}) {
             resultTimeoutRef.current = setTimeout(() => setResult(null), 3000);
         }
     };
-
-    const isSidebar = variant === 'sidebar';
 
     let summaryContent;
     if (isDispatching) {
@@ -138,9 +174,39 @@ function WorkflowDispatchMenu({prUrl, variant}) {
 
     const Container = isSidebar ? 'div' : 'span';
 
+    const panel = (
+        <ul
+            ref={panelRef}
+            className={
+                isSidebar
+                    ? 'k2-workflow-menu-panel'
+                    : 'k2-workflow-menu-panel k2-workflow-menu-panel--floating'
+            }
+            style={isSidebar ? undefined : floatingPosition || {visibility: 'hidden'}}
+        >
+            <li className="k2-workflow-menu-note">{REVIEW_CONFIRMATION}</li>
+            {_.map(OPTIONS, option => (
+                <li key={option.key}>
+                    <button
+                        type="button"
+                        className="k2-workflow-menu-item"
+                        onClick={event => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            handleSelect(option);
+                        }}
+                    >
+                        {option.label}
+                    </button>
+                </li>
+            ))}
+        </ul>
+    );
+
     return (
         <Container className={containerClassName} ref={containerRef}>
             <button
+                ref={buttonRef}
                 type="button"
                 className={buttonClassName}
                 disabled={isDispatching}
@@ -153,26 +219,7 @@ function WorkflowDispatchMenu({prUrl, variant}) {
             >
                 {summaryContent}
             </button>
-            {isOpen && (
-                <ul className="k2-workflow-menu-panel">
-                    <li className="k2-workflow-menu-note">{REVIEW_CONFIRMATION}</li>
-                    {_.map(OPTIONS, option => (
-                        <li key={option.key}>
-                            <button
-                                type="button"
-                                className="k2-workflow-menu-item"
-                                onClick={event => {
-                                    event.preventDefault();
-                                    event.stopPropagation();
-                                    handleSelect(option);
-                                }}
-                            >
-                                {option.label}
-                            </button>
-                        </li>
-                    ))}
-                </ul>
-            )}
+            {isOpen && (isSidebar ? panel : createPortal(panel, document.body))}
         </Container>
     );
 }
