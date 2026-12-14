@@ -9,6 +9,7 @@ import ListPRsReviewing from './ListPRsReviewing';
 // import ListIssuesEngineering from './ListIssuesEngineering';
 import Legend from './Legend';
 import ListIssuesHotPicks from './ListIssuesHotPicks';
+import Todo from './Todo';
 
 const propTypes = {
     /** The number of milliseconds to refresh the list of issues */
@@ -19,6 +20,8 @@ function ListIssues(props) {
     return (
         <div className="issueList">
             <Legend />
+
+            <Todo />
 
             <ListPRsReviewing pollInterval={props.pollInterval * 2.5} />
 

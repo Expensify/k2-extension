@@ -223,6 +223,10 @@ function PanelIssues(props) {
                     text={props.title}
                     count={_.size(filteredData) || 0}
                     onOpenAll={() => openAllUrls(filteredData)}
+                    planEntries={_.map(filteredData, issue => ({
+                        url: issue.url,
+                        title: issue.title,
+                    }))}
                 />
                 {!_.size(filteredData) ? (
                     <div className="blankslate capped clean-background">No items</div>
