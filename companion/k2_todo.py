@@ -8,7 +8,8 @@ Usage:
   k2_todo.py install          Register the Claude Code and Codex hooks and the OpenCode plugin
   k2_todo.py add URL [--title TEXT] [--session ID] [--status TEXT]
   k2_todo.py show             Print the to-do list as K2 last shared it, with each item's ID
-  k2_todo.py reorder ID [ID ...]   Put these open tasks in this order, among the places they hold now
+  k2_todo.py reorder < LAYOUT       Lay out the whole list as LAYOUT shows it: show's output with its lines
+                                   moved and re-indented
   k2_todo.py serve [--port N]
   k2_todo.py hook [--client codex]   Claude Code or Codex hook; reads the hook JSON on stdin
   k2_todo.py opencode         OpenCode plugin event; reads JSON on stdin
@@ -604,16 +605,31 @@ def show():
               + "".join(f"\n      {line}" for line in links + chats))
 
 
-def reorder(ids):
-    """Asks K2 to put these open tasks in this order. K2 swaps them among the places they hold and keeps everything else
-    about them, so only their IDs are sent."""
-    # K2 decides which IDs are open tasks and skips the rest, so this only catches IDs that aren't on the list
-    known = {item.get("id") for item in load_json(STATE_DIR / "list.json", {}).get("items", [])}
-    unknown = [task_id for task_id in ids if task_id not in known]
-    if unknown:
-        raise SystemExit(f"Not on the list K2 last shared: {', '.join(unknown)}. Run show for their IDs.")
+# A line of show's output: two spaces per indent level, a checkbox, the item's text, and its ID
+LAYOUT_LINE = re.compile(r"^( *)- \[[ x]\] .*\(id ([^()\s]+)\)\s*$")
+
+
+def reorder(layout):
+    """Asks K2 to lay out the whole list as `layout` shows it, in show's format. Only each item's ID and indent are
+    sent, so K2 keeps everything else about the items. Lines without an ID, such as show's link and chat lines, are
+    skipped."""
+    entries = [{"id": match[2], "indent": len(match[1]) // 2} for match in map(LAYOUT_LINE.match, layout.splitlines()) if match]
+    ids = [entry["id"] for entry in entries]
+    known = [item.get("id") for item in load_json(STATE_DIR / "list.json", {}).get("items", [])]
+    problems = [
+        f"{label}: {', '.join(found)}"
+        for label, found in [
+            ("Not on the list K2 last shared", [task_id for task_id in ids if task_id not in known]),
+            ("Listed more than once", sorted({task_id for task_id in ids if ids.count(task_id) > 1})),
+            ("Left out, but every item must be listed", [task_id for task_id in known if task_id not in ids]),
+        ]
+        if found
+    ]
+    if problems:
+        raise SystemExit("\n".join(problems) + "\nRun show for the current list and its IDs.")
     ensure_server()
-    append_event({"type": "reorder", "ids": ids})
+    append_event({"type": "reorder", "items": entries})
+    return len(entries)
 
 
 OPENCODE_PLUGIN = Path(__file__).with_name("opencode-plugin.js")
@@ -692,8 +708,7 @@ def main():
     add_parser.add_argument("--session", help="The chat to link, such as $CLAUDE_CODE_SESSION_ID")
     add_parser.add_argument("--status", help="What the chat is doing, shown as a sub-item that holds the chat link")
     commands.add_parser("show")
-    reorder_parser = commands.add_parser("reorder")
-    reorder_parser.add_argument("ids", nargs="+", help="Open task IDs from show, first to last")
+    commands.add_parser("reorder", help="Reads the new layout of the whole list on stdin, in show's format")
     serve_parser = commands.add_parser("serve")
     serve_parser.add_argument("--port", type=int, default=PORT)
     hook_parser = commands.add_parser("hook")
@@ -711,8 +726,7 @@ def main():
     elif args.command == "show":
         show()
     elif args.command == "reorder":
-        reorder(args.ids)
-        print(f"Asked K2 to reorder {len(args.ids)} tasks")
+        print(f"Asked K2 to lay out {reorder(sys.stdin.read())} items")
     elif args.command == "serve":
         serve(args.port)
     else:

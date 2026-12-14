@@ -306,25 +306,45 @@ class InstallTest(CompanionTestCase):
 
 
 class ReorderTest(CompanionTestCase):
-    def test_show_prints_ids_and_reorder_sends_only_ids_on_the_list(self):
+    def test_show_prints_ids_and_reorder_sends_the_layout_of_every_item(self):
         k2_todo.write_json(k2_todo.STATE_DIR / "list.json", {"items": [
-            {"id": "a1", "html": "Review <b>my</b> PR", "indent": 0},
+            {"id": "a1", "html": 'Review <a href="https://github.com/Expensify/App/pull/1">my PR</a>', "indent": 0},
             {"id": "n1", "html": "a note", "indent": 1},
             {"id": "h1", "html": "# PR reviews", "indent": 0},
-            {"id": "r1", "html": "Review App#1", "indent": 1},
+            {"id": "r1", "html": "Review App#2", "indent": 1},
             {"id": "d1", "html": "Done task", "indent": 0, "done": True},
         ]})
 
         with mock.patch("sys.stdout") as stdout:
             k2_todo.show()
         printed = "".join(call.args[0] for call in stdout.write.call_args_list)
-        self.assertIn("- [ ] Review my PR (id a1)", printed)
-        self.assertIn("  - [ ] Review App#1 (id r1)", printed)
+        self.assertIn("- [ ] Review my PR (id a1)\n      my PR: https://github.com/Expensify/App/pull/1", printed)
+        self.assertIn("  - [ ] Review App#2 (id r1)", printed)
 
-        k2_todo.reorder(["r1", "a1"])
-        self.assertEqual(self.events(), [{"type": "reorder", "ids": ["r1", "a1"]}])
-        with self.assertRaises(SystemExit):
-            k2_todo.reorder(["a1", "missing"])
+        k2_todo.reorder(
+            "- [ ] # PR reviews (id h1)\n"
+            "  - [ ] Review App#2 (id r1)\n"
+            "    - [ ] a note (id n1)\n"
+            "- [ ] Review my PR (id a1)\n"
+            "      my PR: https://github.com/Expensify/App/pull/1\n"
+            "- [x] Done task (id d1)\n"
+        )
+        self.assertEqual(self.events(), [{"type": "reorder", "items": [
+            {"id": "h1", "indent": 0},
+            {"id": "r1", "indent": 1},
+            {"id": "n1", "indent": 2},
+            {"id": "a1", "indent": 0},
+            {"id": "d1", "indent": 0},
+        ]}])
+
+        whole_list = "- [ ] A (id a1)\n- [ ] (id n1)\n- [ ] (id h1)\n- [ ] (id r1)\n- [x] (id d1)\n"
+        for layout in [
+            whole_list.replace("- [x] (id d1)\n", ""),
+            whole_list + "- [ ] (id missing)\n",
+            whole_list + "- [ ] A (id a1)\n",
+        ]:
+            with self.assertRaises(SystemExit):
+                k2_todo.reorder(layout)
         self.assertEqual(len(self.events()), 1)
 
 

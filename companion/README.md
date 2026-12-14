@@ -52,10 +52,16 @@ optional, so K2 updates don't need everyone's approval.
   adds a link from a script or an agent, optionally linking a chat.
 - `python3 ~/.k2-todo/k2_todo.py show` prints the list as K2 last shared it, with each item's ID, so an agent can
   read your plan.
-- `python3 ~/.k2-todo/k2_todo.py reorder <ID> <ID> ...` puts those open tasks in that order, so an agent can rank
-  your list. They trade places among the spots they hold now, each staying in its section, and nothing else moves.
-  Only the IDs are sent, so the tasks keep their text, notes, chats, and everything else. For example, with tasks
-  A, B, C, D, `reorder D B` gives A, D, C, B.
+- `python3 ~/.k2-todo/k2_todo.py reorder < layout.txt` lays out the whole list, so an agent can rank and
+  reorganize it. The layout is `show`'s output with its lines moved and re-indented (two spaces per level): every
+  item must be there once. Only each item's ID and indent are sent, so items keep their text, notes, chats, and
+  everything else. Headings stay top-level and checked tasks stay in the Done section. For example, this makes A a
+  note of B:
+
+    ```
+    - [ ] B (id k2b)
+      - [ ] A (id k2a)
+    ```
 
 Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 

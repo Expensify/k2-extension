@@ -826,42 +826,40 @@ function shiftBlock(items, id, isUp) {
 }
 
 /**
- * Puts the listed open tasks in the given order, each with its notes, by swapping them among the places they
- * already hold. Every other item stays where it is, and each task stays in its section. The items keep all their
- * fields, so an AI agent can rank the list by naming its items' IDs.
+ * Lays out the list the way an AI agent asks: each item in the given order at the given indent, keeping all its
+ * other fields, so the agent only sends IDs and indents. Items the layout leaves out, such as ones added since the
+ * agent read the list, stay on top. An item is indented at most one level deeper than the one above it. Saving the
+ * list then makes headings top-level and moves checked tasks to the Done section, as for any change.
  *
- * For example, with tasks A, B, C, D, the order [D, B] gives A, D, C, B.
+ * For example, the layout [B 0, A 1] on the tasks A, B makes A a note of B.
  *
  * @param {Object[]} items
- * @param {String[]} ids Open tasks, first to last. Unknown IDs, notes, headings, and done tasks are ignored.
+ * @param {Array<{id: String, indent: Number}>} layout The whole list, first to last. Unknown IDs and repeats are
+ *     ignored.
  * @returns {Object[]}
  */
-function reorderTasks(items, ids) {
-    const starts = _.filter(
-        _.map(_.uniq(ids), id => _.findIndex(items, {id})),
-        index => index !== -1 && isTask(items, index) && !items[index].done,
+function reorderItems(items, layout) {
+    const placed = _.uniq(
+        _.filter(layout, entry => _.some(items, {id: entry.id})),
+        false,
+        entry => entry.id,
     );
-
-    // The tasks in each section trade places only with each other
-    const next = [];
-    const startsBySection = _.groupBy(starts, start => getSectionIndex(items, start));
-    const placedStarts = {};
-    _.each(startsBySection, sectionStarts => {
-        _.each(_.sortBy(sectionStarts), (place, rank) => {
-            placedStarts[place] = sectionStarts[rank];
-        });
-    });
-    for (let index = 0; index < items.length;) {
-        if (_.has(placedStarts, index)) {
-            const start = placedStarts[index];
-            next.push(...items.slice(start, getBlockEnd(items, start)));
-            index = getBlockEnd(items, index);
-        } else {
-            next.push(items[index]);
-            index++;
-        }
-    }
-    return cloneItems(next);
+    const placedIDs = _.pluck(placed, 'id');
+    const rows = [
+        ..._.reject(items, item => _.contains(placedIDs, item.id)),
+        ..._.map(placed, entry => ({..._.findWhere(items, {id: entry.id}), indent: entry.indent})),
+    ];
+    let previousIndent = -1;
+    return cloneItems(
+        _.map(rows, row => {
+            const indent = Math.max(
+                0,
+                Math.min(MAX_INDENT, previousIndent + 1, Number(row.indent) || 0),
+            );
+            previousIndent = indent;
+            return {...row, indent};
+        }),
+    );
 }
 
 /**
@@ -1170,7 +1168,7 @@ function applyCompanionEvent(items, event) {
             return [item, ...cloneItems(items)];
         }
         case 'reorder':
-            return reorderTasks(items, event.ids);
+            return reorderItems(items, event.items);
         case 'replace':
             // Each item event puts its item on top, so the items are added last to first
             return _.reduceRight(
