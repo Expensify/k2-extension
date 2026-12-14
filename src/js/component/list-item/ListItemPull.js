@@ -2,6 +2,7 @@ import React from 'react';
 import moment from 'moment';
 import PropTypes from 'prop-types';
 import pullRequestPropTypes from '../../lib/pullRequestPropTypes';
+import WorkflowDispatchMenu from './WorkflowDispatchMenu';
 import AddToPlanButton from '../todo/AddToPlanButton';
 import getPullRequestIssueURLs from '../../lib/getPullRequestIssueURLs';
 
@@ -37,6 +38,7 @@ function ListItemPull(props) {
         check && check.headRefOid === pr.headRefOid ? check.conclusion : pr.checkConclusion;
     const numberTag = props.shouldShowNumber && pr.number ? ` #${pr.number}` : '';
     const repoPrefix = pr.repository ? `[${pr.repository.name}${numberTag}]` : '';
+    const isAppPR = pr.url.indexOf('https://github.com/Expensify/App/pull/') === 0;
 
     if (!pr.id) {
         return null;
@@ -94,6 +96,7 @@ function ListItemPull(props) {
     return (
         <div className={`panel-item${pr.isReviewRequested === false ? ' reviewed' : ''}`}>
             <span className="panel-item-meta">
+                {isAppPR && <WorkflowDispatchMenu prUrl={pr.url} />}
                 <AddToPlanButton
                     url={pr.url}
                     title={pr.title}
