@@ -8,6 +8,7 @@ import * as TodoList from '../../lib/todo/todoList';
 import * as Preferences from '../../lib/actions/Preferences';
 import TodoGuide from '../../component/todo/TodoGuide';
 import TodoItem from '../../component/todo/TodoItem';
+import isMac from '../../lib/isMac';
 
 const propTypes = {
     /** Priority by lowercase GitHub URL */
@@ -88,7 +89,7 @@ function TodoPanel(props) {
 
     useEffect(() => () => clearTimeout(noticeTimer.current), []);
 
-    // Tab and Shift+Tab indent the selected rows, and Cmd+C copies them as Markdown. Nothing is focused while rows
+    // Tab and Shift+Tab indent the selected rows, and Cmd/Ctrl+C copies them as Markdown. Nothing is focused while rows
     // are selected, so these listen on the page, before GitHub's own shortcuts. Any other key or click ends the
     // selection. A press on a selected
     // row may start dragging the selection, so there the selection ends on the click instead, which also puts
@@ -441,7 +442,7 @@ function TodoPanel(props) {
                                 Enter: new task · Shift+Enter at the start of a task: new task above
                                 · Tab / Shift+Tab: indent · drag ⋮⋮ to reorder · drag across tasks
                                 to select several, then Tab to indent them or drag to move them ·
-                                ⌥-click a link to edit it
+                                {isMac() ? '⌥-click' : 'Alt+click'} a link to edit it
                             </span>
                             {companionStatus &&
                                 companionStatus !== Todo.COMPANION_STATUS.ONLINE && (
