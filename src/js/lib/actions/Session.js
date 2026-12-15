@@ -23,6 +23,7 @@ async function signOut() {
         ONYXKEYS.PREFERENCES,
         ONYXKEYS.PRS.CHECKBOXES,
         ONYXKEYS.ISSUES.CHECKBOXES,
+        ONYXKEYS.ISSUES.FILTER,
         ..._.map(ISSUE_SECTIONS, section => `${ONYXKEYS.ISSUES.COLLECTION_PRIORITIES}${section}`),
     ]);
 

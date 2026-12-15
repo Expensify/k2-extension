@@ -22,6 +22,7 @@ test('signing out keeps the to-do list, preferences, filters and issue order, bu
             'preferences',
             'prsCheckboxes',
             'issueCheckboxes',
+            'issueFilter',
             'issuePriorities_Hourly',
             'issuePriorities_Daily',
             'issuePriorities_Weekly',
