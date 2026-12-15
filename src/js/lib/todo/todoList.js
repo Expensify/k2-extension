@@ -826,6 +826,43 @@ function shiftBlock(items, id, isUp) {
 }
 
 /**
+ * Lays out the list the way an AI agent asks: each item in the given order at the given indent, keeping all its
+ * other fields, so the agent only sends IDs and indents. Items the layout leaves out, such as ones added since the
+ * agent read the list, stay on top. An item is indented at most one level deeper than the one above it. Saving the
+ * list then makes headings top-level and moves checked tasks to the Done section, as for any change.
+ *
+ * For example, the layout [B 0, A 1] on the tasks A, B makes A a note of B.
+ *
+ * @param {Object[]} items
+ * @param {Array<{id: String, indent: Number}>} layout The whole list, first to last. Unknown IDs and repeats are
+ *     ignored.
+ * @returns {Object[]}
+ */
+function reorderItems(items, layout) {
+    const placed = _.uniq(
+        _.filter(layout, entry => _.some(items, {id: entry.id})),
+        false,
+        entry => entry.id,
+    );
+    const placedIDs = _.pluck(placed, 'id');
+    const rows = [
+        ..._.reject(items, item => _.contains(placedIDs, item.id)),
+        ..._.map(placed, entry => ({..._.findWhere(items, {id: entry.id}), indent: entry.indent})),
+    ];
+    let previousIndent = -1;
+    return cloneItems(
+        _.map(rows, row => {
+            const indent = Math.max(
+                0,
+                Math.min(MAX_INDENT, previousIndent + 1, Number(row.indent) || 0),
+            );
+            previousIndent = indent;
+            return {...row, indent};
+        }),
+    );
+}
+
+/**
  * @param {Object[]} items
  * @param {String} id
  * @returns {Object[]}
@@ -1130,6 +1167,8 @@ function applyCompanionEvent(items, event) {
             };
             return [item, ...cloneItems(items)];
         }
+        case 'reorder':
+            return reorderItems(items, event.items);
         case 'replace':
             // Each item event puts its item on top, so the items are added last to first
             return _.reduceRight(

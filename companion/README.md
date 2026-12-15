@@ -50,7 +50,18 @@ optional, so K2 updates don't need everyone's approval.
 
 - `python3 ~/.k2-todo/k2_todo.py add <url> --title "<task>" --session <chat ID> --status "<what the chat is doing>"`
   adds a link from a script or an agent, optionally linking a chat.
-- `python3 ~/.k2-todo/k2_todo.py show` prints the list as K2 last shared it, so an agent can read your plan.
+- `python3 ~/.k2-todo/k2_todo.py show` prints the list as K2 last shared it, with each item's ID, so an agent can
+  read your plan.
+- `python3 ~/.k2-todo/k2_todo.py reorder < layout.txt` lays out the whole list, so an agent can rank and
+  reorganize it. The layout is `show`'s output with its lines moved and re-indented (two spaces per level): every
+  item must be there once. Only each item's ID and indent are sent, so items keep their text, notes, chats, and
+  everything else. Headings stay top-level and checked tasks stay in the Done section. For example, this makes A a
+  note of B:
+
+    ```
+    - [ ] B (id k2b)
+      - [ ] A (id k2a)
+    ```
 
 Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 

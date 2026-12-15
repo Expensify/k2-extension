@@ -522,6 +522,80 @@ describe('moving', () => {
         items = TodoList.shiftBlock(items, 'R', false);
         assert.deepStrictEqual(order(), ['Q', 'q', 'R', 'P', 'c']);
     });
+
+    test('a reorder event lays out every item in the given order and indents, keeping their fields', () => {
+        const chat = {session: SESSION, client: 'vscode', time: '09:05'};
+        const items = [
+            item('A', {priority: 'Daily', chats: [chat]}),
+            item('a note', {indent: 1}),
+            item('B'),
+            item('# PR reviews'),
+            item('R1', {indent: 1}),
+            item('r1 status', {indent: 2, auto: true}),
+            item('R2', {indent: 1}),
+            item('C'),
+            item('Done', {done: true, doneAt: TODAY}),
+        ];
+
+        const reordered = TodoList.applyCompanionEvent(items, {
+            type: 'reorder',
+            items: [
+                {id: '# PR reviews', indent: 0},
+                {id: 'R2', indent: 1},
+                {id: 'a note', indent: 2},
+                {id: 'B', indent: 1},
+                {id: 'A', indent: 0},
+                {id: 'R1', indent: 0},
+                {id: 'r1 status', indent: 1},
+                {id: 'C', indent: 0},
+                {id: 'Done', indent: 0},
+            ],
+        });
+
+        assert.deepStrictEqual(outline(reordered), [
+            ['# PR reviews', 0, false],
+            ['R2', 1, false],
+            ['a note', 2, false],
+            ['B', 1, false],
+            ['A', 0, false],
+            ['R1', 0, false],
+            ['r1 status', 1, false],
+            ['C', 0, false],
+            ['Done', 0, true],
+        ]);
+        assert.deepStrictEqual(_.findWhere(reordered, {id: 'A'}), items[0]);
+        assert.deepStrictEqual(_.findWhere(reordered, {id: 'r1 status'}), {...items[5], indent: 1});
+    });
+
+    test('a reorder event keeps items it leaves out on top and fixes impossible indents', () => {
+        const items = [
+            item('New'),
+            item('A'),
+            item('B'),
+            item('# Section'),
+            item('T', {indent: 1}),
+        ];
+
+        const reordered = TodoList.applyCompanionEvent(items, {
+            type: 'reorder',
+            items: [
+                {id: 'A', indent: 2},
+                {id: 'missing', indent: 0},
+                {id: 'B', indent: 5},
+                {id: 'B', indent: 0},
+                {id: '# Section', indent: 0},
+                {id: 'T', indent: 1},
+            ],
+        });
+
+        assert.deepStrictEqual(outline(reordered), [
+            ['New', 0, false],
+            ['A', 1, false],
+            ['B', 2, false],
+            ['# Section', 0, false],
+            ['T', 1, false],
+        ]);
+    });
 });
 
 describe('sanitizeHTML', () => {
