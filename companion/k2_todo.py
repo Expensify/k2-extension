@@ -44,7 +44,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 3
+VERSION = 4
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
