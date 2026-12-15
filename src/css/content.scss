@@ -410,10 +410,18 @@ $color-dark-yellow: #daa520;
         }
     }
 }
+// The pill shape matches GitHub's own label, which some GitHub pages no longer style
 .label {
+    display: inline-block;
+    padding: 0 7px;
     margin-right: $gutter;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
+    white-space: nowrap;
     color: $color-white;
     border: none !important;
+    border-radius: 2em;
 
     &.hourly,
     &.overdue,
