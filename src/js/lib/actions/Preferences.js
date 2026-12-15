@@ -43,9 +43,11 @@ function getLegacyGitHubAuth(preferences) {
 
 /**
  * Remove only credentials from the legacy preferences record.
+ *
+ * @returns {Promise<void>}
  */
 function clearLegacyGitHubAuth() {
-    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {ghToken: null, auth: null});
+    return ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {ghToken: null, auth: null});
 }
 
 function getUseAbsoluteTimestamps() {
