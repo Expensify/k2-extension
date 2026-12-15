@@ -1004,8 +1004,16 @@ function addLink(items, {url, itemID, title, chat, status, statusAt}) {
         return next;
     }
 
+    // A title can link its task in Markdown, like "Unhold [Fix the export](url)". It must link the URL itself,
+    // so the task is still found by its link.
+    const isURLInTitle = _.some(
+        [...(title || '').matchAll(LINK_TEXT)],
+        match => match[2] && getLinkKey(match[2]) === getLinkKey(url),
+    );
     const parent = createItem(
-        `<a href="${escapeHTML(url)}">${escapeHTML(title || getGitHubShortName(url) || url)}</a>`,
+        isURLInTitle
+            ? linkify(title)
+            : `<a href="${escapeHTML(url)}">${escapeHTML(title || getGitHubShortName(url) || url)}</a>`,
         0,
         chat && !status ? [chat] : [],
     );

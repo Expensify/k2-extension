@@ -727,6 +727,28 @@ describe('AI chat links', () => {
         assert.deepStrictEqual(items[2].chats, [chat]);
     });
 
+    test('a title with Markdown links becomes the task text only when it links the URL', () => {
+        const url = 'https://github.com/Expensify/Web-Expensify/pull/59651';
+        const auth = 'https://github.com/Expensify/Auth/pull/27855';
+        let items = TodoList.addLink([], {
+            url,
+            title: `Unhold [\\[No QA\\] Fix <tag> export](${url}/files) after [Add the job](${auth}) is on prod`,
+        });
+        items = TodoList.addLink(items, {
+            url: 'https://github.com/Expensify/App/pull/1',
+            title: `Review [Add the job](${auth})`,
+        });
+
+        assert.deepStrictEqual(_.pluck(items, 'html'), [
+            `<a href="https://github.com/Expensify/App/pull/1">Review [Add the job](${auth})</a>`,
+            `Unhold <a href="${url}/files">[No QA] Fix &lt;tag&gt; export</a> after <a href="${auth}">Add the job</a> is on prod`,
+        ]);
+
+        // The task is found by its link, so adding the PR again doesn't repeat it
+        items = TodoList.addLink(items, {url, title: 'unused'});
+        assert.strictEqual(items.length, 2);
+    });
+
     test('a chat matched to a task without a link', () => {
         let items = [item('Other'), item('Check GH notifications')];
 

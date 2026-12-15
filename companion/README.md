@@ -49,7 +49,9 @@ optional, so K2 updates don't need everyone's approval.
 ## Commands
 
 - `python3 ~/.k2-todo/k2_todo.py add <url> --title "<task>" --session <chat ID> --status "<what the chat is doing>"`
-  adds a link from a script or an agent, optionally linking a chat.
+  adds a link from a script or an agent, optionally linking a chat. The whole title links the URL, unless the
+  title links it with Markdown, like `--title "Unhold [Fix the export](<url>)"`: then the title is the task's text,
+  with its Markdown links as links.
 - `python3 ~/.k2-todo/k2_todo.py show` prints the list as K2 last shared it, with each item's ID, so an agent can
   read your plan.
 - `python3 ~/.k2-todo/k2_todo.py reorder < layout.txt` lays out the whole list, so an agent can rank and
