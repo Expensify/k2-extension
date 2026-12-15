@@ -20,7 +20,7 @@ const propTypes = {
         /** HH:MM, when the chat was linked */
         time: PropTypes.string,
 
-        /** working, ready, or needs_input */
+        /** working, ready, looping (waiting to wake itself up and check again), or needs_input */
         state: PropTypes.string,
 
         /** When the chat entered its state */
@@ -40,6 +40,7 @@ const propTypes = {
 const STATES = {
     working: ['working…', 'In progress'],
     ready: ['ready', 'Ready for your review'],
+    looping: ['looping', 'Waiting to check again on its own'],
     needs_input: ['needs you', 'Waiting for your answer or permission'],
 };
 
