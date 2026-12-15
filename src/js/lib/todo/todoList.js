@@ -3,8 +3,8 @@ import _ from 'underscore';
 /**
  * The to-do list is a flat array of items in display order, written like a markdown checklist:
  *
- * - A line starting with # is a section heading, like `# PR reviews`. The top-level tasks below it belong to
- *   that section until the next heading.
+ * - A line starting with # is a section heading, like `# PR reviews`. The tasks indented directly under it are
+ *   in its section. A top-level task after a heading is in no section.
  * - An item's `indent` (0-2) nests it under the closest earlier item with a smaller indent. Indented items are
  *   notes on their task: they move with it, are checked off in place, and stay out of the 10am.
  *
