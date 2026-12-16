@@ -3,14 +3,14 @@ import _ from 'underscore';
 /**
  * The to-do list is a flat array of items in display order, written like a markdown checklist:
  *
- * - A line starting with # is a section heading, like `# PR reviews`. The top-level tasks below it belong to
- *   that section until the next heading.
- * - An item's `indent` (0-2) nests it under the closest earlier item with a smaller indent. Indented items are
- *   notes on their task: they move with it, are checked off in place, and stay out of the 10am.
+ * - A line starting with # is a section heading, like `# PR reviews`. The tasks indented directly under it are
+ *   in its section. A top-level task after a heading is in no section.
+ * - An item's `indent` (0-3) nests it under the closest earlier item with a smaller indent. Items indented under
+ *   a task are notes on it: they move with it, are checked off in place, and stay out of the 10am.
  *
- * Checked top-level tasks move, with their notes, to the Done section at the end of the array, in the order
- * they were finished. Each keeps the ID and text of its section in `doneSectionID` and `doneSectionHTML`, so it
- * shows under that section's name in Done and goes back to that section if it is unchecked.
+ * Checked tasks move, with their notes, to the Done section at the end of the array as top-level tasks, in the
+ * order they were finished. Each keeps the ID and text of its section in `doneSectionID` and `doneSectionHTML`,
+ * so it shows under that section's name in Done and goes back to that section if it is unchecked.
  *
  * Item: {id, html, done, doneAt, indent, chats, auto, priority, doneSectionID, doneSectionHTML}
  * Chat: {session, client, cwd, time, state, stateAt, statusAt, subagents, appSession}
