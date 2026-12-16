@@ -142,11 +142,26 @@ class ListIssuesAssigned extends React.Component {
         const includeTerms = [];
         const excludeTerms = [];
 
+        // Match quoted title terms, e.g. "6 month churn" or -"6 month churn", before label parsing so
+        // label-like text inside a phrase stays literal. The closing quote must end the token.
+        let remaining = searchText.replace(
+            /(^|\s)(-?)"([^"]+)"(?=\s|$)/g,
+            (matchStr, prefix, exclude, term) => {
+                if (term.trim().length > 0) {
+                    if (exclude === '-') {
+                        excludeTerms.push(term.toLowerCase());
+                    } else {
+                        includeTerms.push(term.toLowerCase());
+                    }
+                }
+                return ' ';
+            },
+        );
+
         // Match label:"quoted value" or label:unquoted patterns (with optional - prefix)
         // Named capture groups: exclude (-), quoted (value in quotes), unquoted (value without quotes)
         const labelPattern = /(?<exclude>-?)label:(?:"(?<quoted>[^"]+)"|(?<unquoted>\S+))/gi;
-        let remaining = searchText;
-        const matches = searchText.match(labelPattern) || [];
+        const matches = remaining.match(labelPattern) || [];
 
         _.each(matches, matchStr => {
             // Re-parse each match to extract named capture groups

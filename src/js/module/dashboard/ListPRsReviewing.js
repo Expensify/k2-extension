@@ -121,9 +121,26 @@ class ListPRsReviewing extends React.Component {
     }
 
     filterPRs(prs) {
-        const terms = _.filter(this.state.searchText.trim().split(/\s+/), term => term.length > 0);
         const includeTerms = [];
         const excludeTerms = [];
+
+        // Match quoted title terms, e.g. "6 month churn" or -"6 month churn", so phrases stay whole.
+        // The closing quote must end the token.
+        const remaining = this.state.searchText.replace(
+            /(^|\s)(-?)"([^"]+)"(?=\s|$)/g,
+            (matchStr, prefix, exclude, term) => {
+                if (term.trim().length > 0) {
+                    if (exclude === '-') {
+                        excludeTerms.push(term.toLowerCase());
+                    } else {
+                        includeTerms.push(term.toLowerCase());
+                    }
+                }
+                return ' ';
+            },
+        );
+
+        const terms = _.filter(remaining.trim().split(/\s+/), term => term.length > 0);
         _.each(terms, term => {
             if (term.startsWith('-') && term.length > 1) {
                 excludeTerms.push(term.slice(1).toLowerCase());
