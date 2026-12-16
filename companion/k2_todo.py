@@ -254,11 +254,14 @@ def update_session(session, **fields):
     return state
 
 
-def link_chat(url, title, session, client, cwd, status=None, status_at=None, item_id=None):
+def link_chat(url, title, session, client, cwd, status=None, status_at=None, item_id=None, url_title=None):
     """Adds the link to the top of the K2 list, with the chat linked on it when there is a session. With item_id,
-    links the chat on that task instead, and title is the task's text."""
+    links the chat on that task instead, and title is the task's text. url_title names the URL after a title that
+    only links other URLs."""
     now = datetime.datetime.now()
     event = {"type": "link", "itemID": item_id} if item_id else {"type": "link", "url": url, "title": title}
+    if url_title:
+        event["urlTitle"] = url_title
     if session:
         event.update({"session": session, "client": client, "cwd": cwd, "time": f"{now:%H:%M}"})
         if status:
@@ -721,7 +724,9 @@ def main():
     elif args.command == "add":
         client = CLAUDE_CLIENTS.get(os.environ.get("CLAUDE_CODE_ENTRYPOINT", ""), "claude")
         ensure_server()
-        link_chat(args.url, args.title or github_title(args.url), args.session, client, os.getcwd(), args.status)
+        url_title = github_title(args.url)
+        link_chat(args.url, args.title or url_title, args.session, client, os.getcwd(), args.status,
+                  url_title=url_title)
         print(f"Added {args.url} to the K2 to-do list")
     elif args.command == "show":
         show()
