@@ -181,44 +181,24 @@ class ClaudeHookTest(CompanionTestCase):
 
     def test_chat_that_scheduled_itself_to_wake_up(self):
         url = "https://github.com/Expensify/Auth/pull/28119"
-        in_20_minutes = (datetime.datetime.now() + datetime.timedelta(minutes=20)).timestamp() * 1000
-        a_minute_ago = (datetime.datetime.now() - datetime.timedelta(minutes=1)).timestamp() * 1000
+        crons = [{"id": "543e197e", "schedule": "*/3 * * * *", "recurring": True, "prompt": "Check CI", "next_fire_at": 1797463268199}]
         with mock.patch.object(k2_todo, "summarize_prompt", return_value=(None, None, None)):
             self.hook(hook_event_name="UserPromptSubmit", prompt=f"Watch CI on {url} every 3 minutes")
 
-            # A recurring prompt keeps the chat looping between its runs until the chat deletes it
-            self.hook(hook_event_name="PostToolUse", tool_name="CronCreate", tool_input={"cron": "*/3 * * * *", "prompt": "Check CI"},
-                      tool_response={"id": "2e016049", "recurring": True, "nextFireAt": in_20_minutes, "maxAgeMs": 2592000000})
-            self.hook(hook_event_name="Stop")
+            # The chat loops between scheduled runs, until a turn ends with nothing scheduled
+            self.hook(hook_event_name="Stop", session_crons=crons)
             self.hook(hook_event_name="UserPromptSubmit", prompt="Check CI")
-            self.hook(hook_event_name="Stop")
+            self.hook(hook_event_name="Stop", session_crons=[])
+
+            # A running subagent keeps it working, and closing the chat ends its schedule
             self.hook(hook_event_name="UserPromptSubmit", prompt="Check CI")
-            self.hook(hook_event_name="PostToolUse", tool_name="CronDelete", tool_input={"id": "2e016049"}, tool_response={"id": "2e016049"})
-            self.hook(hook_event_name="Stop")
-
-            # A self-paced loop loops until a turn stops it, and a one-time prompt only until it is due
-            self.hook(hook_event_name="UserPromptSubmit", prompt="/loop check the deploy")
-            self.hook(hook_event_name="PostToolUse", tool_name="ScheduleWakeup", tool_input={"delaySeconds": 1200},
-                      tool_response={"scheduledFor": in_20_minutes, "clampedDelaySeconds": 1200})
-            self.hook(hook_event_name="Stop")
-            self.hook(hook_event_name="UserPromptSubmit", prompt="/loop check the deploy")
-            self.hook(hook_event_name="PostToolUse", tool_name="ScheduleWakeup", tool_input={"stop": True}, tool_response={})
-            self.hook(hook_event_name="PostToolUse", tool_name="CronCreate", tool_input={"cron": "30 14 15 12 *", "prompt": "Remind me", "recurring": False},
-                      tool_response={"id": "b1c2d3e4", "recurring": False, "nextFireAt": a_minute_ago})
-            self.hook(hook_event_name="Stop")
-
-            # A closed chat's scheduled prompts end with it
-            self.hook(hook_event_name="UserPromptSubmit", prompt="Check CI every 3 minutes")
-            self.hook(hook_event_name="PostToolUse", tool_name="CronCreate", tool_input={"cron": "*/3 * * * *", "prompt": "Check CI"},
-                      tool_response={"id": "7c75f035", "recurring": True, "nextFireAt": in_20_minutes, "maxAgeMs": 2592000000})
-            self.hook(hook_event_name="SessionEnd")
-            self.hook(hook_event_name="UserPromptSubmit", prompt="I'm back")
-            self.hook(hook_event_name="Stop")
+            self.hook(hook_event_name="SubagentStart", agent_id="a1")
+            self.hook(hook_event_name="Stop", session_crons=crons)
+            self.hook(hook_event_name="SubagentStop", agent_id="a1")
+            self.hook(hook_event_name="SessionEnd", session_crons=crons)
 
         self.assertEqual([event.get("state") for event in self.events()], [
-            None, "working", "looping", "working", "looping", "working", "ready",
-            "working", "looping", "working", "ready",
-            "working", "ready", "working", "ready",
+            None, "working", "looping", "working", "ready", "working", None, None, "ready",
         ])
 
     def test_claude_desktop_chat_links_with_the_app_s_chat_id(self):
@@ -339,7 +319,6 @@ class InstallTest(CompanionTestCase):
         codex = k2_todo.load_json(k2_todo.CODEX_DIR / "hooks.json", {})
         self.assertEqual(claude["SubagentStart"], [{"hooks": [{"type": "command", "command": f"python3 {script} hook"}]}])
         self.assertEqual(claude["PreToolUse"][0]["matcher"], "AskUserQuestion")
-        self.assertEqual(claude["PostToolUse"][0]["matcher"], "AskUserQuestion|CronCreate|CronDelete|ScheduleWakeup")
         self.assertEqual(codex["description"], "Mine")
         self.assertEqual(codex["hooks"]["UserPromptSubmit"], [
             other, {"hooks": [{"type": "command", "command": f"python3 {script} hook --client codex"}]},

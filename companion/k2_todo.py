@@ -54,12 +54,6 @@ MAX_MATCH_TASKS = 60
 # A subagent stops counting as running after this long, in case its stop event never came, such as after a crash
 MAX_SUBAGENT_HOURS = 3
 
-# How long Claude Code keeps a recurring scheduled prompt when its result doesn't say
-MAX_LOOP_DAYS = 30
-
-# The Claude Code tools that schedule a chat to wake itself up, as /loop does, or cancel that
-LOOP_TOOLS = ("CronCreate", "CronDelete", "ScheduleWakeup")
-
 GITHUB = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+)/(pull|issues)/(\d+)[^\s<>\"')\]]*", re.I)
 HEADING = re.compile(r"#{1,6}\s")
 SLACK = re.compile(r"https://[\w.-]+\.slack\.com/archives/([A-Z0-9]+)/p(\d{16})[^\s<>\"')\]]*", re.I)
@@ -316,37 +310,6 @@ def update_subagents(session, agent, is_start):
         append_event({"type": "subagents", "session": session, "subagents": len(agents)})
 
 
-def pending_loops(state):
-    """The chat's scheduled wake-ups that haven't passed, as {job ID: when it next wakes or expires}."""
-    now = now_iso()
-    return {job: until for job, until in state.get("loops", {}).items() if until > now}
-
-
-def update_loops(session, tool, tool_input, tool_response):
-    """Records a prompt the chat scheduled to wake itself up, or that it canceled one, so a chat that ends its turn
-    with one pending shows as looping rather than ready. The scheduled prompts live only in the running chat."""
-    response = tool_response if isinstance(tool_response, dict) else {}
-    with locked():
-        state = load_json(session_path(session), {})
-        loops = pending_loops(state)
-        if tool == "CronDelete":
-            loops.pop(tool_input.get("id"), None)
-        elif tool == "CronCreate" and response.get("id"):
-            # A recurring prompt wakes the chat until it is deleted or expires; a one-time prompt, until it fires.
-            if tool_input.get("recurring", True):
-                lifetime = datetime.timedelta(milliseconds=response.get("maxAgeMs") or MAX_LOOP_DAYS * 86400000)
-                loops[response["id"]] = (datetime.datetime.now() + lifetime).isoformat(timespec="microseconds")
-            elif response.get("nextFireAt"):
-                loops[response["id"]] = datetime.datetime.fromtimestamp(response["nextFireAt"] / 1000).isoformat(timespec="microseconds")
-        elif tool == "ScheduleWakeup":
-            # Each turn of a self-paced loop schedules the next one, so a turn that doesn't ends the loop.
-            loops.pop("wakeup", None)
-            if not tool_input.get("stop") and response.get("scheduledFor"):
-                loops["wakeup"] = datetime.datetime.fromtimestamp(response["scheduledFor"] / 1000).isoformat(timespec="microseconds")
-        state["loops"] = loops
-        write_json(session_path(session), state)
-
-
 def desktop_session(session):
     """The Claude desktop app's ID for a Claude Code chat it runs, which its links use, like local_96be4341-…"""
     for path in CLAUDE_DESKTOP_SESSIONS.glob("*/*/local_*.json"):
@@ -432,7 +395,7 @@ def ensure_server():
                      stdout=log, stderr=log, start_new_session=True)
 
 
-def handle_state(session, state, is_idle_notice=False):
+def handle_state(session, state, is_idle_notice=False, is_looping=False):
     """Records that a linked chat is working, ready for review, looping, or waiting on the user."""
     if not is_linked(session):
         return
@@ -446,7 +409,7 @@ def handle_state(session, state, is_idle_notice=False):
             return
         state = "working"
     # A chat that scheduled itself to wake up again isn't done, but needs nothing from the user until then.
-    elif state == "ready" and pending_loops(saved):
+    elif state == "ready" and is_looping:
         state = "looping"
     ensure_server()
     set_state(session, state)
@@ -548,13 +511,10 @@ def claude_hook(data, is_codex=False):
     asks = data.get("tool_name") == "AskUserQuestion"
     if event == "SessionEnd":
         update_subagents(session, None, False)
-        if load_json(session_path(session), {}).get("loops"):
-            update_session(session, loops={})
-    if event == "PostToolUse" and data.get("tool_name") in LOOP_TOOLS:
-        update_loops(session, data["tool_name"], data.get("tool_input") or {}, data.get("tool_response"))
-        return
     if event in CLAUDE_STATES:
-        handle_state(session, CLAUDE_STATES[event])
+        # Claude Code lists the prompts the chat scheduled to wake itself up, as /loop does. They end with the chat.
+        is_looping = event != "SessionEnd" and bool(data.get("session_crons"))
+        handle_state(session, CLAUDE_STATES[event], is_looping=is_looping)
     elif notification == "idle_prompt":
         handle_state(session, "ready", is_idle_notice=True)
     elif notification in ("permission_prompt", "elicitation_dialog") or (event == "PreToolUse" and asks):
@@ -688,8 +648,7 @@ def install():
         shutil.copy(Path(__file__), script)
     claude_events = {
         "UserPromptSubmit": None, "Stop": None, "StopFailure": None, "SessionEnd": None, "Notification": None,
-        "PreToolUse": "AskUserQuestion", "PostToolUse": "|".join(("AskUserQuestion",) + LOOP_TOOLS),
-        "SubagentStart": None, "SubagentStop": None,
+        "PreToolUse": "AskUserQuestion", "PostToolUse": "AskUserQuestion", "SubagentStart": None, "SubagentStop": None,
     }
     codex_events = dict.fromkeys(
         ["UserPromptSubmit", "Stop", "SessionEnd", "Interrupt", "PermissionRequest", "SubagentStart", "SubagentStop"])
