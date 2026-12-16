@@ -140,12 +140,9 @@ class ListIssuesAssigned extends React.Component {
     parseSearchText(searchText) {
         const includeLabels = [];
         const excludeLabels = [];
-        const {
-            remaining: quotedRemaining,
-            includeTerms,
-            excludeTerms,
-        } = extractQuotedTitleTerms(searchText);
-        let remaining = quotedRemaining;
+        const quotedTerms = extractQuotedTitleTerms(searchText);
+        const {includeTerms, excludeTerms} = quotedTerms;
+        let remaining = quotedTerms.remaining;
 
         // Match label:"quoted value" or label:unquoted patterns (with optional - prefix)
         // Named capture groups: exclude (-), quoted (value in quotes), unquoted (value without quotes)
