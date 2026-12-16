@@ -270,15 +270,11 @@ describe('editing', () => {
         ]);
 
         assert.deepStrictEqual(outline(items), [
-            ['<a href="https://github.com/Expensify/App/pull/10">App#10</a> Other fix', 0, false],
+            ['<a href="https://github.com/Expensify/App/pull/10">Other fix</a>', 0, false],
             ['Other', 0, false],
             [`<a href="${issue}#top">App#5</a> Fix it`, 0, false],
             ['its note', 1, false],
-            [
-                '<a href="https://github.com/Expensify/App/pull/9">App#9</a> Fix &lt;it&gt;',
-                1,
-                false,
-            ],
+            ['<a href="https://github.com/Expensify/App/pull/9">Fix &lt;it&gt;</a>', 1, false],
             ['Next', 0, false],
             [`<a href="${finishedIssue}">App#6</a>`, 0, true],
         ]);
@@ -303,14 +299,14 @@ describe('editing', () => {
         ]);
 
         assert.deepStrictEqual(outline(items), [
-            ['<a href="https://github.com/Expensify/App/issues/1">App#1</a> First', 0, false],
-            ['<a href="https://github.com/Expensify/App/pull/6">App#6</a> Under First', 1, false],
-            ['<a href="https://github.com/Expensify/App/issues/3">App#3</a> Third', 0, false],
-            ['<a href="https://github.com/Expensify/App/issues/7">App#7</a> Last', 0, false],
+            ['<a href="https://github.com/Expensify/App/issues/1">First</a>', 0, false],
+            ['<a href="https://github.com/Expensify/App/pull/6">Under First</a>', 1, false],
+            ['<a href="https://github.com/Expensify/App/issues/3">Third</a>', 0, false],
+            ['<a href="https://github.com/Expensify/App/issues/7">Last</a>', 0, false],
             ['Existing', 0, false],
             [`<a href="${issue}">App#5</a> Fix it`, 0, false],
-            ['<a href="https://github.com/Expensify/App/pull/2">App#2</a> Second', 1, false],
-            ['<a href="https://github.com/Expensify/App/pull/4">App#4</a> Fourth', 1, false],
+            ['<a href="https://github.com/Expensify/App/pull/2">Second</a>', 1, false],
+            ['<a href="https://github.com/Expensify/App/pull/4">Fourth</a>', 1, false],
         ]);
     });
 });
@@ -609,13 +605,13 @@ describe('sanitizeHTML', () => {
         );
     });
 
-    test('links bare URLs with short GitHub names', () => {
+    test('links bare URLs with the URL as their text', () => {
         const text =
             'Review https://github.com/Expensify/Web-Expensify/pull/59249#top and https://example.com/a?b=1&amp;c=2.';
 
         assert.strictEqual(
             TodoList.sanitizeHTML(text),
-            'Review <a href="https://github.com/Expensify/Web-Expensify/pull/59249#top">Web-Expensify#59249</a> and ' +
+            'Review <a href="https://github.com/Expensify/Web-Expensify/pull/59249#top">https://github.com/Expensify/Web-Expensify/pull/59249#top</a> and ' +
                 '<a href="https://example.com/a?b=1&amp;c=2">https://example.com/a?b=1&amp;c=2</a>.',
         );
     });
@@ -750,8 +746,8 @@ describe('AI chat links', () => {
         });
 
         assert.deepStrictEqual(_.pluck(items, 'html'), [
-            'Check <a href="https://github.com/Expensify/App/pull/3">App#3</a> on prod',
-            `Review <a href="${auth}">Add the job</a> (<a href="https://github.com/Expensify/App/pull/2">App#2</a>)`,
+            'Check <a href="https://github.com/Expensify/App/pull/3">https://github.com/Expensify/App/pull/3</a> on prod',
+            `Review <a href="${auth}">Add the job</a> (<a href="https://github.com/Expensify/App/pull/2">https://github.com/Expensify/App/pull/2</a>)`,
             `Review <a href="${auth}">Add the job</a> (<a href="https://github.com/Expensify/App/pull/1">Use the &lt;new&gt; job</a>)`,
             `Unhold <a href="${url}/files">[No QA] Fix &lt;tag&gt; export</a> after <a href="${auth}">Add the job</a> is on prod`,
         ]);
@@ -803,7 +799,7 @@ describe('AI chat links', () => {
         });
 
         assert.deepStrictEqual(outline(items), [
-            [`<a href="${url}">App#107174</a>`, 0, false],
+            [`<a href="${url}">${url}</a>`, 0, false],
             ['running the manual tests', 1, false],
             ['Other', 0, false],
         ]);
