@@ -9,6 +9,7 @@ import ListItemPull from '../../component/list-item/ListItemPull';
 import * as PullRequests from '../../lib/actions/PullRequests';
 import openAllUrls from '../../lib/openAllUrls';
 import extractQuotedTitleTerms from '../../lib/extractQuotedTitleTerms';
+import getPullRequestIssueURLs from '../../lib/getPullRequestIssueURLs';
 
 const propTypes = {
     /** The number of milliseconds to refresh the data */
@@ -176,6 +177,9 @@ class ListPRsReviewing extends React.Component {
         }
 
         const filteredPRs = this.props.prs ? this.filterPRs(this.props.prs) : [];
+
+        // Most recently updated first
+        const sortedPRs = _.sortBy(filteredPRs, 'updatedAt').reverse();
         const checks = this.props.checks || {};
 
         return (
@@ -236,17 +240,20 @@ class ListPRsReviewing extends React.Component {
                         text="Review these PRs Daily"
                         count={_.size(filteredPRs)}
                         onOpenAll={() => openAllUrls(filteredPRs)}
+                        planEntries={_.map(sortedPRs, pr => ({
+                            url: pr.url,
+                            title: pr.title,
+                            issueURLs: getPullRequestIssueURLs(pr),
+                        }))}
                     />
 
                     {!this.props.prs && (
                         <div className="blankslate capped clean-background">Loading</div>
                     )}
 
-                    {_.chain(filteredPRs)
-                        .sortBy('updatedAt')
-                        .map(pr => <ListItemPull key={pr.id} pr={pr} check={checks[pr.id]} />)
-                        .value()
-                        .reverse()}
+                    {_.map(sortedPRs, pr => (
+                        <ListItemPull key={pr.id} pr={pr} check={checks[pr.id]} />
+                    ))}
                 </div>
             </div>
         );
