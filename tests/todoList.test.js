@@ -699,6 +699,24 @@ describe('getPastedMarkdown', () => {
         );
     });
 
+    test('a row selected across its lines, with an image link and an email link', () => {
+        const html =
+            '<div><a href="https://github.com/Expensify/App/pull/1"><img src="avatar.png"></a>' +
+            '<a href="https://github.com/Expensify/App/pull/1">Fix bug</a></div>' +
+            '<div>#1 opened by <a href="mailto:author@example.com">Author</a></div>';
+
+        const markdown = TodoList.getPastedMarkdown(html);
+
+        assert.strictEqual(
+            markdown,
+            '[Fix bug](https://github.com/Expensify/App/pull/1) #1 opened by [Author](mailto:author@example.com)',
+        );
+        assert.strictEqual(
+            TodoList.insertItem([], null, TodoList.escapeHTML(markdown), 0).items[0].html,
+            '<a href="https://github.com/Expensify/App/pull/1">Fix bug</a> #1 opened by <a href="mailto:author@example.com">Author</a>',
+        );
+    });
+
     test('text without a link', () => {
         assert.strictEqual(TodoList.getPastedMarkdown('<b>Fix</b> it'), null);
         assert.strictEqual(TodoList.getPastedMarkdown(''), null);

@@ -22,8 +22,10 @@ const GITHUB_URL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(pull|issues)\
 const SLACK_URL = /^https:\/\/[\w.-]+\.slack\.com\/archives\/([A-Z0-9]+)\/p(\d{16})/i;
 
 // A Markdown link like [App#123](https://github.com/...), or a bare URL
-const LINK_TEXT = /\[((?:\\.|[^\]\\])+)\]\((https?:\/\/[^\s()<>"]+)\)|https?:\/\/[^\s<>"]+/g;
+const LINK_TEXT =
+    /\[((?:\\.|[^\]\\])+)\]\(((?:https?:\/\/|vscode:|mailto:)[^\s()<>"]+)\)|https?:\/\/[^\s<>"]+/g;
 const SAFE_HREF = /^(https?:|vscode:|mailto:)/i;
+const BLOCK_TAG = /^(P|DIV|LI|H[1-6]|TR|TD|TH|BLOCKQUOTE|PRE|DT|DD)$/;
 const INLINE_TAGS = {
     B: 'b',
     STRONG: 'b',
@@ -454,7 +456,7 @@ function writeMarkdown(node, marks = {}) {
         }
         const inner = writeMarkdown(child, marks);
         const href = child.nodeName === 'A' && child.getAttribute('href');
-        if (href) {
+        if (href && inner.trim()) {
             const url = href.replace(
                 /[\s()]/g,
                 character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
@@ -550,8 +552,13 @@ function sanitizeHTML(fragment) {
             if (child.nodeName === 'A' && !isInLink && SAFE_HREF.test(href)) {
                 return `<a href="${escapeHTML(href)}">${walk(child, true)}</a>`;
             }
-            const tag = INLINE_TAGS[child.nodeName];
             const inner = walk(child, isInLink);
+
+            // The lines of a copied web page, like a PR's title and the line under it, are kept apart by a space
+            if (BLOCK_TAG.test(child.nodeName)) {
+                return ` ${inner} `;
+            }
+            const tag = INLINE_TAGS[child.nodeName];
             return tag && inner ? `<${tag}>${inner}</${tag}>` : inner;
         }).join('');
     return walk(body, false).replace(/\s+/g, ' ').trim();
