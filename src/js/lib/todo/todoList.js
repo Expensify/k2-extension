@@ -1073,7 +1073,7 @@ function linkChat(items, id, chat, time) {
  *
  * @param {Object[]} items
  * @param {String} session
- * @param {String} state working, ready, or needs_input
+ * @param {String} state working, ready, looping, or needs_input
  * @param {String} stateAt
  * @returns {Object[]}
  */

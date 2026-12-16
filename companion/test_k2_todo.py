@@ -179,6 +179,28 @@ class ClaudeHookTest(CompanionTestCase):
             {"type": "state", "session": SESSION, "state": "ready"},
         ])
 
+    def test_chat_that_scheduled_itself_to_wake_up(self):
+        url = "https://github.com/Expensify/Auth/pull/28119"
+        crons = [{"id": "543e197e", "schedule": "*/3 * * * *", "recurring": True, "prompt": "Check CI", "next_fire_at": 1797463268199}]
+        with mock.patch.object(k2_todo, "summarize_prompt", return_value=(None, None, None)):
+            self.hook(hook_event_name="UserPromptSubmit", prompt=f"Watch CI on {url} every 3 minutes")
+
+            # The chat loops between scheduled runs, until a turn ends with nothing scheduled
+            self.hook(hook_event_name="Stop", session_crons=crons)
+            self.hook(hook_event_name="UserPromptSubmit", prompt="Check CI")
+            self.hook(hook_event_name="Stop", session_crons=[])
+
+            # A running subagent keeps it working, and closing the chat ends its schedule
+            self.hook(hook_event_name="UserPromptSubmit", prompt="Check CI")
+            self.hook(hook_event_name="SubagentStart", agent_id="a1")
+            self.hook(hook_event_name="Stop", session_crons=crons)
+            self.hook(hook_event_name="SubagentStop", agent_id="a1")
+            self.hook(hook_event_name="SessionEnd", session_crons=crons)
+
+        self.assertEqual([event.get("state") for event in self.events()], [
+            None, "working", "looping", "working", "ready", "working", None, None, "ready",
+        ])
+
     def test_claude_desktop_chat_links_with_the_app_s_chat_id(self):
         record = k2_todo.CLAUDE_DESKTOP_SESSIONS / "account" / "org" / "local_96be4341-bd9b-4fc9-8371-b18ec9fa2733.json"
         record.parent.mkdir(parents=True)
