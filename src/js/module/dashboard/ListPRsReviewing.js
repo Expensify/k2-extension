@@ -8,6 +8,7 @@ import Title from '../../component/panel-title/Title';
 import ListItemPull from '../../component/list-item/ListItemPull';
 import * as PullRequests from '../../lib/actions/PullRequests';
 import openAllUrls from '../../lib/openAllUrls';
+import extractQuotedTitleTerms from '../../lib/extractQuotedTitleTerms';
 import getPullRequestIssueURLs from '../../lib/getPullRequestIssueURLs';
 
 const propTypes = {
@@ -122,9 +123,11 @@ class ListPRsReviewing extends React.Component {
     }
 
     filterPRs(prs) {
-        const terms = _.filter(this.state.searchText.trim().split(/\s+/), term => term.length > 0);
-        const includeTerms = [];
-        const excludeTerms = [];
+        const {remaining, includeTerms, excludeTerms} = extractQuotedTitleTerms(
+            this.state.searchText,
+        );
+
+        const terms = _.filter(remaining.trim().split(/\s+/), term => term.length > 0);
         _.each(terms, term => {
             if (term.startsWith('-') && term.length > 1) {
                 excludeTerms.push(term.slice(1).toLowerCase());

@@ -6,6 +6,7 @@ import * as Issues from '../../lib/actions/Issues';
 import PanelIssues from '../../component/panel/PanelIssues';
 import ONYXKEYS from '../../ONYXKEYS';
 import IssuePropTypes from '../../component/list-item/IssuePropTypes';
+import extractQuotedTitleTerms from '../../lib/extractQuotedTitleTerms';
 
 const propTypes = {
     /** The number of milliseconds to refresh the data */
@@ -139,14 +140,14 @@ class ListIssuesAssigned extends React.Component {
     parseSearchText(searchText) {
         const includeLabels = [];
         const excludeLabels = [];
-        const includeTerms = [];
-        const excludeTerms = [];
+        const quotedTerms = extractQuotedTitleTerms(searchText);
+        const {includeTerms, excludeTerms} = quotedTerms;
+        let remaining = quotedTerms.remaining;
 
         // Match label:"quoted value" or label:unquoted patterns (with optional - prefix)
         // Named capture groups: exclude (-), quoted (value in quotes), unquoted (value without quotes)
         const labelPattern = /(?<exclude>-?)label:(?:"(?<quoted>[^"]+)"|(?<unquoted>\S+))/gi;
-        let remaining = searchText;
-        const matches = searchText.match(labelPattern) || [];
+        const matches = remaining.match(labelPattern) || [];
 
         _.each(matches, matchStr => {
             // Re-parse each match to extract named capture groups
