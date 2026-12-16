@@ -6,6 +6,7 @@ import * as Issues from '../../lib/actions/Issues';
 import PanelIssues from '../../component/panel/PanelIssues';
 import ONYXKEYS from '../../ONYXKEYS';
 import IssuePropTypes from '../../component/list-item/IssuePropTypes';
+import extractQuotedTitleTerms from '../../lib/extractQuotedTitleTerms';
 
 const propTypes = {
     /** The number of milliseconds to refresh the data */
@@ -139,24 +140,12 @@ class ListIssuesAssigned extends React.Component {
     parseSearchText(searchText) {
         const includeLabels = [];
         const excludeLabels = [];
-        const includeTerms = [];
-        const excludeTerms = [];
-
-        // Match quoted title terms, e.g. "6 month churn" or -"6 month churn", before label parsing so
-        // label-like text inside a phrase stays literal. The closing quote must end the token.
-        let remaining = searchText.replace(
-            /(^|\s)(-?)"([^"]+)"(?=\s|$)/g,
-            (matchStr, prefix, exclude, term) => {
-                if (term.trim().length > 0) {
-                    if (exclude === '-') {
-                        excludeTerms.push(term.toLowerCase());
-                    } else {
-                        includeTerms.push(term.toLowerCase());
-                    }
-                }
-                return ' ';
-            },
-        );
+        const {
+            remaining: quotedRemaining,
+            includeTerms,
+            excludeTerms,
+        } = extractQuotedTitleTerms(searchText);
+        let remaining = quotedRemaining;
 
         // Match label:"quoted value" or label:unquoted patterns (with optional - prefix)
         // Named capture groups: exclude (-), quoted (value in quotes), unquoted (value without quotes)

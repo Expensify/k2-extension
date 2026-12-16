@@ -8,6 +8,7 @@ import Title from '../../component/panel-title/Title';
 import ListItemPull from '../../component/list-item/ListItemPull';
 import * as PullRequests from '../../lib/actions/PullRequests';
 import openAllUrls from '../../lib/openAllUrls';
+import extractQuotedTitleTerms from '../../lib/extractQuotedTitleTerms';
 
 const propTypes = {
     /** The number of milliseconds to refresh the data */
@@ -121,23 +122,8 @@ class ListPRsReviewing extends React.Component {
     }
 
     filterPRs(prs) {
-        const includeTerms = [];
-        const excludeTerms = [];
-
-        // Match quoted title terms, e.g. "6 month churn" or -"6 month churn", so phrases stay whole.
-        // The closing quote must end the token.
-        const remaining = this.state.searchText.replace(
-            /(^|\s)(-?)"([^"]+)"(?=\s|$)/g,
-            (matchStr, prefix, exclude, term) => {
-                if (term.trim().length > 0) {
-                    if (exclude === '-') {
-                        excludeTerms.push(term.toLowerCase());
-                    } else {
-                        includeTerms.push(term.toLowerCase());
-                    }
-                }
-                return ' ';
-            },
+        const {remaining, includeTerms, excludeTerms} = extractQuotedTitleTerms(
+            this.state.searchText,
         );
 
         const terms = _.filter(remaining.trim().split(/\s+/), term => term.length > 0);
