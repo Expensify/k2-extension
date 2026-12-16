@@ -550,7 +550,9 @@ function sanitizeHTML(fragment) {
             }
             const href = child.getAttribute('href') || '';
             if (child.nodeName === 'A' && !isInLink && SAFE_HREF.test(href)) {
-                return `<a href="${escapeHTML(href)}">${walk(child, true)}</a>`;
+                // Spaces at a link's ends, like those around a line inside it, go outside it so they aren't underlined
+                const [, before, text, after] = walk(child, true).match(/^(\s*)([\s\S]*?)(\s*)$/);
+                return `${before}<a href="${escapeHTML(href)}">${text}</a>${after}`;
             }
             const inner = walk(child, isInLink);
 
@@ -575,7 +577,7 @@ function getPastedMarkdown(html) {
         `<body>${sanitizeHTML(html)}</body>`,
         'text/html',
     ).body;
-    return body.querySelector('a[href]') ? writeMarkdown(body) : null;
+    return body.querySelector('a[href]') ? writeMarkdown(body).trim() : null;
 }
 
 /**

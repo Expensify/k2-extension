@@ -702,7 +702,7 @@ describe('getPastedMarkdown', () => {
     test('a row selected across its lines, with an image link and an email link', () => {
         const html =
             '<div><a href="https://github.com/Expensify/App/pull/1"><img src="avatar.png"></a>' +
-            '<a href="https://github.com/Expensify/App/pull/1">Fix bug</a></div>' +
+            '<a href="https://github.com/Expensify/App/pull/1"><h3>Fix bug</h3></a></div>' +
             '<div>#1 opened by <a href="mailto:author@example.com">Author</a></div>';
 
         const markdown = TodoList.getPastedMarkdown(html);
