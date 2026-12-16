@@ -687,7 +687,7 @@ describe('getPastedMarkdown', () => {
         const html =
             '<meta charset=\'utf-8\'><a href="https://github.com/Expensify/App/pull/109859#top" class="title" style="color: red">Keep [violation] expenses selected</a>';
 
-        const markdown = TodoList.getPastedMarkdown(html);
+        const markdown = TodoList.getPastedMarkdown(html, 'Keep [violation] expenses selected');
 
         assert.strictEqual(
             markdown,
@@ -699,27 +699,32 @@ describe('getPastedMarkdown', () => {
         );
     });
 
-    test('a row selected across its lines, with an image link and an email link', () => {
+    test('a row selected across lines the page lays out with CSS, with an image link and an email link', () => {
         const html =
-            '<div><a href="https://github.com/Expensify/App/pull/1"><img src="avatar.png"></a>' +
-            '<a href="https://github.com/Expensify/App/pull/1"><h3>Fix bug</h3></a></div>' +
-            '<div>#1 opened by <a href="mailto:author@example.com">Author</a></div>';
+            '<a href="https://github.com/Expensify/App/pull/1"><img src="avatar.png"></a>' +
+            '<a href="https://github.com/Expensify/App/pull/1">\n  <span>Fix bug</span>\n</a>' +
+            '<span>#1</span><span>opened by <a href="mailto:author@example.com">Author</a></span>' +
+            '<span>see https://example.com/a</span>';
 
-        const markdown = TodoList.getPastedMarkdown(html);
+        const markdown = TodoList.getPastedMarkdown(
+            html,
+            'Fix bug\n#1\nopened by Author\nsee https://example.com/a',
+        );
 
         assert.strictEqual(
             markdown,
-            '[Fix bug](https://github.com/Expensify/App/pull/1) #1 opened by [Author](mailto:author@example.com)',
+            '[Fix bug](https://github.com/Expensify/App/pull/1) #1 opened by [Author](mailto:author@example.com) see https://example.com/a',
         );
         assert.strictEqual(
             TodoList.insertItem([], null, TodoList.escapeHTML(markdown), 0).items[0].html,
-            '<a href="https://github.com/Expensify/App/pull/1">Fix bug</a> #1 opened by <a href="mailto:author@example.com">Author</a>',
+            '<a href="https://github.com/Expensify/App/pull/1">Fix bug</a> #1 opened by <a href="mailto:author@example.com">Author</a> ' +
+                'see <a href="https://example.com/a">https://example.com/a</a>',
         );
     });
 
     test('text without a link', () => {
-        assert.strictEqual(TodoList.getPastedMarkdown('<b>Fix</b> it'), null);
-        assert.strictEqual(TodoList.getPastedMarkdown(''), null);
+        assert.strictEqual(TodoList.getPastedMarkdown('<b>Fix</b> it', 'Fix it'), null);
+        assert.strictEqual(TodoList.getPastedMarkdown('', ''), null);
     });
 });
 

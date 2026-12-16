@@ -420,6 +420,7 @@ function TodoPanel(props) {
                     onPaste={event => {
                         const markdown = TodoList.getPastedMarkdown(
                             event.clipboardData.getData('text/html'),
+                            event.clipboardData.getData('text/plain'),
                         );
                         if (!markdown) {
                             return;

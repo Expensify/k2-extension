@@ -25,7 +25,6 @@ const SLACK_URL = /^https:\/\/[\w.-]+\.slack\.com\/archives\/([A-Z0-9]+)\/p(\d{1
 const LINK_TEXT =
     /\[((?:\\.|[^\]\\])+)\]\(((?:https?:\/\/|vscode:|mailto:)[^\s()<>"]+)\)|https?:\/\/[^\s<>"]+/g;
 const SAFE_HREF = /^(https?:|vscode:|mailto:)/i;
-const BLOCK_TAG = /^(P|DIV|LI|H[1-6]|TR|TD|TH|BLOCKQUOTE|PRE|DT|DD)$/;
 const INLINE_TAGS = {
     B: 'b',
     STRONG: 'b',
@@ -456,7 +455,7 @@ function writeMarkdown(node, marks = {}) {
         }
         const inner = writeMarkdown(child, marks);
         const href = child.nodeName === 'A' && child.getAttribute('href');
-        if (href && inner.trim()) {
+        if (href) {
             const url = href.replace(
                 /[\s()]/g,
                 character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
@@ -550,34 +549,47 @@ function sanitizeHTML(fragment) {
             }
             const href = child.getAttribute('href') || '';
             if (child.nodeName === 'A' && !isInLink && SAFE_HREF.test(href)) {
-                // Spaces at a link's ends, like those around a line inside it, go outside it so they aren't underlined
+                // Spaces at a link's ends, like the line breaks around its text in a page's HTML, go outside it so they
+                // aren't underlined
                 const [, before, text, after] = walk(child, true).match(/^(\s*)([\s\S]*?)(\s*)$/);
                 return `${before}<a href="${escapeHTML(href)}">${text}</a>${after}`;
             }
-            const inner = walk(child, isInLink);
-
-            // The lines of a copied web page, like a PR's title and the line under it, are kept apart by a space
-            if (BLOCK_TAG.test(child.nodeName)) {
-                return ` ${inner} `;
-            }
             const tag = INLINE_TAGS[child.nodeName];
+            const inner = walk(child, isInLink);
             return tag && inner ? `<${tag}>${inner}</${tag}>` : inner;
         }).join('');
     return walk(body, false).replace(/\s+/g, ' ').trim();
 }
 
 /**
- * Writes a link pasted from a web page, which pastes as only its text in a plain text box, as a Markdown link
+ * Writes the links of a paste from a web page, which pastes as only its text in a plain text box, as Markdown links
+ * in that text. The text keeps the page's line breaks, which its HTML may only lay out with CSS.
  *
  * @param {String} html The clipboard's HTML
- * @returns {String|null} null when the HTML has no link, so the browser pastes the plain text as usual
+ * @param {String} text The clipboard's text
+ * @returns {String|null} null when the HTML has no link, so the browser pastes the text as usual
  */
-function getPastedMarkdown(html) {
-    const body = new DOMParser().parseFromString(
-        `<body>${sanitizeHTML(html)}</body>`,
-        'text/html',
-    ).body;
-    return body.querySelector('a[href]') ? writeMarkdown(body).trim() : null;
+function getPastedMarkdown(html, text) {
+    const links = new DOMParser()
+        .parseFromString(`<body>${sanitizeHTML(html)}</body>`, 'text/html')
+        .body.querySelectorAll('a[href]');
+    if (!links.length) {
+        return null;
+    }
+    const plainText = text.replace(/\s+/g, ' ');
+    let markdown = '';
+    let position = 0;
+    _.each(links, link => {
+        const index = link.textContent ? plainText.indexOf(link.textContent, position) : -1;
+        if (index === -1) {
+            return;
+        }
+        const container = document.createElement('div');
+        container.appendChild(link);
+        markdown += plainText.slice(position, index) + writeMarkdown(container);
+        position = index + link.textContent.length;
+    });
+    return (markdown + plainText.slice(position)).trim();
 }
 
 /**
