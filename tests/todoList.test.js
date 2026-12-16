@@ -682,6 +682,29 @@ describe('getSelectionMarkdown', () => {
     });
 });
 
+describe('getPastedMarkdown', () => {
+    test('a link copied from a web page', () => {
+        const html =
+            '<meta charset=\'utf-8\'><a href="https://github.com/Expensify/App/pull/109859#top" class="title" style="color: red">Keep [violation] expenses selected</a>';
+
+        const markdown = TodoList.getPastedMarkdown(html);
+
+        assert.strictEqual(
+            markdown,
+            '[Keep \\[violation\\] expenses selected](https://github.com/Expensify/App/pull/109859#top)',
+        );
+        assert.strictEqual(
+            TodoList.insertItem([], null, TodoList.escapeHTML(markdown), 0).items[0].html,
+            '<a href="https://github.com/Expensify/App/pull/109859#top">Keep [violation] expenses selected</a>',
+        );
+    });
+
+    test('text without a link', () => {
+        assert.strictEqual(TodoList.getPastedMarkdown('<b>Fix</b> it'), null);
+        assert.strictEqual(TodoList.getPastedMarkdown(''), null);
+    });
+});
+
 describe('isCaretAtStart', () => {
     test('the caret is at the start only before all of the text, including inside a leading link', () => {
         const text = document.createElement('div');

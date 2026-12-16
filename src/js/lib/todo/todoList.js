@@ -441,6 +441,32 @@ function isCaretAtStart(element, range) {
 }
 
 /**
+ * Writes a node's text as Markdown, with its links like [App#123](https://github.com/...) and a bare URL as is
+ *
+ * @param {Node} node
+ * @param {Object} [marks] The Markdown to wrap each formatting tag's text in, like {B: '**'}; other tags are dropped
+ * @returns {String}
+ */
+function writeMarkdown(node, marks = {}) {
+    return _.map(node.childNodes, child => {
+        if (child.nodeType === 3) {
+            return child.textContent;
+        }
+        const inner = writeMarkdown(child, marks);
+        const href = child.nodeName === 'A' && child.getAttribute('href');
+        if (href) {
+            const url = href.replace(
+                /[\s()]/g,
+                character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+            );
+            return inner === href ? url : `[${inner.replace(/[[\]\\]/g, '\\$&')}](${url})`;
+        }
+        const mark = marks[child.nodeName] || '';
+        return `${mark}${inner}${mark}`;
+    }).join('');
+}
+
+/**
  * Writes the selected part of a task as Markdown, with its links like [App#123](https://github.com/...), so
  * copying a link pastes as a Markdown link
  *
@@ -459,26 +485,7 @@ function getSelectionMarkdown(range) {
         linkCopy.append(...container.childNodes);
         container.appendChild(linkCopy);
     }
-    if (!container.querySelector('a[href]')) {
-        return null;
-    }
-    const walk = node =>
-        _.map(node.childNodes, child => {
-            if (child.nodeType === 3) {
-                return child.textContent;
-            }
-            const inner = walk(child);
-            const href = child.nodeName === 'A' && child.getAttribute('href');
-            if (!href) {
-                return inner;
-            }
-            const url = href.replace(
-                /[\s()]/g,
-                character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
-            );
-            return inner === href ? url : `[${inner.replace(/[[\]\\]/g, '\\$&')}](${url})`;
-        }).join('');
-    return walk(container);
+    return container.querySelector('a[href]') ? writeMarkdown(container) : null;
 }
 
 /**
@@ -493,27 +500,11 @@ function getRowsMarkdown(items, ids) {
     const indexes = _.filter(_.range(items.length), index => _.contains(ids, items[index].id));
     const minIndent = _.min(_.map(indexes, index => items[index].indent));
     const marks = {B: '**', STRONG: '**', I: '_', EM: '_', S: '~~', DEL: '~~', CODE: '`'};
-    const walk = node =>
-        _.map(node.childNodes, child => {
-            if (child.nodeType === 3) {
-                return child.textContent;
-            }
-            const inner = walk(child);
-            const href = child.nodeName === 'A' && child.getAttribute('href');
-            if (href) {
-                const url = href.replace(
-                    /[\s()]/g,
-                    character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
-                );
-                return inner === href ? url : `[${inner.replace(/[[\]\\]/g, '\\$&')}](${url})`;
-            }
-            const mark = marks[child.nodeName] || '';
-            return `${mark}${inner}${mark}`;
-        }).join('');
     const lines = _.map(indexes, index => {
         const item = items[index];
-        const text = walk(
+        const text = writeMarkdown(
             new DOMParser().parseFromString(`<body>${item.html}</body>`, 'text/html').body,
+            marks,
         ).trim();
         if (isHeading(item)) {
             return text;
@@ -564,6 +555,20 @@ function sanitizeHTML(fragment) {
             return tag && inner ? `<${tag}>${inner}</${tag}>` : inner;
         }).join('');
     return walk(body, false).replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Writes a link pasted from a web page, which pastes as only its text in a plain text box, as a Markdown link
+ *
+ * @param {String} html The clipboard's HTML
+ * @returns {String|null} null when the HTML has no link, so the browser pastes the plain text as usual
+ */
+function getPastedMarkdown(html) {
+    const body = new DOMParser().parseFromString(
+        `<body>${sanitizeHTML(html)}</body>`,
+        'text/html',
+    ).body;
+    return body.querySelector('a[href]') ? writeMarkdown(body) : null;
 }
 
 /**
@@ -1200,6 +1205,7 @@ export {
     getRowsMarkdown,
     getMovingIDs,
     getSectionName,
+    getPastedMarkdown,
     getSelectionMarkdown,
     indentItems,
     insertItem,
