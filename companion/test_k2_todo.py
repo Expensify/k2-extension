@@ -305,6 +305,23 @@ class InstallTest(CompanionTestCase):
             ["UserPromptSubmit", "Stop", "SessionEnd", "Interrupt", "PermissionRequest", "SubagentStart", "SubagentStop"]))
 
 
+class AddTest(CompanionTestCase):
+    def test_add_sends_the_url_s_github_title_with_the_given_title(self):
+        url = "https://github.com/Expensify/App/pull/1"
+        with mock.patch.object(k2_todo, "github_title", return_value="Use the new job"), \
+                mock.patch("sys.stdout"):
+            for argv in [["add", url, "--title", "Review [Add the job](https://github.com/Expensify/Auth/pull/2)"],
+                         ["add", url]]:
+                with mock.patch("sys.argv", ["k2_todo.py", *argv]):
+                    k2_todo.main()
+
+        self.assertEqual(self.events(), [
+            {"type": "link", "url": url, "title": "Review [Add the job](https://github.com/Expensify/Auth/pull/2)",
+             "urlTitle": "Use the new job"},
+            {"type": "link", "url": url, "title": "Use the new job", "urlTitle": "Use the new job"},
+        ])
+
+
 class ReorderTest(CompanionTestCase):
     def test_show_prints_ids_and_reorder_sends_the_layout_of_every_item(self):
         k2_todo.write_json(k2_todo.STATE_DIR / "list.json", {"items": [

@@ -975,12 +975,14 @@ function addAllToPlan(items, entries) {
  * @param {String} [link.url]
  * @param {String} [link.itemID] The task to link the chat on, in place of a URL
  * @param {String} [link.title]
+ * @param {String} [link.urlTitle] The URL's own title, such as its GitHub title, to link it by after a title
+ *     that only links other URLs
  * @param {Object} [link.chat]
  * @param {String} [link.status]
  * @param {String} [link.statusAt]
  * @returns {Object[]}
  */
-function addLink(items, {url, itemID, title, chat, status, statusAt}) {
+function addLink(items, {url, itemID, title, urlTitle, chat, status, statusAt}) {
     const next = cloneItems(items);
     if (!itemID && !/^https?:/i.test(url)) {
         return next;
@@ -1004,19 +1006,17 @@ function addLink(items, {url, itemID, title, chat, status, statusAt}) {
         return next;
     }
 
-    // A title can link its task in Markdown, like "Unhold [Fix the export](url)". It must link the URL itself,
-    // so the task is still found by its link.
-    const isURLInTitle = _.some(
-        [...(title || '').matchAll(LINK_TEXT)],
-        match => match[2] && getLinkKey(match[2]) === getLinkKey(url),
-    );
-    const parent = createItem(
-        isURLInTitle
-            ? linkify(title)
-            : `<a href="${escapeHTML(url)}">${escapeHTML(title || getGitHubShortName(url) || url)}</a>`,
-        0,
-        chat && !status ? [chat] : [],
-    );
+    // A title can link its task in Markdown, like "Unhold [Fix the export](url)". The task is found again by its
+    // link, so a title that only links other URLs gets a link to the URL at its end.
+    const titleHTML = title ? linkify(title) : '';
+    const urlHTML = `<a href="${escapeHTML(url)}">${escapeHTML(urlTitle || getGitHubShortName(url) || url)}</a>`;
+    let html = `<a href="${escapeHTML(url)}">${escapeHTML(title || getGitHubShortName(url) || url)}</a>`;
+    if (findItemWithLink([{html: titleHTML}], url)) {
+        html = titleHTML;
+    } else if (titleHTML.includes('<a ')) {
+        html = `${titleHTML} (${urlHTML})`;
+    }
+    const parent = createItem(html, 0, chat && !status ? [chat] : []);
     next.unshift(parent);
     return chat && status
         ? setChatStatus(next, chat.session, status, statusAt, parent.id, chat)

@@ -727,7 +727,7 @@ describe('AI chat links', () => {
         assert.deepStrictEqual(items[2].chats, [chat]);
     });
 
-    test('a title with Markdown links becomes the task text only when it links the URL', () => {
+    test('a title with Markdown links', () => {
         const url = 'https://github.com/Expensify/Web-Expensify/pull/59651';
         const auth = 'https://github.com/Expensify/Auth/pull/27855';
         let items = TodoList.addLink([], {
@@ -737,16 +737,32 @@ describe('AI chat links', () => {
         items = TodoList.addLink(items, {
             url: 'https://github.com/Expensify/App/pull/1',
             title: `Review [Add the job](${auth})`,
+            urlTitle: 'Use the <new> job',
+        });
+        items = TodoList.addLink(items, {
+            url: 'https://github.com/Expensify/App/pull/2',
+            title: `Review [Add the job](${auth})`,
+        });
+        items = TodoList.addLink(items, {
+            url: 'https://github.com/Expensify/App/pull/3',
+            title: 'Check https://github.com/Expensify/App/pull/3 on prod',
+            urlTitle: 'unused',
         });
 
         assert.deepStrictEqual(_.pluck(items, 'html'), [
-            `<a href="https://github.com/Expensify/App/pull/1">Review [Add the job](${auth})</a>`,
+            'Check <a href="https://github.com/Expensify/App/pull/3">App#3</a> on prod',
+            `Review <a href="${auth}">Add the job</a> (<a href="https://github.com/Expensify/App/pull/2">App#2</a>)`,
+            `Review <a href="${auth}">Add the job</a> (<a href="https://github.com/Expensify/App/pull/1">Use the &lt;new&gt; job</a>)`,
             `Unhold <a href="${url}/files">[No QA] Fix &lt;tag&gt; export</a> after <a href="${auth}">Add the job</a> is on prod`,
         ]);
 
-        // The task is found by its link, so adding the PR again doesn't repeat it
+        // Each task is found by its link, so adding its URL again doesn't repeat it
         items = TodoList.addLink(items, {url, title: 'unused'});
-        assert.strictEqual(items.length, 2);
+        items = TodoList.addLink(items, {
+            url: 'https://github.com/Expensify/App/pull/1',
+            title: 'unused',
+        });
+        assert.strictEqual(items.length, 4);
     });
 
     test('a chat matched to a task without a link', () => {
