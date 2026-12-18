@@ -140,25 +140,27 @@ class Title extends React.Component {
                         </div>
                     )}
                 </div>
-                {!isCollapsed && children}
-                {!isCollapsed && <AddAllToPlanButton entries={planEntries} />}
-                {onOpenAll && count > 0 && this.state.showOpenAllButtons && !isCollapsed && (
-                    <button
-                        type="button"
-                        className="btn btn-sm k2-open-all"
-                        onClick={onOpenAll}
-                        title={`Open all ${count} items in new tabs`}
-                    >
-                        Open all
-                    </button>
-                )}
-                {this.props.tableKey && !isCollapsed && (
-                    <TableViewToggle tableKey={this.props.tableKey} text={text} />
-                )}
+                <div className="k2-title-actions">
+                    {!isCollapsed && children}
+                    {!isCollapsed && <AddAllToPlanButton entries={planEntries} />}
+                    {onOpenAll && count > 0 && this.state.showOpenAllButtons && !isCollapsed && (
+                        <button
+                            type="button"
+                            className="btn btn-sm k2-open-all"
+                            onClick={onOpenAll}
+                            title={`Open all ${count} items in new tabs`}
+                        >
+                            Open all
+                        </button>
+                    )}
+                    {this.props.tableKey && !isCollapsed && (
+                        <TableViewToggle tableKey={this.props.tableKey} text={text} />
+                    )}
+                </div>
                 {collapseKey && (
                     <button
                         type="button"
-                        className="k2-minimize"
+                        className="btn btn-sm k2-open-all k2-text-toggle k2-hide-toggle"
                         aria-expanded={isCollapsed ? 'false' : 'true'}
                         aria-label={collapseLabel}
                         title={collapseLabel}
@@ -167,16 +169,19 @@ class Title extends React.Component {
                             this.toggleCollapsed();
                         }}
                     >
-                        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                            <path
-                                d={`M2.5 2.5h11v11h-11zM10 2.5v11${isCollapsed ? 'M5 6l2 2-2 2' : 'M7 6L5 8l2 2'}`}
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.3"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                            />
-                        </svg>
+                        <span className="k2-hide-text">{isCollapsed ? 'Show' : 'Hide'}</span>
+                        {isCollapsed && (
+                            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                                <path
+                                    d={`M2.5 2.5h11v11h-11zM10 2.5v11${isCollapsed ? 'M5 6l2 2-2 2' : 'M7 6L5 8l2 2'}`}
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="1.3"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                />
+                            </svg>
+                        )}
                     </button>
                 )}
             </div>

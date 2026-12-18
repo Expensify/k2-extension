@@ -857,6 +857,37 @@ $color-dark-yellow: #daa520;
         flex-wrap: wrap;
     }
 
+    // In a narrow panel the buttons wrap under the title instead of squeezing it, and the checkboxes take a row
+    // of their own below both
+    &:not(.k2-section-head):not(.k2-collapsed) {
+        flex-wrap: wrap;
+
+        .k2-title-main {
+            display: contents;
+        }
+        .k2-title-text {
+            flex: 1 1 auto;
+            white-space: nowrap;
+        }
+        .k2-title-options {
+            flex: 0 0 100%;
+            order: 2;
+        }
+    }
+
+    // The buttons of a header stay together, and wrap as a group when the title leaves them no room
+    .k2-title-actions {
+        align-items: center;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: flex-end;
+        margin-left: auto;
+    }
+    &.k2-collapsed .k2-title-actions {
+        margin-left: 0;
+    }
+
     // Section headings sit above their panel and carry the filters
     &.k2-section-head {
         flex-wrap: wrap;
@@ -865,10 +896,15 @@ $color-dark-yellow: #daa520;
         padding: 0;
 
         .k2-title-main {
-            flex: 1 1 160px;
+            flex: 0 1 auto;
         }
         .k2-title-text {
             font-size: 16px;
+        }
+
+        // The filters take the room the title leaves, so they only wrap when the row is really full
+        .k2-title-actions {
+            flex: 1 1 320px;
         }
     }
     &.k2-section-head .k2-open-all,
@@ -950,13 +986,14 @@ $color-dark-yellow: #daa520;
     background: var(--bgColor-default, #{$color-white});
     border: 1px solid var(--borderColor-muted, #{$color-neutral-light});
     border-radius: 8px;
-    display: block;
+    // flow-root keeps the floated assignee avatars inside the card
+    display: flow-root;
     margin: 8px 8px 0;
     padding: 10px 12px;
     .AvatarStack {
         display: inline-block !important;
         float: right !important;
-        top: -5px;
+        top: 0;
     }
     &.reviewed {
         opacity: 0.55;
@@ -1190,8 +1227,39 @@ $color-dark-yellow: #daa520;
     }
 }
 
-.k2-table-toggle[aria-pressed='true'] {
+// A minimized column is a narrow upright strip with no room for a word, so it shows the icon instead
+.k2-hide-toggle svg {
+    display: none;
+}
+.k2dashboard .k2-main:not(.k2-table) .k2-column > .panel-title.k2-collapsed .k2-hide-toggle {
+    background: none;
+    border: none;
+    box-shadow: none;
+    color: var(--fgColor-muted, #59636e);
+    padding: 0;
+
+    .k2-hide-text {
+        display: none;
+    }
+    svg {
+        display: block;
+    }
+}
+
+// A side panel is narrow, so Hide stays beside its title and the other buttons take the row below
+.k2dashboard
+    .k2-side
+    .k2-sortable-panel:not(.k2-table)
+    .panel-title:not(.k2-collapsed)
+    .k2-title-actions {
+    flex: 0 0 100%;
+    justify-content: flex-start;
+    order: 1;
+}
+
+.k2dashboard .k2-table-toggle[aria-pressed='true'] {
     background: var(--bgColor-success-muted, #dafbe1);
+    border-color: var(--borderColor-success-muted, #4ac26b);
     color: var(--fgColor-success, #1a7f37);
 }
 

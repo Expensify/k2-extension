@@ -20,7 +20,7 @@ function TableViewToggle(props) {
     return (
         <button
             type="button"
-            className="k2-minimize k2-table-toggle"
+            className="btn btn-sm k2-open-all k2-text-toggle k2-table-toggle"
             aria-pressed={isTable ? 'true' : 'false'}
             aria-label={label}
             title={label}
@@ -29,19 +29,7 @@ function TableViewToggle(props) {
                 Preferences.setTableView(props.tableKey, !isTable);
             }}
         >
-            <svg
-                width="16"
-                height="16"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-            >
-                <path d="M2.5 2.5h11v11h-11zM2.5 6.5h11M2.5 10h11M6.5 6.5v7" />
-            </svg>
+            Table
         </button>
     );
 }
