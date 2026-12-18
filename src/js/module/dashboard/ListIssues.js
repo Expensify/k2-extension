@@ -12,6 +12,7 @@ import ListPRsReviewing from './ListPRsReviewing';
 import Toolbar from './Toolbar';
 import ListIssuesHotPicks from './ListIssuesHotPicks';
 import SortableGroup from '../../component/sortable-group/SortableGroup';
+import Todo from './Todo';
 
 const propTypes = {
     /** The number of milliseconds to refresh the list of issues */
@@ -31,6 +32,7 @@ function ListIssues(props) {
                 groupKey="sections"
                 className="k2-sections"
                 items={[
+                    {id: 'todo', label: 'To do', node: <Todo />},
                     {
                         id: 'review',
                         label: 'Review these PRs today',

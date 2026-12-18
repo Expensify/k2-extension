@@ -225,6 +225,10 @@ function PanelIssues(props) {
                     count={_.size(filteredData) || 0}
                     onOpenAll={() => openAllUrls(filteredData)}
                     collapseKey={`issues-${props.title}`}
+                    planEntries={_.map(filteredData, issue => ({
+                        url: issue.url,
+                        title: issue.title,
+                    }))}
                 />
                 <IssueTableHead />
                 {!_.size(filteredData) ? (

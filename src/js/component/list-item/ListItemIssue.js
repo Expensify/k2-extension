@@ -4,6 +4,7 @@ import PropTypes from 'prop-types';
 import IssuePropTypes from './IssuePropTypes';
 import * as IssueTags from '../../lib/issueTags';
 import IssueTag from './IssueTag';
+import AddToPlanButton from '../todo/AddToPlanButton';
 
 const propTypes = {
     /** Information about the issue that is being displayed */
@@ -124,6 +125,7 @@ class ListItemIssue extends React.Component {
         const {displayTitle, statuses, cells, tags} = IssueTags.getIssueTags(this.props.issue);
         return (
             <div className="panel-item">
+                <AddToPlanButton url={this.props.issue.url} title={this.props.issue.title} />
                 <a
                     href={this.props.issue.url}
                     className={this.getClassName()}

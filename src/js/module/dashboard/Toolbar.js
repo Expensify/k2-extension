@@ -1,10 +1,11 @@
 import React, {useState} from 'react';
-import ReactNativeOnyx, {useOnyx} from 'react-native-onyx';
+import {useOnyx} from 'react-native-onyx';
 import ONYXKEYS from '../../ONYXKEYS';
 import * as Preferences from '../../lib/actions/Preferences';
-import * as GitHubOAuth from '../../lib/GitHubOAuth';
+import * as Session from '../../lib/actions/Session';
 import Dropdown from '../../component/dropdown/Dropdown';
 import ToggleOpenAll from '../ToggleOpenAll/Toggle';
+import ToggleTodo from '../ToggleTodo/Toggle';
 import * as Issues from '../../lib/actions/Issues';
 import * as PullRequests from '../../lib/actions/PullRequests';
 
@@ -25,8 +26,7 @@ function Toolbar() {
 
     async function signOut() {
         try {
-            await GitHubOAuth.clearGitHubAuth();
-            await ReactNativeOnyx.clear();
+            await Session.signOut();
         } catch (error) {
             console.error('Unable to sign out of K2', error);
             return;
@@ -66,6 +66,8 @@ function Toolbar() {
                 </button>
 
                 <ToggleOpenAll />
+
+                <ToggleTodo />
 
                 <a
                     className="k2-btn k2-btn-primary"

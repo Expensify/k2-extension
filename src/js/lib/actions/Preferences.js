@@ -45,9 +45,11 @@ function getLegacyGitHubAuth(preferences) {
 
 /**
  * Remove only credentials from the legacy preferences record.
+ *
+ * @returns {Promise<void>}
  */
 function clearLegacyGitHubAuth() {
-    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {ghToken: null, auth: null});
+    return ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {ghToken: null, auth: null});
 }
 
 function getUseAbsoluteTimestamps() {
@@ -86,6 +88,20 @@ function getShowOpenAllButtons() {
 function setShowOpenAllButtons(value) {
     showOpenAllButtons = value;
     ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {showOpenAllButtons: value});
+}
+
+/**
+ * @param {Boolean} value
+ */
+function setShowTodo(value) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {showTodo: value});
+}
+
+/**
+ * Records that the user closed the to-do list's getting-started guide, so it no longer opens on its own
+ */
+function dismissTodoGuide() {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {todoGuideDismissed: true});
 }
 
 /**
@@ -142,6 +158,13 @@ function setIsLayoutStacked(value) {
     ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {isLayoutStacked: value});
 }
 
+/**
+ * @param {Boolean} value
+ */
+function setShouldSortPRsByPriority(value) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {shouldSortPRsByPriority: value});
+}
+
 export {
     setIsLayoutStacked,
     setTableView,
@@ -156,6 +179,9 @@ export {
     setAutoLoadMoreComments,
     getShowOpenAllButtons,
     setShowOpenAllButtons,
+    dismissTodoGuide,
+    setShowTodo,
     setShouldShowPRNumbers,
     setShouldGroupPRsByIssue,
+    setShouldSortPRsByPriority,
 };

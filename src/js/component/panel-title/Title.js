@@ -5,6 +5,7 @@ import ReactNativeOnyx from 'react-native-onyx';
 import ONYXKEYS from '../../ONYXKEYS';
 import TableViewToggle from '../table-toggle/TableViewToggle';
 import * as Preferences from '../../lib/actions/Preferences';
+import AddAllToPlanButton from '../todo/AddAllToPlanButton';
 
 const propTypes = {
     /** The text to display */
@@ -15,6 +16,9 @@ const propTypes = {
 
     /** Callback to open all items in new tabs */
     onOpenAll: PropTypes.func,
+
+    /** The GitHub issues and PRs listed, top to bottom, for the Add all to plan button */
+    planEntries: PropTypes.arrayOf(PropTypes.object),
 
     /** Checkboxes to show next to the title */
     checkboxes: PropTypes.arrayOf(
@@ -52,6 +56,7 @@ const propTypes = {
 const defaultProps = {
     count: null,
     onOpenAll: null,
+    planEntries: [],
     checkboxes: [],
     headingTag: 'h3',
     className: '',
@@ -97,7 +102,8 @@ class Title extends React.Component {
     }
 
     render() {
-        const {text, count, onOpenAll, checkboxes, className, children, collapseKey} = this.props;
+        const {text, count, onOpenAll, planEntries, checkboxes, className, children, collapseKey} =
+            this.props;
         const isCollapsed = !!collapseKey && this.state.isCollapsed;
         const collapseLabel = `${isCollapsed ? 'Expand' : 'Minimize'} ${text}`;
         const Heading = this.props.headingTag;
@@ -135,6 +141,7 @@ class Title extends React.Component {
                     )}
                 </div>
                 {!isCollapsed && children}
+                {!isCollapsed && <AddAllToPlanButton entries={planEntries} />}
                 {onOpenAll && count > 0 && this.state.showOpenAllButtons && !isCollapsed && (
                     <button
                         type="button"

@@ -10,6 +10,8 @@ import * as PullRequests from '../../lib/actions/PullRequests';
 import openAllUrls from '../../lib/openAllUrls';
 import Dropdown from '../../component/dropdown/Dropdown';
 import FilterChip from '../../component/filter-chip/FilterChip';
+import extractQuotedTitleTerms from '../../lib/extractQuotedTitleTerms';
+import getPullRequestIssueURLs from '../../lib/getPullRequestIssueURLs';
 
 const propTypes = {
     /** The number of milliseconds to refresh the data */
@@ -123,9 +125,11 @@ class ListPRsReviewing extends React.Component {
     }
 
     filterPRs(prs) {
-        const terms = _.filter(this.state.searchText.trim().split(/\s+/), term => term.length > 0);
-        const includeTerms = [];
-        const excludeTerms = [];
+        const {remaining, includeTerms, excludeTerms} = extractQuotedTitleTerms(
+            this.state.searchText,
+        );
+
+        const terms = _.filter(remaining.trim().split(/\s+/), term => term.length > 0);
         _.each(terms, term => {
             if (term.startsWith('-') && term.length > 1) {
                 excludeTerms.push(term.slice(1).toLowerCase());
@@ -175,6 +179,9 @@ class ListPRsReviewing extends React.Component {
         }
 
         const filteredPRs = this.props.prs ? this.filterPRs(this.props.prs) : [];
+
+        // Most recently updated first
+        const sortedPRs = _.sortBy(filteredPRs, 'updatedAt').reverse();
         const checks = this.props.checks || {};
 
         const hiddenCount = _.filter([
@@ -192,6 +199,11 @@ class ListPRsReviewing extends React.Component {
                     count={_.size(filteredPRs)}
                     onOpenAll={() => openAllUrls(filteredPRs)}
                     collapseKey="prs-reviewing"
+                    planEntries={_.map(sortedPRs, pr => ({
+                        url: pr.url,
+                        title: pr.title,
+                        issueURLs: getPullRequestIssueURLs(pr),
+                    }))}
                 >
                     <Dropdown label="Show" note={hiddenCount ? `${hiddenCount} hidden` : 'All'}>
                         <FilterChip
@@ -225,11 +237,9 @@ class ListPRsReviewing extends React.Component {
                         <div className="blankslate capped clean-background">Loading</div>
                     )}
 
-                    {_.chain(filteredPRs)
-                        .sortBy('updatedAt')
-                        .map(pr => <ListItemPull key={pr.id} pr={pr} check={checks[pr.id]} isRow />)
-                        .value()
-                        .reverse()}
+                    {_.map(sortedPRs, pr => (
+                        <ListItemPull key={pr.id} pr={pr} check={checks[pr.id]} isRow />
+                    ))}
                 </div>
             </section>
         );

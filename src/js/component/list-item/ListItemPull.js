@@ -2,6 +2,9 @@ import React from 'react';
 import moment from 'moment';
 import PropTypes from 'prop-types';
 import pullRequestPropTypes from '../../lib/pullRequestPropTypes';
+import WorkflowDispatchMenu from './WorkflowDispatchMenu';
+import AddToPlanButton from '../todo/AddToPlanButton';
+import getPullRequestIssueURLs from '../../lib/getPullRequestIssueURLs';
 
 const propTypes = {
     /** Data about the pull request being displayed. The `data` and `pr` props are the same and can come from multiple
@@ -39,6 +42,7 @@ function ListItemPull(props) {
         check && check.headRefOid === pr.headRefOid ? check.conclusion : pr.checkConclusion;
     const numberTag = props.shouldShowNumber && pr.number ? ` #${pr.number}` : '';
     const repoPrefix = pr.repository ? `[${pr.repository.name}${numberTag}]` : '';
+    const isAppPR = pr.url.indexOf('https://github.com/Expensify/App/pull/') === 0;
 
     if (!pr.id) {
         return null;
@@ -106,6 +110,14 @@ function ListItemPull(props) {
         <div
             className={`panel-item k2-pr${props.isRow ? ' k2-pr-row' : ''}${pr.isReviewRequested === false ? ' reviewed' : ''}`}
         >
+            <span className="k2-item-actions">
+                {isAppPR && <WorkflowDispatchMenu prUrl={pr.url} />}
+                <AddToPlanButton
+                    url={pr.url}
+                    title={pr.title}
+                    issueURLs={getPullRequestIssueURLs(pr)}
+                />
+            </span>
             <a href={pr.url} className={getClassName()} target="_blank" rel="noreferrer noopener">
                 <span className="octicon octicon-alert" />
                 {`${repoPrefix} ${pr.title}`}{' '}

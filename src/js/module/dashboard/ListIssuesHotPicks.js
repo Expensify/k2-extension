@@ -57,6 +57,10 @@ class ListIssuesHotPicks extends React.Component {
                     onOpenAll={() => openAllUrls(this.props.issues)}
                     collapseKey="hot-picks"
                     tableKey="hot-picks"
+                    planEntries={_.map(this.props.issues, issue => ({
+                        url: issue.url,
+                        title: issue.title,
+                    }))}
                 />
                 <IssueTableHead showAttendees />
 
