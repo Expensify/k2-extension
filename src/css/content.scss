@@ -179,30 +179,55 @@ $color-dark-yellow: #daa520;
     overflow: visible;
 }
 
-// The workflow menu and Add to plan of a PR card
-.k2-item-actions {
-    align-items: center;
-    display: flex;
-    float: right;
+// Shown on hover in the top right corner of a card, over the end of the title, so it takes no row of its own
+.k2dashboard .panel-item {
+    position: relative;
+}
+.k2dashboard .panel-item > .k2-add-to-plan,
+.k2dashboard .panel-item > .k2-item-actions {
+    background: var(--bgColor-default, #ffffff);
+    border-radius: 6px;
+    float: none;
+    margin: 0;
+    padding: 2px 6px;
+    position: absolute;
+    right: 6px;
+    top: 6px;
+    z-index: 1;
+}
+.k2dashboard .panel-item > .k2-item-actions {
+    opacity: 0;
 
-    .k2-pr-row > &,
-    .k2-table & {
-        flex: none;
-        float: none;
-        order: 99;
+    .k2-add-to-plan {
+        margin: 0 0 0 6px;
     }
 }
+.k2dashboard .panel-item:hover > .k2-item-actions,
+.k2dashboard .panel-item > .k2-item-actions:focus-within {
+    opacity: 1;
+}
 
-// In a table the button sits over the end of the title cell and shows on hover
-.k2dashboard .k2-table .panel-item > .k2-add-to-plan {
-    background: var(--bgColor-muted, #f6f8fa);
-    float: none;
-    grid-column: 1;
-    grid-row: 1;
-    justify-self: end;
-    margin: 0;
-    padding: 0 6px;
-    z-index: 1;
+// Where a dragged card will land when it is over the to-do list or another priority column
+.k2dashboard .k2-drop-target > .panel {
+    outline: 2px dashed var(--borderColor-accent-emphasis, #0969da);
+    outline-offset: -2px;
+}
+
+// A hidden to-do list leaves an empty drop zone, which must not hold a gap open
+.k2-sortable-panel:has(> .k2-todo-drop:empty) {
+    display: none;
+}
+
+.k2-panel-overlay.k2-in-plan {
+    color: var(--fgColor-muted, #59636e);
+    cursor: not-allowed;
+}
+
+.k2-panel-overlay {
+    max-width: 360px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 // An overdue issue has to stand out from the rest of its column
@@ -1120,7 +1145,6 @@ $color-dark-yellow: #daa520;
             gap: 8px;
             white-space: nowrap;
             writing-mode: vertical-rl;
-
         }
         .k2-title-count {
             margin: 0;
@@ -1979,14 +2003,64 @@ body:not(.k2-page-active) .k2-dashboard-host {
         gap: ($gutter * 2);
     }
 
-    .k2-todo-body {
-        padding: ($gutter * 2);
+    .k2-todo-progress {
+        color: var(--fgColor-muted, #656d76);
+        font-weight: normal;
+        margin-left: $gutter;
     }
 
-    .k2-todo-prompt {
+    .k2-todo-quiet {
         color: var(--fgColor-muted, #656d76);
+        font-size: 13px;
+
+        &[aria-expanded='true'] {
+            color: var(--fgColor-default, #1f2328);
+        }
+    }
+
+    // The list, with the 10am preview beside it when there is room and below it when there isn't
+    .k2-todo-columns {
+        align-items: flex-start;
+        display: flex;
+        flex-wrap: wrap;
+        gap: ($gutter * 3);
+    }
+
+    .k2-todo-main {
+        flex: 999 1 520px;
+        min-width: 0;
+    }
+
+    .k2-todo-empty {
+        border: 1px dashed var(--borderColor-default, #d0d7de);
+        border-radius: 8px;
+        color: var(--fgColor-muted, #656d76);
+        margin: 0;
+        padding: ($gutter * 4) ($gutter * 2);
+        text-align: center;
+    }
+
+    .k2-todo-shortcuts {
+        background: var(--bgColor-muted, #f6f8fa);
+        border: 1px solid var(--borderColor-muted, #d8dee4);
+        border-radius: 8px;
+        color: var(--fgColor-muted, #656d76);
+        display: grid;
         font-size: 12px;
-        margin: 0 0 $gutter;
+        gap: 6px ($gutter * 3);
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        list-style: none;
+        margin: ($gutter * 2) 0 0;
+        padding: ($gutter * 2);
+
+        kbd {
+            color: var(--fgColor-default, #1f2328);
+            font-size: 11px;
+        }
+    }
+
+    .k2-todo-body {
+        padding: ($gutter * 2);
     }
 
     .k2-todo-guide {
@@ -2001,13 +2075,24 @@ body:not(.k2-page-active) .k2-dashboard-host {
             margin: 0 0 $gutter;
         }
 
-        ol {
+        // The four steps sit side by side as cards
+        > ol {
+            display: grid;
+            font-size: 13px;
+            gap: ($gutter * 2) ($gutter * 3);
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            list-style: none;
             margin: 0 0 ($gutter * 2);
+            padding: 0;
+        }
+
+        ol ol {
+            margin: 0;
             padding-left: 20px;
         }
 
-        li {
-            margin-bottom: $gutter;
+        ol ol li {
+            margin-top: $gutter;
         }
 
         code {
@@ -2042,36 +2127,62 @@ body:not(.k2-page-active) .k2-dashboard-host {
     }
 
     .k2-todo-preview {
-        margin-bottom: ($gutter * 2);
+        background: var(--bgColor-muted, #f6f8fa);
+        border: 1px solid var(--borderColor-default, #d0d7de);
+        border-radius: 8px;
+        box-sizing: border-box;
+        display: flex;
+        flex: 1 1 380px;
+        flex-direction: column;
+        gap: ($gutter * 2);
+        min-width: 0;
+        padding: ($gutter * 2);
+
+        h4 {
+            font-size: 14px;
+            margin: 0;
+
+            span {
+                color: var(--fgColor-muted, #656d76);
+                font-weight: normal;
+            }
+        }
+
+        .k2-todo-preview-plan {
+            overflow-wrap: anywhere;
+
+            ul {
+                margin: 2px 0 $gutter;
+                padding-left: 20px;
+            }
+        }
 
         .k2-todo-preview-help {
+            color: var(--fgColor-muted, #656d76);
             font-size: 12px;
-            margin: 0 0 $gutter;
+            margin: 0;
         }
 
         .k2-todo-preview-actions {
-            align-items: center;
             display: flex;
             gap: $gutter;
+
+            .btn {
+                flex: 1 1 0;
+                min-width: 0;
+            }
         }
 
         .k2-todo-preview-status {
             font-size: 12px;
-            margin-left: $gutter;
+
+            &.sent {
+                color: var(--fgColor-success, #1a7f37);
+            }
 
             &.error {
                 color: var(--fgColor-danger, #d1242f);
             }
-        }
-
-        pre {
-            background: var(--bgColor-muted, #f6f8fa);
-            border: 1px solid var(--borderColor-default, #d0d7de);
-            border-radius: 6px;
-            font-size: 12px;
-            margin-bottom: $gutter;
-            padding: ($gutter * 2);
-            white-space: pre-wrap;
         }
     }
 
@@ -2092,10 +2203,11 @@ body:not(.k2-page-active) .k2-dashboard-host {
 
     .k2-todo-item {
         align-items: flex-start;
+        border-bottom: 1px solid var(--borderColor-muted, #d8dee4);
         border-radius: 6px;
         display: flex;
-        gap: 6px;
-        padding: 2px 4px;
+        gap: $gutter;
+        padding: 6px 4px;
 
         &:hover {
             background: var(--bgColor-muted, #f6f8fa);
@@ -2115,9 +2227,13 @@ body:not(.k2-page-active) .k2-dashboard-host {
 
         // A section heading has no checkbox, so its name lines up with the checkboxes of the tasks below it
         &.heading {
+            border-bottom: none;
             margin-top: $gutter;
+            padding-bottom: 0;
 
             .k2-todo-text {
+                color: var(--fgColor-muted, #656d76);
+                font-size: 12px;
                 font-weight: 600;
             }
         }
@@ -2180,6 +2296,10 @@ body:not(.k2-page-active) .k2-dashboard-host {
     }
 
     .k2-todo-handle {
+        opacity: 0.45;
+    }
+
+    .k2-todo-handle {
         cursor: grab;
         font-size: 11px;
         padding-top: 3px;
@@ -2207,11 +2327,12 @@ body:not(.k2-page-active) .k2-dashboard-host {
 
     .k2-todo-link-chat {
         background: none;
-        border: none;
+        border: 1px dashed var(--borderColor-default, #d0d7de);
+        border-radius: 10px;
         cursor: pointer;
         flex: none;
         font-size: 12px;
-        padding: 1px 4px;
+        padding: 0 8px;
 
         &.open {
             opacity: 1;
@@ -2291,16 +2412,13 @@ body:not(.k2-page-active) .k2-dashboard-host {
     // at the end of the row, so a task without one doesn't look indented.
     .k2-todo-priority {
         flex: none;
-        min-width: 18px;
+        font-size: 12px;
+        min-width: 62px;
         padding-top: 1px;
         position: relative;
 
         &.unset {
             opacity: 0;
-        }
-
-        .label {
-            margin-right: 0;
         }
 
         select {
@@ -2312,15 +2430,39 @@ body:not(.k2-page-active) .k2-dashboard-host {
         }
     }
 
+    // Same dot colours as the priority counts on the issue columns
+    .k2-todo-priority-name {
+        font-weight: 500;
+
+        &::before {
+            background: currentColor;
+            border-radius: 50%;
+            content: '';
+            display: inline-block;
+            height: 8px;
+            margin-right: 6px;
+            width: 8px;
+        }
+
+        &.hourly {
+            color: var(--fgColor-danger, #d1242f);
+        }
+
+        &.daily {
+            color: var(--fgColor-severe, #bc4c00);
+        }
+
+        &.weekly {
+            color: var(--fgColor-success, #1a7f37);
+        }
+
+        &.monthly {
+            color: var(--fgColor-done, #8250df);
+        }
+    }
+
     .k2-todo-priority-placeholder {
-        border: 1px dashed var(--borderColor-default, #d0d7de);
-        border-radius: 2em;
         color: var(--fgColor-muted, #656d76);
-        display: inline-block;
-        font-size: 11px;
-        line-height: 16px;
-        text-align: center;
-        width: 18px;
     }
 
     .k2-todo-text {
@@ -2340,10 +2482,10 @@ body:not(.k2-page-active) .k2-dashboard-host {
     }
 
     .k2-todo-chat {
-        background: var(--bgColor-accent-muted, #ddf4ff);
-        border: none;
+        background: none;
+        border: 1px solid var(--borderColor-default, #d0d7de);
         border-radius: 10px;
-        color: var(--fgColor-accent, #0969da);
+        color: var(--fgColor-default, #1f2328);
         cursor: pointer;
         flex: none;
         font-size: 12px;
@@ -2370,7 +2512,6 @@ body:not(.k2-page-active) .k2-dashboard-host {
 
         &.ready .k2-todo-chat-state,
         &.needs_input .k2-todo-chat-state {
-            color: var(--fgColor-default, #1f2328);
             font-weight: 600;
         }
     }
@@ -2384,7 +2525,7 @@ body:not(.k2-page-active) .k2-dashboard-host {
         width: 7px;
     }
 
-    .k2-todo-chat-state,
+    .k2-todo-chat-time,
     .k2-todo-chat-subagents {
         color: var(--fgColor-muted, #656d76);
         margin-left: 4px;
@@ -2396,12 +2537,11 @@ body:not(.k2-page-active) .k2-dashboard-host {
     }
 
     .k2-todo-done-heading {
-        border-top: 1px solid var(--borderColor-default, #d0d7de);
         color: var(--fgColor-muted, #656d76);
+        display: block;
         font-size: 12px;
+        font-weight: 600;
         margin: ($gutter * 2) 0 $gutter;
-        padding-top: $gutter;
-        text-transform: uppercase;
     }
 
     // The name of the section that finished tasks belong to, shown in the Done section. It lines up with the
@@ -2415,7 +2555,7 @@ body:not(.k2-page-active) .k2-dashboard-host {
 
     .k2-todo-footer {
         color: var(--fgColor-muted, #656d76);
-        font-size: 11px;
+        font-size: 12px;
         margin-top: $gutter;
     }
 }

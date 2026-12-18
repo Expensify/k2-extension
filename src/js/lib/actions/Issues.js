@@ -188,7 +188,32 @@ function setPriorities(priorities, priorityLabel) {
     ReactNativeOnyx.set(`${ONYXKEYS.ISSUES.COLLECTION_PRIORITIES}${priorityLabel}`, priorities);
 }
 
+const PRIORITY_LABELS = ['Hourly', 'Daily', 'Weekly', 'Monthly'];
+
+/**
+ * Moves an assigned issue to another priority column by changing its priority label on GitHub
+ *
+ * @param {Object} issue
+ * @param {String} column the title of the column: a priority label, or anything else for none
+ */
+function setPriority(issue, column) {
+    const priority = _.contains(PRIORITY_LABELS, column) ? column : null;
+    const previousLabels = issue.labels;
+    const labels = _.reject(previousLabels, label => _.contains(PRIORITY_LABELS, label.name));
+    if (priority) {
+        labels.push({name: priority});
+    }
+
+    // Shown in its new column right away, and put back if GitHub refuses the change
+    ReactNativeOnyx.merge(ONYXKEYS.ISSUES.ASSIGNED, {[issue.id]: {labels}});
+    API.setIssuePriority(issue, PRIORITY_LABELS, priority).catch(error => {
+        console.error('Unable to change the priority label', error);
+        ReactNativeOnyx.merge(ONYXKEYS.ISSUES.ASSIGNED, {[issue.id]: {labels: previousLabels}});
+    });
+}
+
 export {
+    setPriority,
     addComment,
     getAllAssigned,
     getEngineering,

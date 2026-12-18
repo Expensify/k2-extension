@@ -1,12 +1,3 @@
-import {
-    DndContext,
-    DragOverlay,
-    pointerWithin,
-    rectIntersection,
-    PointerSensor,
-    useSensor,
-    useSensors,
-} from '@dnd-kit/core';
 import {arrayMove, SortableContext, rectSortingStrategy, useSortable} from '@dnd-kit/sortable';
 import {CSS} from '@dnd-kit/utilities';
 import React, {useState} from 'react';
@@ -44,42 +35,17 @@ const propTypes = {
     ).isRequired,
 };
 
-/**
- * A panel is dragged by its own header. Groups are nested, so a header only starts a drag in the
- * group it directly belongs to, and the controls inside a header keep working as controls.
- */
-class HeaderPointerSensor extends PointerSensor {}
-HeaderPointerSensor.activators = [
-    {
-        eventName: 'onPointerDown',
-        handler: event => {
-            const {target, isPrimary, button} = event.nativeEvent;
-            if (!isPrimary || button !== 0) {
-                return false;
-            }
-            const header = target.closest('.panel-title');
-            if (!header || target.closest('button, input, a, label, .k2-menu-panel')) {
-                return false;
-            }
-            return header.closest('[data-k2-sortable]') === event.currentTarget;
-        },
-    },
-];
-
-/**
- * Panels differ a lot in height, so the distance between centers would keep a tall panel on its own
- * place. The panel under the pointer is the target instead.
- *
- * @param {Object} args
- * @returns {Object[]}
- */
-function detectCollision(args) {
-    const underPointer = pointerWithin(args);
-    return underPointer.length ? underPointer : rectIntersection(args);
-}
-
 function SortablePanel(props) {
-    const {listeners, setNodeRef, transform, transition, isDragging} = useSortable({id: props.id});
+    const {listeners, setNodeRef, transform, transition, isDragging} = useSortable({
+        id: `panel:${props.groupKey}:${props.id}`,
+        data: {
+            type: 'panel',
+            groupKey: props.groupKey,
+            panelId: props.id,
+            label: props.label,
+            onDrop: props.onDrop,
+        },
+    });
 
     return (
         <div
@@ -99,6 +65,9 @@ function SortablePanel(props) {
 
 SortablePanel.propTypes = {
     id: PropTypes.string.isRequired,
+    groupKey: PropTypes.string.isRequired,
+    label: PropTypes.string.isRequired,
+    onDrop: PropTypes.func.isRequired,
     className: PropTypes.string,
     children: PropTypes.node,
 };
@@ -113,11 +82,6 @@ function SortableGroup(props) {
 
     // Shown right after a drop, until the saved order comes back from Onyx
     const [localOrder, setLocalOrder] = useState(null);
-    const [activeId, setActiveId] = useState(null);
-    const sensors = useSensors(
-        useSensor(HeaderPointerSensor, {activationConstraint: {distance: 8}}),
-    );
-
     const savedOrder = localOrder || ((preferences || {}).panelOrder || {})[props.groupKey] || [];
     const items = _.sortBy(props.items, (item, index) => {
         const savedIndex = savedOrder.indexOf(item.id);
@@ -128,47 +92,32 @@ function SortableGroup(props) {
     const ids = _.pluck(items, 'id');
     const tableViews = (preferences || {}).tableViews || {};
 
-    function onDragEnd(event) {
-        const {active, over} = event;
-        setActiveId(null);
-        if (!over || active.id === over.id) {
-            return;
-        }
-        const newOrder = arrayMove(ids, ids.indexOf(active.id), ids.indexOf(over.id));
+    function onDrop(activeId, overId) {
+        const newOrder = arrayMove(ids, ids.indexOf(activeId), ids.indexOf(overId));
         setLocalOrder(newOrder);
         Preferences.setPanelOrder(props.groupKey, newOrder);
     }
 
     return (
-        <DndContext
-            sensors={sensors}
-            collisionDetection={detectCollision}
-            onDragStart={event => setActiveId(event.active.id)}
-            onDragEnd={onDragEnd}
-            onDragCancel={() => setActiveId(null)}
+        <SortableContext
+            items={_.map(ids, id => `panel:${props.groupKey}:${id}`)}
+            strategy={rectSortingStrategy}
         >
-            <SortableContext items={ids} strategy={rectSortingStrategy}>
-                <div className={props.className}>
-                    {_.map(items, item => (
-                        <SortablePanel
-                            key={item.id}
-                            id={item.id}
-                            className={`${item.className || ''}${tableViews[item.tableKey] ? ' k2-table' : ''}`}
-                        >
-                            {item.node}
-                        </SortablePanel>
-                    ))}
-                </div>
-            </SortableContext>
-            {/* The panel itself stays in the list as the placeholder of where it will land */}
-            <DragOverlay>
-                {activeId ? (
-                    <span className="k2-panel-overlay">
-                        {(_.findWhere(items, {id: activeId}) || {}).label}
-                    </span>
-                ) : null}
-            </DragOverlay>
-        </DndContext>
+            <div className={props.className}>
+                {_.map(items, item => (
+                    <SortablePanel
+                        key={item.id}
+                        id={item.id}
+                        groupKey={props.groupKey}
+                        label={item.label}
+                        onDrop={onDrop}
+                        className={`${item.className || ''}${tableViews[item.tableKey] ? ' k2-table' : ''}`}
+                    >
+                        {item.node}
+                    </SortablePanel>
+                ))}
+            </div>
+        </SortableContext>
     );
 }
 

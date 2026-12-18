@@ -10,8 +10,15 @@ import * as PullRequests from '../../lib/actions/PullRequests';
 import openAllUrls from '../../lib/openAllUrls';
 import Dropdown from '../../component/dropdown/Dropdown';
 import FilterChip from '../../component/filter-chip/FilterChip';
+import {SortableContext, verticalListSortingStrategy, arrayMove} from '@dnd-kit/sortable';
+import SortableItem from '../../component/list-item/SortableItem';
+import applySavedOrder from '../../lib/applySavedOrder';
+import * as Preferences from '../../lib/actions/Preferences';
 import extractQuotedTitleTerms from '../../lib/extractQuotedTitleTerms';
 import getPullRequestIssueURLs from '../../lib/getPullRequestIssueURLs';
+
+// The name the order of this list is saved under
+const LIST_ID = 'prs-reviewing';
 
 const propTypes = {
     /** The number of milliseconds to refresh the data */
@@ -32,6 +39,11 @@ const propTypes = {
 
         /** Should PRs that are on hold be hidden? */
         shouldHideOnHold: PropTypes.bool,
+    }),
+    /** The preferences of the current user */
+    preferences: PropTypes.shape({
+        /** The order the user dragged the cards of each list into, as ids */
+        itemOrder: PropTypes.objectOf(PropTypes.arrayOf(PropTypes.string)),
     }),
 };
 const defaultProps = {
@@ -181,7 +193,14 @@ class ListPRsReviewing extends React.Component {
         const filteredPRs = this.props.prs ? this.filterPRs(this.props.prs) : [];
 
         // Most recently updated first
-        const sortedPRs = _.sortBy(filteredPRs, 'updatedAt').reverse();
+        const savedOrder = ((this.props.preferences || {}).itemOrder || {})[LIST_ID];
+        const sortedPRs = applySavedOrder(_.sortBy(filteredPRs, 'updatedAt').reverse(), savedOrder);
+        const shownIds = _.pluck(sortedPRs, 'id');
+        const reorder = (activeId, overId) =>
+            Preferences.setItemOrder(
+                LIST_ID,
+                arrayMove(shownIds, shownIds.indexOf(activeId), shownIds.indexOf(overId)),
+            );
         const checks = this.props.checks || {};
 
         const hiddenCount = _.filter([
@@ -237,9 +256,27 @@ class ListPRsReviewing extends React.Component {
                         <div className="blankslate capped clean-background">Loading</div>
                     )}
 
-                    {_.map(sortedPRs, pr => (
-                        <ListItemPull key={pr.id} pr={pr} check={checks[pr.id]} isRow />
-                    ))}
+                    <SortableContext
+                        items={_.map(shownIds, id => `${LIST_ID}::${id}`)}
+                        strategy={verticalListSortingStrategy}
+                    >
+                        {_.map(sortedPRs, pr => (
+                            <SortableItem
+                                key={pr.id}
+                                listId={LIST_ID}
+                                itemId={pr.id}
+                                label={pr.title}
+                                entry={{
+                                    url: pr.url,
+                                    title: pr.title,
+                                    issueURLs: getPullRequestIssueURLs(pr),
+                                }}
+                                onReorder={reorder}
+                            >
+                                <ListItemPull pr={pr} check={checks[pr.id]} isRow />
+                            </SortableItem>
+                        ))}
+                    </SortableContext>
                 </div>
             </section>
         );
@@ -258,5 +295,8 @@ export default withOnyx({
     },
     checkboxes: {
         key: ONYXKEYS.PRS.CHECKBOXES,
+    },
+    preferences: {
+        key: ONYXKEYS.PREFERENCES,
     },
 })(ListPRsReviewing);

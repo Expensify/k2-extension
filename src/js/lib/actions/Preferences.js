@@ -165,7 +165,16 @@ function setShouldSortPRsByPriority(value) {
     ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {shouldSortPRsByPriority: value});
 }
 
+/**
+ * @param {String} listKey
+ * @param {String[]} order the ids of the issues or PRs of that list
+ */
+function setItemOrder(listKey, order) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {itemOrder: {[listKey]: order}});
+}
+
 export {
+    setItemOrder,
     setIsLayoutStacked,
     setTableView,
     setPanelOrder,

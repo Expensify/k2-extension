@@ -11,8 +11,14 @@ import * as PullRequests from '../../lib/actions/PullRequests';
 import * as Preferences from '../../lib/actions/Preferences';
 import openAllUrls from '../../lib/openAllUrls';
 import parseIssueTitle from '../../lib/issueTitle';
+import {SortableContext, verticalListSortingStrategy, arrayMove} from '@dnd-kit/sortable';
+import SortableItem from '../../component/list-item/SortableItem';
+import applySavedOrder from '../../lib/applySavedOrder';
 import getPullRequestGroups from '../../lib/getPullRequestGroups';
 import getPullRequestIssueURLs from '../../lib/getPullRequestIssueURLs';
+
+// The name the order of this list is saved under
+const LIST_ID = 'prs-assigned';
 
 const propTypes = {
     /** The number of milliseconds to refresh the data */
@@ -28,6 +34,9 @@ const propTypes = {
     preferences: PropTypes.shape({
         /** Whether the repo tag also shows the number of the PR */
         shouldShowPRNumbers: PropTypes.bool,
+
+        /** The order the user dragged the cards of each list into, as ids */
+        itemOrder: PropTypes.objectOf(PropTypes.arrayOf(PropTypes.string)),
 
         /** Whether PRs are grouped under the issues they address */
         shouldGroupPRsByIssue: PropTypes.bool,
@@ -82,11 +91,26 @@ class ListPRsAssigned extends React.Component {
         const shouldSortPRsByPriority = !!this.props.preferences.shouldSortPRsByPriority;
         const shouldShowOpenAllButtons = this.props.preferences.showOpenAllButtons !== false;
         const checks = this.props.checks || {};
-        const groups = getPullRequestGroups(
-            this.props.prs,
-            shouldGroupPRsByIssue,
-            shouldSortPRsByPriority,
+        const savedOrder = (this.props.preferences.itemOrder || {})[LIST_ID];
+
+        // Sorting by priority decides the order itself, so the order the user dragged waits until it is off
+        const groups = _.map(
+            getPullRequestGroups(this.props.prs, shouldGroupPRsByIssue, shouldSortPRsByPriority),
+            group => ({
+                ...group,
+                prs: shouldSortPRsByPriority ? group.prs : applySavedOrder(group.prs, savedOrder),
+            }),
         );
+        const shownIds = _.uniq(_.pluck(_.flatten(_.pluck(groups, 'prs'), true), 'id'));
+        const reorder = (activeId, overId) => {
+            if (shouldSortPRsByPriority) {
+                return;
+            }
+            Preferences.setItemOrder(
+                LIST_ID,
+                arrayMove(shownIds, shownIds.indexOf(activeId), shownIds.indexOf(overId)),
+            );
+        };
 
         return (
             <div className="panel your-pull-requests mb-3">
@@ -184,14 +208,35 @@ class ListPRsAssigned extends React.Component {
                                 )}
                             </h4>
                         )}
-                        {_.map(group.prs, pr => (
-                            <ListItemPull
-                                key={pr.id}
-                                pr={pr}
-                                check={checks[pr.id]}
-                                shouldShowNumber={shouldShowPRNumbers}
-                            />
-                        ))}
+                        <SortableContext
+                            items={_.map(
+                                group.prs,
+                                pr => `${LIST_ID}:${group.issue ? group.issue.url : ''}:${pr.id}`,
+                            )}
+                            strategy={verticalListSortingStrategy}
+                        >
+                            {_.map(group.prs, pr => (
+                                <SortableItem
+                                    key={pr.id}
+                                    listId={LIST_ID}
+                                    itemId={pr.id}
+                                    instanceKey={group.issue ? group.issue.url : ''}
+                                    label={pr.title}
+                                    entry={{
+                                        url: pr.url,
+                                        title: pr.title,
+                                        issueURLs: getPullRequestIssueURLs(pr),
+                                    }}
+                                    onReorder={reorder}
+                                >
+                                    <ListItemPull
+                                        pr={pr}
+                                        check={checks[pr.id]}
+                                        shouldShowNumber={shouldShowPRNumbers}
+                                    />
+                                </SortableItem>
+                            ))}
+                        </SortableContext>
                     </div>
                 ))}
             </div>

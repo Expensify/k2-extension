@@ -1,7 +1,6 @@
 import React, {useCallback, useLayoutEffect, useEffect, useRef, useState} from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
-import CONST from '../../CONST';
 import * as FormatPlan from '../../lib/todo/formatPlan';
 import * as TodoList from '../../lib/todo/todoList';
 import * as Todo from '../../lib/actions/Todo';
@@ -363,7 +362,7 @@ function TodoItem(props) {
                     onMouseDown={event => isPickingChat && event.stopPropagation()}
                     onClick={() => setIsPickingChat(!isPickingChat)}
                 >
-                    +💬
+                    Link chat
                 </button>
             )}
             {isPickingChat && <ChatPicker itemID={item.id} onClose={closeChatPicker} />}
@@ -373,11 +372,11 @@ function TodoItem(props) {
                     title={priorityTitle}
                 >
                     {priority ? (
-                        <span className={`label ${priority.toLowerCase()}`}>
-                            {CONST.PRIORITY_LETTERS[priority]}
+                        <span className={`k2-todo-priority-name ${priority.toLowerCase()}`}>
+                            {priority}
                         </span>
                     ) : (
-                        <span className="k2-todo-priority-placeholder">P</span>
+                        <span className="k2-todo-priority-placeholder">Priority</span>
                     )}
                     <select
                         aria-label="Priority"
