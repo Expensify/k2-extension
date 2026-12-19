@@ -46,9 +46,9 @@ function TodoGuide(props) {
                 </li>
                 <li>
                     <strong>Work through it from the top.</strong> Checked tasks move to Done, under
-                    their section. To add an issue or PR from the dashboard, hover over it and click{' '}
-                    <strong>+ Add to plan</strong>. A PR goes under its issue when the issue is on
-                    your list.
+                    their section. To add an issue or PR from the dashboard, drag it here, or hover
+                    over it and click <strong>+ Add to plan</strong>. A PR goes under its issue when
+                    the issue is on your list.
                 </li>
                 <li>
                     <strong>Send your 10am.</strong> Click <strong>Preview 10am</strong> to see what
@@ -60,9 +60,9 @@ function TodoGuide(props) {
                     Claude Code (in VS Code, the Claude app, or a terminal), Codex (in the ChatGPT
                     app or a terminal), and OpenCode chats show on your tasks. A chat links itself
                     to the first GitHub issue, PR, or Slack message you send it, or click{' '}
-                    <strong>+💬</strong> on a task to pick one of your recent chats. Its chip shows
-                    whether the chat is working, ready, or waiting on you, and clicking it takes you
-                    back to the chat. A chat stays working while its subagents run.
+                    <strong>Link chat</strong> on a task to pick one of your recent chats. Its chip
+                    shows whether the chat is working, ready, or waiting on you, and clicking it
+                    takes you back to the chat. A chat stays working while its subagents run.
                     {props.companionStatus === Todo.COMPANION_STATUS.ONLINE ? (
                         <p className="k2-todo-guide-ok">The companion is running.</p>
                     ) : (
@@ -113,7 +113,7 @@ function TodoGuide(props) {
                 Got it
             </button>
             <span className="k2-todo-guide-hint">
-                Reopen this anytime from Help. Hide the whole list from the Legend.
+                Reopen this anytime from Help. Hide the whole list from the Menu.
             </span>
         </div>
     );

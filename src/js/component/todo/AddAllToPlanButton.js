@@ -45,7 +45,7 @@ function AddAllToPlanButton(props) {
     return (
         <button
             type="button"
-            className="btn btn-sm"
+            className="btn btn-sm k2-open-all"
             disabled={isAllInPlan}
             title={
                 isAllInPlan

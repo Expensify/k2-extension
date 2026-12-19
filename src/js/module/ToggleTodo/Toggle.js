@@ -18,16 +18,14 @@ const defaultProps = {
 function Toggle(props) {
     const isShown = props.preferences.showTodo !== false;
     return (
-        <div style={{width: '100%', marginTop: '4px'}}>
-            <button
-                type="button"
-                className={`btn btn-sm k2-show-todo${isShown ? ' selected' : ''}`}
-                onClick={() => Preferences.setShowTodo(!isShown)}
-                style={{width: '100%'}}
-            >
-                {isShown ? 'To do list: On' : 'To do list: Off'}
-            </button>
-        </div>
+        <button
+            type="button"
+            className="k2-chip k2-show-todo"
+            aria-pressed={isShown ? 'true' : 'false'}
+            onClick={() => Preferences.setShowTodo(!isShown)}
+        >
+            {isShown ? 'To do list: On' : 'To do list: Off'}
+        </button>
     );
 }
 
