@@ -1,5 +1,6 @@
 // Import the style sheet here so that it is included by webpack and processed from SASS into CSS
 import '../css/content.scss';
+import '../css/minimalist.scss';
 
 import * as messenger from './lib/messenger';
 import ghAll from './lib/pages/github/all';

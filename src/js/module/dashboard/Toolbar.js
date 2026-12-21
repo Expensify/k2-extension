@@ -55,6 +55,17 @@ function Toolbar() {
             </button>
 
             <Dropdown label="Menu">
+                {/* A theme is a style sheet that content.js imports. It styles the class k2-theme-<value>. */}
+                <select
+                    className="k2-chip"
+                    aria-label="Theme"
+                    value={(preferences || {}).theme || ''}
+                    onChange={event => Preferences.setTheme(event.target.value)}
+                >
+                    <option value="">Theme: Default</option>
+                    <option value="minimalist">Theme: Minimalist</option>
+                </select>
+
                 <button
                     type="button"
                     className="k2-chip"

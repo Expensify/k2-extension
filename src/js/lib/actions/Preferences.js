@@ -91,6 +91,13 @@ function setShowOpenAllButtons(value) {
 }
 
 /**
+ * @param {String} value the name of the theme, which is empty for the default one
+ */
+function setTheme(value) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {theme: value});
+}
+
+/**
  * @param {Boolean} value
  */
 function setShowTodo(value) {
@@ -190,6 +197,7 @@ export {
     setShowOpenAllButtons,
     dismissTodoGuide,
     setShowTodo,
+    setTheme,
     setShouldShowPRNumbers,
     setShouldGroupPRsByIssue,
     setShouldSortPRsByPriority,

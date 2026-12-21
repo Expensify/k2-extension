@@ -1,0 +1,327 @@
+// The minimalist theme of the dashboard. It uses the same markup as the default theme.
+
+.k2dashboard:has(.k2-theme-minimalist) {
+    max-width: 100%;
+    padding: 16px 24px 40px;
+}
+
+// Hide the header rows of the repository
+body.k2-page-active:has(.k2-theme-minimalist) #repository-container-header {
+    display: none !important;
+}
+
+// The unused id gives these rules a higher specificity than the ones in content.scss
+:is(.k2-theme-minimalist, #k2-theme) {
+    &,
+    .k2-sections {
+        gap: 16px;
+    }
+
+    .k2-brand {
+        display: none;
+    }
+    .k2-toolbar {
+        justify-content: flex-end;
+    }
+
+    .k2-layout,
+    .k2-columns {
+        gap: 12px 16px;
+    }
+    &.k2-stacked .k2-side > .k2-sortable-panel {
+        flex-basis: 100%;
+    }
+
+    // Panels are plain cards, and a dot next to the title shows the priority
+    .panel {
+        --k2-panel-dot: var(--fgColor-disabled, #818b98);
+
+        background: var(--bgColor-default, #ffffff);
+        padding: 0;
+
+        &.k2-column {
+            display: block;
+            max-height: none;
+            overflow: hidden;
+        }
+        &.hourly {
+            --k2-panel-dot: #d52354;
+        }
+        &.daily {
+            --k2-panel-dot: #eb6420;
+        }
+        &.weekly {
+            --k2-panel-dot: #009800;
+        }
+        &.monthly {
+            --k2-panel-dot: #a85ad4;
+        }
+        &.your-pull-requests {
+            --k2-panel-dot: var(--fgColor-accent, #0969da);
+        }
+        .blankslate {
+            background: none;
+            border: none;
+            border-top: 1px solid var(--borderColor-muted, #d8dee4);
+        }
+    }
+
+    .k2-title-count {
+        background: var(--bgColor-neutral-muted, rgba(129, 139, 152, 0.12));
+        border-radius: 10px;
+        color: var(--fgColor-muted, #59636e);
+        font-size: 12px;
+        font-weight: 500;
+        margin: 0;
+        padding: 0 7px;
+    }
+    .k2-title-text {
+        align-items: center;
+        display: flex;
+        flex: none;
+        font-size: 14px;
+        gap: 8px;
+        writing-mode: horizontal-tb;
+    }
+    .panel > .panel-title .k2-title-text::before {
+        background: var(--k2-panel-dot);
+        border-radius: 50%;
+        content: '';
+        height: 8px;
+        width: 8px;
+    }
+
+    .panel > .panel-title {
+        background: none;
+        flex-flow: row wrap;
+        gap: 4px 14px;
+        justify-content: flex-start;
+        margin: 0;
+        min-height: 44px;
+        padding: 6px 14px;
+        position: relative;
+        top: 0;
+
+        &.k2-collapsed {
+            padding-right: 84px;
+        }
+        .k2-title-main {
+            display: contents;
+        }
+        .k2-title-options {
+            flex: 0 1 auto;
+            order: 0;
+        }
+
+        // The buttons float over the end of the title, so they take no room while they are hidden
+        .k2-title-actions,
+        .k2-hide-toggle {
+            position: absolute;
+            right: 14px;
+            top: 7px;
+        }
+        .k2-title-actions {
+            flex-wrap: nowrap;
+            right: 76px;
+        }
+        .k2-hide-text {
+            display: inline;
+        }
+        .k2-hide-toggle svg {
+            display: none;
+        }
+    }
+
+    // The title of a section stays above its panel, with the filters at the end of the row
+    .k2-section-head {
+        background: none;
+        border: none;
+        padding: 0;
+
+        .k2-title-main {
+            margin-right: auto;
+        }
+        .k2-title-actions {
+            display: contents;
+        }
+        .k2-menu,
+        .k2-search {
+            order: 1;
+        }
+    }
+
+    .k2-open-all {
+        background: var(--bgColor-default, #ffffff);
+        border: 1px solid var(--borderColor-default, #d1d9e0);
+        border-radius: 6px;
+        color: var(--fgColor-default, #1f2328);
+        font-size: 12px;
+        min-height: 28px;
+        padding: 0 10px;
+    }
+    .k2-section-head :is(.k2-menu-button, .k2-search) {
+        border-radius: 6px;
+        font-size: 12px;
+        min-height: 28px;
+    }
+
+    // These buttons stay out of sight until you point at their row or tab to them
+    .panel-title:not(:hover, :focus-within, .k2-collapsed) .k2-open-all,
+    .pr-issue-group-title:not(:hover, :focus-within) .btn-link {
+        opacity: 0;
+    }
+
+    // Items are flat rows
+    .panel-item {
+        background: none;
+        border: none;
+        border-radius: 0;
+        border-top: 1px solid var(--borderColor-muted, #d8dee4);
+        margin: 0;
+        padding: 8px 14px;
+
+        &:hover {
+            background: var(--bgColor-muted, #f6f8fa);
+        }
+        &.reviewed {
+            opacity: 0.5;
+        }
+    }
+    .k2-rows > :first-child .panel-item {
+        border-top: none;
+    }
+
+    // Outside the table view, the details of an item go under its title when they do not fit next to it
+    .panel-item:not(.k2-table *) {
+        align-items: baseline;
+        display: flex;
+        flex-flow: row wrap;
+        gap: 0 12px;
+
+        .issue {
+            flex: 0 1 auto;
+        }
+        &:not(.k2-pr) .issue {
+            margin-right: auto;
+        }
+        .panel-item-meta {
+            margin: 0 0 0 auto;
+        }
+        .AvatarStack {
+            flex: none !important;
+            order: 1;
+        }
+        .k2-issue-tags {
+            gap: 0 10px;
+            margin: 0;
+        }
+
+        // The color of the title shows the status
+        .k2-cell-status {
+            display: none;
+        }
+        .k2-tag {
+            border: none;
+            color: var(--fgColor-muted, #59636e);
+            padding: 0;
+        }
+    }
+
+    // The color of a title shows its state
+    .issue {
+        font-weight: 400;
+        line-height: 1.45;
+
+        &.waiting-for-customer,
+        &.contributor-assigned {
+            color: var(--fgColor-done, #8250df);
+        }
+        &.help-wanted,
+        &.challenge-sent,
+        &.hold,
+        &.nonowner {
+            color: var(--fgColor-muted, #59636e);
+        }
+        &.planning {
+            color: var(--fgColor-attention, #9a6700);
+        }
+        &.overdue {
+            color: var(--fgColor-danger, #d1242f);
+        }
+        &.reviewing {
+            color: var(--fgColor-disabled, #818b98);
+        }
+    }
+
+    // The details of a PR, with a dot between them
+    .panel-item-meta {
+        column-gap: 0;
+        white-space: nowrap;
+
+        > :is(.k2-pr-info, .comments, .age) {
+            order: -1;
+        }
+        > .k2-pr-info {
+            flex: none;
+        }
+        > .k2-status {
+            font-weight: 400;
+            gap: 0;
+            margin: 0;
+
+            // The color of the title shows these
+            &.overdue,
+            &.hold {
+                display: none;
+            }
+        }
+        > :is(.k2-status, .comments + .comments, .age)::before {
+            background: none;
+            color: var(--fgColor-disabled, #818b98);
+            content: '·';
+            height: auto;
+            margin: 0 5px;
+            width: auto;
+        }
+    }
+    .github-actions-status,
+    .mergeable-state {
+        color: var(--fgColor-attention, #9a6700);
+    }
+    .github-actions-status.success,
+    .mergeable-state.MERGEABLE:not(.CHANGES_REQUESTED, .REVIEW_REQUIRED, .DRAFT) {
+        color: var(--fgColor-success, #1a7f37);
+    }
+    .github-actions-status.failure,
+    .mergeable-state.CONFLICTING {
+        color: var(--fgColor-danger, #d1242f);
+    }
+    .github-actions-status.unknown,
+    .mergeable-state.DRAFT {
+        color: var(--fgColor-muted, #59636e);
+    }
+
+    .pr-issue-group {
+        margin: 0;
+
+        .panel-item {
+            padding-left: 28px;
+        }
+    }
+    .pr-issue-group-title {
+        background: var(--bgColor-muted, #f6f8fa);
+        border-top: 1px solid var(--borderColor-muted, #d8dee4);
+        color: var(--fgColor-default, #1f2328);
+        font-weight: 600;
+        margin: 0;
+        padding: 6px 14px;
+
+        .pr-issue-group-label,
+        .label {
+            display: none;
+        }
+        .btn-link {
+            order: -1;
+        }
+    }
+}
