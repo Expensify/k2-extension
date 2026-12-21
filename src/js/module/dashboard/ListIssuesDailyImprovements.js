@@ -46,30 +46,26 @@ class ListIssuesDailyImprovements extends React.Component {
     }
 
     render() {
+        const issues = _.sortBy(this.props.issues, 'updatedAt').reverse();
         return (
             <div className="panel mb-3">
                 <Title
                     text="Daily Improvements (OldDot)"
                     count={_.size(this.props.issues) || 0}
+                    planEntries={_.map(issues, issue => ({url: issue.url, title: issue.title}))}
                 />
 
                 {!this.props.issues && (
-                    <div className="blankslate capped clean-background">
-                        Loading
-                    </div>
+                    <div className="blankslate capped clean-background">Loading</div>
                 )}
 
                 {this.props.issues && !_.size(this.props.issues) && (
-                    <div className="blankslate capped clean-background">
-                        No items
-                    </div>
+                    <div className="blankslate capped clean-background">No items</div>
                 )}
 
-                {_.chain(this.props.issues)
-                    .sortBy('updatedAt')
-                    .map(issue => <ListItemIssue key={issue.id} issue={issue} />)
-                    .value()
-                    .reverse()}
+                {_.map(issues, issue => (
+                    <ListItemIssue key={issue.id} issue={issue} />
+                ))}
             </div>
         );
     }

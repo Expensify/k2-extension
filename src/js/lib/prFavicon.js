@@ -1,9 +1,7 @@
 import _ from 'underscore';
-import ReactNativeOnyx from 'react-native-onyx';
 import * as API from './api';
-import * as Preferences from './actions/Preferences';
 import * as CheckStatusVerdicts from './checkStatusVerdicts';
-import ONYXKEYS from '../ONYXKEYS';
+import * as GitHubOAuth from './GitHubOAuth';
 
 // GitHub serves its own favicon for each state and swaps the link between them as a PR's checks report in,
 // so this only has to point the link at the asset GitHub already has. Drawing a replacement icon instead
@@ -29,7 +27,6 @@ const requestsInFlight = {};
 
 let observer = null;
 let updateScheduled = false;
-let preferenceSubscribed = false;
 
 // Coalesce the burst of head changes GitHub makes on load into a single update.
 function scheduleUpdate() {
@@ -58,14 +55,14 @@ function getHeadRefOid(owner, repo, pullRequestNumber) {
     const key = `${owner}/${repo}/${pullRequestNumber}`;
     const cached = headRefOids[key];
 
-    if (!cached || (Date.now() - cached.fetchedAt) > HEAD_REF_OID_LIFETIME_MS) {
+    if (!cached || Date.now() - cached.fetchedAt > HEAD_REF_OID_LIFETIME_MS) {
         if (!requestsInFlight[key]) {
             requestsInFlight[key] = true;
             API.getPullRequestHeadRefOid(owner, repo, Number(pullRequestNumber))
-                .then((oid) => {
+                .then(oid => {
                     headRefOids[key] = {oid, fetchedAt: Date.now()};
                 })
-                .catch((error) => {
+                .catch(error => {
                     console.error('Error fetching the head commit of pull request', key, error);
 
                     // Recording the failure is what stops a bad token or a rate limit from turning every
@@ -99,7 +96,7 @@ function update() {
     const headRefOid = getHeadRefOid(owner, repo, pullRequestNumber);
     const verdict = headRefOid ? CheckStatusVerdicts.getVerdict(owner, repo, headRefOid) : null;
 
-    _.each(links, (link) => {
+    _.each(links, link => {
         const originalHref = link.getAttribute(REWRITTEN_ATTRIBUTE);
         const href = link.getAttribute('href') || '';
 
@@ -126,7 +123,10 @@ function start() {
     // change, either of which puts the red X back.
     observer = new MutationObserver(scheduleUpdate);
     observer.observe(document.head, {
-        childList: true, subtree: true, attributes: true, attributeFilter: ['href'],
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['href'],
     });
 }
 
@@ -135,32 +135,19 @@ function start() {
  * so a tab left open while iterating still says whether the tests are passing.
  */
 function initPrFavicon() {
-    // Every lookup needs the API, and an unauthenticated Octokit gets cached for the life of the page, so
-    // nothing here may touch it until the token the user entered on the dashboard has loaded out of Onyx.
-    // That includes the pass below: one early call poisons every request the extension makes afterwards.
-    if (Preferences.getGitHubToken()) {
-        start();
-
-        // GitHub swaps page content without reloading, so a pull request opened from another page needs
-        // another pass even though the observer is already attached.
-        scheduleUpdate();
-        return;
-    }
-
-    if (preferenceSubscribed) {
-        return;
-    }
-    preferenceSubscribed = true;
-
-    ReactNativeOnyx.connect({
-        key: ONYXKEYS.PREFERENCES,
-        callback: () => {
-            if (!Preferences.getGitHubToken()) {
+    GitHubOAuth.getAuthState()
+        .then(authState => {
+            if (!authState.authenticated) {
                 return;
             }
+
             start();
-        },
-    });
+
+            // GitHub swaps page content without reloading, so a pull request opened from another page needs
+            // another pass even though the observer is already attached.
+            scheduleUpdate();
+        })
+        .catch(() => {});
 }
 
 // eslint-disable-next-line import/prefer-default-export

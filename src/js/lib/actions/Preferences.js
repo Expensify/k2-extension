@@ -1,113 +1,55 @@
 import ReactNativeOnyx from 'react-native-onyx';
 import ONYXKEYS from '../../ONYXKEYS';
 
-let ghToken;
 let useAbsoluteTimestamps;
 let autoLoadMoreComments;
 let showOpenAllButtons;
-let authData = {
-    type: 'pat', // 'pat' for Personal Access Token, 'oauth' for OAuth
-    token: null,
-    refreshToken: null,
-    expiresAt: null,
-};
-
-/**
- * Check if OAuth token is still valid
- * @returns {boolean}
- */
-function isTokenValid() {
-    if (!authData.expiresAt) {
-        return true; // GitHub OAuth tokens don't expire by default
-    }
-    return new Date().getTime() < authData.expiresAt;
-}
-
-/**
- * Set OAuth authentication data
- * @param {Object} data - OAuth data containing token, refreshToken, etc.
- */
-function setAuthData(data) {
-    authData = {...authData, ...data};
-    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {auth: authData});
-}
+let collapsedPanels;
 
 ReactNativeOnyx.connect({
     key: ONYXKEYS.PREFERENCES,
-    callback: (preferences) => {
-        // Make sure they have entered their API token
+    callback: preferences => {
         if (!preferences) {
             return;
         }
 
-        ghToken = preferences.ghToken;
-        if (preferences.auth) {
-            authData = {...authData, ...preferences.auth};
-        }
         useAbsoluteTimestamps = !!preferences.useAbsoluteTimestamps;
         autoLoadMoreComments = preferences.autoLoadMoreComments || false;
         showOpenAllButtons = preferences.showOpenAllButtons;
+        collapsedPanels = preferences.collapsedPanels;
     },
 });
 
-function getGitHubToken() {
-    // Return OAuth token if available and valid, otherwise return PAT
-    if (authData.type === 'oauth' && authData.token && isTokenValid()) {
-        return authData.token;
+/**
+ * Return credentials stored by previous versions so they can be migrated once
+ * to the background-owned auth store.
+ * @param {Object|null} preferences
+ * @returns {Object|null}
+ */
+function getLegacyGitHubAuth(preferences) {
+    if (!preferences) {
+        return null;
     }
-    return ghToken;
-}
 
-/**
- * Get current authentication type
- * @returns {String} 'pat' or 'oauth'
- */
-function getAuthType() {
-    return authData.type;
-}
-
-/**
- * Get a copy of the current auth data (type, token, refreshToken, expiresAt)
- * @returns {Object}
- */
-function getAuthData() {
-    return {...authData};
-}
-
-/**
- * Set Personal Access Token
- * @param {String} value
- */
-function setGitHubToken(value) {
-    ghToken = value;
-    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {ghToken: value});
-
-    // If setting a PAT, update auth type
-    if (value) {
-        setAuthData({type: 'pat'});
+    const {auth, ghToken} = preferences;
+    if (auth && auth.type === 'oauth' && auth.token && auth.refreshToken) {
+        return auth;
     }
+
+    if (ghToken) {
+        return {type: 'pat', token: ghToken};
+    }
+
+    return null;
 }
 
 /**
- * Clear all authentication data
+ * Remove only credentials from the legacy preferences record.
+ *
+ * @returns {Promise<void>}
  */
-function clearAuth() {
-    ghToken = null;
-    authData = {
-        type: 'pat',
-        token: null,
-        refreshToken: null,
-        expiresAt: null,
-    };
-    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {ghToken: null, auth: authData});
-}
-
-/**
- * Check if user is authenticated (has either PAT or valid OAuth token)
- * @returns {boolean}
- */
-function isAuthenticated() {
-    return !!(ghToken || (authData.type === 'oauth' && authData.token && isTokenValid()));
+function clearLegacyGitHubAuth() {
+    return ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {ghToken: null, auth: null});
 }
 
 function getUseAbsoluteTimestamps() {
@@ -151,6 +93,20 @@ function setShowOpenAllButtons(value) {
 /**
  * @param {Boolean} value
  */
+function setShowTodo(value) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {showTodo: value});
+}
+
+/**
+ * Records that the user closed the to-do list's getting-started guide, so it no longer opens on its own
+ */
+function dismissTodoGuide() {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {todoGuideDismissed: true});
+}
+
+/**
+ * @param {Boolean} value
+ */
 function setShouldShowPRNumbers(value) {
     ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {shouldShowPRNumbers: value});
 }
@@ -162,21 +118,79 @@ function setShouldGroupPRsByIssue(value) {
     ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {shouldGroupPRsByIssue: value});
 }
 
+/**
+ * @param {String} panelKey
+ * @returns {Boolean}
+ */
+function isPanelCollapsed(panelKey) {
+    return !!(collapsedPanels && collapsedPanels[panelKey]);
+}
+
+/**
+ * @param {String} panelKey
+ * @param {Boolean} isCollapsed
+ */
+function setPanelCollapsed(panelKey, isCollapsed) {
+    collapsedPanels = {...collapsedPanels, [panelKey]: isCollapsed};
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {collapsedPanels: {[panelKey]: isCollapsed}});
+}
+
+/**
+ * @param {String} groupKey
+ * @param {String[]} order the ids of the panels of that group
+ */
+function setPanelOrder(groupKey, order) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {panelOrder: {[groupKey]: order}});
+}
+
+/**
+ * @param {String} tableKey
+ * @param {Boolean} isTable
+ */
+function setTableView(tableKey, isTable) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {tableViews: {[tableKey]: isTable}});
+}
+
+/**
+ * @param {Boolean} value
+ */
+function setIsLayoutStacked(value) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {isLayoutStacked: value});
+}
+
+/**
+ * @param {Boolean} value
+ */
+function setShouldSortPRsByPriority(value) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {shouldSortPRsByPriority: value});
+}
+
+/**
+ * @param {String} listKey
+ * @param {String[]} order the ids of the issues or PRs of that list
+ */
+function setItemOrder(listKey, order) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {itemOrder: {[listKey]: order}});
+}
+
 export {
-    getGitHubToken,
-    setGitHubToken,
-    getAuthType,
-    getAuthData,
-    setAuthData,
-    clearAuth,
-    isAuthenticated,
-    isTokenValid,
+    setItemOrder,
+    setIsLayoutStacked,
+    setTableView,
+    setPanelOrder,
+    isPanelCollapsed,
+    setPanelCollapsed,
+    getLegacyGitHubAuth,
+    clearLegacyGitHubAuth,
     getUseAbsoluteTimestamps,
     setUseAbsoluteTimestamps,
     getAutoLoadMoreComments,
     setAutoLoadMoreComments,
     getShowOpenAllButtons,
     setShowOpenAllButtons,
+    dismissTodoGuide,
+    setShowTodo,
     setShouldShowPRNumbers,
     setShouldGroupPRsByIssue,
+    setShouldSortPRsByPriority,
 };

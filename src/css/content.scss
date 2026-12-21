@@ -1,4 +1,4 @@
-@use "sass:color";
+@use 'sass:color';
 @use 'global';
 
 $gutter: 5px;
@@ -6,24 +6,18 @@ $gutter: 5px;
 $color-neutral-lighter: #eeeeee;
 $color-neutral-light: #dddddd;
 $color-neutral: #999999;
-$color-alert: #D52354;
+$color-alert: #d52354;
 
-$color-red: #FF0000;
-$color-purple: #A85AD4;
-$color-light-purple: #CFC8F1;
-$color-bright-purple: #8747FE;
+$color-red: #ff0000;
+$color-purple: #a85ad4;
+$color-light-purple: #cfc8f1;
+$color-bright-purple: #8747fe;
 $color-orange: #eb6420;
 $color-green: #009800;
 $color-black: #000000;
 $color-white: #ffffff;
 $color-blue: #0000ff;
 $color-light-blue: #12a4d5;
-$color-darker-green: #2cb528;
-$color-dark-yellow: #DAA520;
-
-.owner {
-  color: $color-dark-yellow !important;
-}
 
 .k2dashboard,
 .passwordform {
@@ -32,21 +26,329 @@ $color-dark-yellow: #DAA520;
     padding: 0 24px;
 }
 
-body.k2-page-active {
-  // Hide GitHub repository header rows while K2 dashboard is active
-  #repository-container-header,
-  .gh-header,
-  .gh-header-show {
-    display: none !important;
-  }
-
-  .k2dashboard {
-    margin-top: 0;
-  }
-}
-
 .passwordform {
     max-width: 1000px;
+}
+
+.k2dashboard {
+    box-sizing: border-box;
+    font-size: 14px;
+    line-height: 1.45;
+    margin-top: 0;
+    max-width: 100%;
+    padding: 28px 24px 40px;
+
+    .issueList,
+    .k2-sections {
+        display: flex;
+        flex-direction: column;
+        gap: 28px;
+    }
+
+    .k2-chip:focus-visible,
+    .k2-btn:focus-visible,
+    .k2-search:focus-visible,
+    .k2-open-all:focus-visible {
+        outline: 2px solid #03d47c;
+        outline-offset: 2px;
+    }
+}
+
+.k2-toolbar {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.k2-brand {
+    align-items: center;
+    display: flex;
+    flex: 1 1 200px;
+    gap: 12px;
+}
+
+.k2-brand-mark {
+    align-items: center;
+    background: #03d47c;
+    border-radius: 9px;
+    color: #04130c;
+    display: flex;
+    font-size: 15px;
+    font-weight: 700;
+    height: 36px;
+    justify-content: center;
+    width: 36px;
+}
+
+.k2-brand-title {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    margin: 0;
+}
+
+.k2-chip {
+    background: transparent;
+    border: 1px solid var(--borderColor-default, #d1d9e0);
+    border-radius: 22px;
+    color: var(--fgColor-muted, #59636e);
+    cursor: pointer;
+    font-size: 13px;
+    min-height: 28px;
+    padding: 0 10px;
+
+    &[aria-pressed='true'] {
+        background: var(--bgColor-success-muted, #dafbe1);
+        border-color: var(--borderColor-success-muted, #4ac26b);
+        color: var(--fgColor-success, #1a7f37);
+    }
+}
+
+.k2-btn {
+    align-items: center;
+    background: transparent;
+    border: 1px solid var(--borderColor-default, #d1d9e0);
+    border-radius: 8px;
+    color: var(--fgColor-default, #1f2328);
+    cursor: pointer;
+    display: inline-flex;
+    font-size: 14px;
+    min-height: 32px;
+    padding: 0 12px;
+
+    &:hover {
+        text-decoration: none;
+    }
+    &:disabled {
+        cursor: default;
+        opacity: 0.6;
+    }
+    &.k2-btn-primary {
+        background: #03d47c;
+        border-color: transparent;
+        color: #04130c;
+        font-weight: 600;
+    }
+    &.k2-btn-quiet {
+        color: var(--fgColor-muted, #59636e);
+        padding: 0 10px;
+    }
+}
+
+.k2-menu {
+    position: relative;
+}
+
+.k2-menu-button {
+    gap: 6px;
+}
+
+.k2-menu-note {
+    color: var(--fgColor-muted, #59636e);
+}
+
+.k2-menu-panel {
+    align-items: stretch;
+    background: var(--bgColor-default, #ffffff);
+    border: 1px solid var(--borderColor-default, #d1d9e0);
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    cursor: default;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 220px;
+    padding: 10px;
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    z-index: 10;
+
+    .k2-chip,
+    .k2-btn {
+        justify-content: flex-start;
+        text-align: left;
+    }
+}
+
+// The chat picker of a task opens past the edge of the To do panel
+.k2dashboard .panel.k2-todo {
+    overflow: visible;
+}
+
+// Shown on hover in the top right corner of a card, over the end of the title, so it takes no row of its own
+.k2dashboard .panel-item {
+    position: relative;
+}
+.k2dashboard .panel-item > .k2-add-to-plan,
+.k2dashboard .panel-item > .k2-item-actions {
+    background: var(--bgColor-default, #ffffff);
+    border-radius: 6px;
+    float: none;
+    margin: 0;
+    padding: 2px 6px;
+    position: absolute;
+    right: 6px;
+    top: 6px;
+    z-index: 1;
+}
+.k2dashboard .panel-item > .k2-item-actions {
+    opacity: 0;
+
+    .k2-add-to-plan {
+        margin: 0 0 0 6px;
+    }
+}
+.k2dashboard .panel-item:hover > .k2-item-actions,
+.k2dashboard .panel-item > .k2-item-actions:focus-within {
+    opacity: 1;
+}
+
+// Where a dragged card will land when it is over the to-do list or another priority column
+.k2dashboard .k2-drop-target > .panel {
+    outline: 2px dashed var(--borderColor-accent-emphasis, #0969da);
+    outline-offset: -2px;
+}
+
+// A hidden to-do list leaves an empty drop zone, which must not hold a gap open
+.k2-sortable-panel:has(> .k2-todo-drop:empty) {
+    display: none;
+}
+
+.k2-panel-overlay.k2-in-plan {
+    color: var(--fgColor-muted, #59636e);
+    cursor: not-allowed;
+}
+
+.k2-panel-overlay {
+    max-width: 360px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+// An overdue issue has to stand out from the rest of its column
+.k2dashboard .k2-table .panel .panel-item:has(> .issue.overdue),
+.k2dashboard .panel-item:has(> .issue.overdue) {
+    background: var(--bgColor-danger-muted, #ffebe9);
+    border-color: var(--borderColor-danger-muted, #ff8182);
+}
+
+.k2-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.k2-hide-label {
+    color: var(--fgColor-muted, #59636e);
+    font-weight: 400;
+}
+
+// One flex item, so the label and its pills move to the next line together
+.k2-only-group {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-end;
+}
+
+.k2-search {
+    background: var(--bgColor-default, #ffffff);
+    border: 1px solid var(--borderColor-default, #d1d9e0);
+    border-radius: 8px;
+    box-sizing: border-box;
+    color: var(--fgColor-default, #1f2328);
+    flex: 0 1 220px;
+    font-size: 14px;
+    font-weight: 400;
+    min-height: 32px;
+    padding: 0 10px;
+}
+
+.k2-layout {
+    align-items: flex-start;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 24px;
+}
+
+// The side column wraps below the issues once they would get narrower than 560px
+.k2-main {
+    flex: 999 1 560px;
+    min-width: 0;
+}
+
+.k2-side-slot {
+    flex: 1 1 340px;
+    min-width: 0;
+}
+
+.k2-columns {
+    align-items: flex-start;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+
+.k2-columns > .k2-sortable-panel {
+    flex: 1 1 270px;
+    min-width: 0;
+
+    // A minimized column shrinks to a strip so the other columns get its width
+    &:has(.k2-collapsed) {
+        flex: 0 0 auto;
+    }
+}
+
+.k2-sortable-panel {
+    // A panel with nothing to show renders nothing, and its wrapper must not hold a gap open
+    &:empty {
+        display: none;
+    }
+}
+
+// What is being dragged follows the pointer in an overlay. Its own element stays in the list,
+// emptied, to mark where it will land.
+.k2dashboard .k2-placeholder {
+    background: var(--bgColor-accent-muted, #ddf4ff);
+    border-radius: 12px;
+    outline: 2px dashed var(--borderColor-accent-emphasis, #0969da);
+    outline-offset: -2px;
+
+    > * {
+        visibility: hidden;
+    }
+}
+
+.k2-panel-overlay {
+    background: var(--bgColor-default, #ffffff);
+    border: 1px solid var(--borderColor-default, #d1d9e0);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    color: var(--fgColor-default, #1f2328);
+    cursor: grabbing;
+    display: inline-block;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 8px 12px;
+}
+
+// Panels are dragged by their header
+.k2dashboard .k2-sortable-panel .panel-title {
+    cursor: grab;
+    user-select: none;
+}
+
+.k2-drag-overlay {
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+
+    .panel-item {
+        margin: 0;
+    }
 }
 
 .passwordform.k2-passwordform {
@@ -70,7 +372,7 @@ body.k2-page-active {
     --k2-ds-muted: #76847e;
     --k2-ds-shadow: 0px 4px 12px 0px rgba(2, 18, 4, 0.06);
     color: var(--k2-ds-foreground);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
 .k2-login-hero {
@@ -183,24 +485,33 @@ body.k2-page-active {
 }
 
 .almost-transparent {
-  opacity: 0.1;
+    opacity: 0.1;
 }
 
 .k2-hide-comment-buttons {
-  display: inline-flex;
-  gap: 4px;
-  margin-right: 8px;
-  align-items: center;
-  .k2-hide-comment-button {
-    padding: 0 6px;
-    font-size: 12px;
-    line-height: 20px;
-    height: 22px;
-  }
+    display: inline-flex;
+    gap: 4px;
+    margin-right: 8px;
+    align-items: center;
+    vertical-align: middle;
+
+    .k2-hide-comment-button {
+        height: 22px;
+        padding: 0 6px;
+        font-size: 12px;
+        line-height: 20px;
+    }
+}
+
+.k2-minimized-comment {
+    padding: 8px 12px;
+    border: 1px solid $color-neutral-light;
+    color: $color-neutral;
+    font-style: italic;
 }
 
 .k2-inactive {
-  opacity: 0.2;
+    opacity: 0.2;
 }
 .k2-hourly,
 .k2-daily,
@@ -217,77 +528,131 @@ body.k2-page-active {
 .k2-external,
 .k2-newfeature,
 .k2-concierge-dont-reopen {
-  background-image: none !important;
+    background-image: none !important;
 }
 
-.k2-hourly.active { background-color: $color-alert !important; }
-.k2-daily.active { background-color: $color-orange !important; color: white; }
-.k2-weekly.active { background-color: $color-green !important; color: white; }
-.k2-monthly.active { background-color: $color-purple !important; }
-.k2-web.active { background-color: #274073 !important; color: white; }
-.k2-core.active { background-color: #ff0066 !important; color: white; }
-.k2-integration.server.active { background-color: #c7def8 !important; }
-.k2-design.active { background-color: #00a4d3 !important; color: white; }
-.k2-ops.active { background-color: #37916C !important; color: white; }
-.k2-infra.active { background-color: #181c99 !important; color: white; }
-.k2-improvement.active { background-color: #604c8d !important; color: white; }
-.k2-task.active { background-color: #9C5959 !important; color: white; }
-.k2-newfeature.active { background-color: #A52A2A !important; color: white; }
-.k2-external.active { background-color: #A7B8EF !important; color: white; }
-.k2-concierge-dont-reopen.active { background-color: #f46d58 !important; color: white; }
+.k2-hourly.active {
+    background-color: $color-alert !important;
+}
+.k2-daily.active {
+    background-color: $color-orange !important;
+    color: white;
+}
+.k2-weekly.active {
+    background-color: $color-green !important;
+    color: white;
+}
+.k2-monthly.active {
+    background-color: $color-purple !important;
+}
+.k2-web.active {
+    background-color: #274073 !important;
+    color: white;
+}
+.k2-core.active {
+    background-color: #ff0066 !important;
+    color: white;
+}
+.k2-integration.server.active {
+    background-color: #c7def8 !important;
+}
+.k2-design.active {
+    background-color: #00a4d3 !important;
+    color: white;
+}
+.k2-ops.active {
+    background-color: #37916c !important;
+    color: white;
+}
+.k2-infra.active {
+    background-color: #181c99 !important;
+    color: white;
+}
+.k2-improvement.active {
+    background-color: #604c8d !important;
+    color: white;
+}
+.k2-task.active {
+    background-color: #9c5959 !important;
+    color: white;
+}
+.k2-newfeature.active {
+    background-color: #a52a2a !important;
+    color: white;
+}
+.k2-external.active {
+    background-color: #a7b8ef !important;
+    color: white;
+}
+.k2-concierge-dont-reopen.active {
+    background-color: #f46d58 !important;
+    color: white;
+}
 
 .k2-reviewing {
-  &.active { background-color: $color-neutral; }
-  &.inactive { @extend .k2-inactive; }
+    &.active {
+        background-color: $color-neutral;
+    }
+    &.inactive {
+        @extend .k2-inactive;
+    }
 }
 .k2-linked-prs {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+    list-style: none;
+    margin: 0;
+    padding: 0;
 }
 // GitHub hides "No branches or pull requests" when it lists its own pull requests, so this does the same for ours.
-[data-testid="sidebar-development-section"]:has(.k2-linked-prs) [class*="developmentHelpText"] {
-  display: none;
+[data-testid='sidebar-development-section']:has(.k2-linked-prs) [class*='developmentHelpText'] {
+    display: none;
 }
 .k2-linked-pr {
-  display: flex;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  color: var(--fgColor-default, #1f2328);
-  &:hover {
-    text-decoration: none;
-    background-color: var(--control-transparent-bgColor-hover, #818b981a);
-  }
+    display: flex;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    color: var(--fgColor-default, #1f2328);
+    &:hover {
+        text-decoration: none;
+        background-color: var(--control-transparent-bgColor-hover, #818b981a);
+    }
 }
 .k2-linked-pr-icon {
-  flex-shrink: 0;
-  margin-top: 2px;
-  fill: currentColor;
+    flex-shrink: 0;
+    margin-top: 2px;
+    fill: currentColor;
 }
-.k2-linked-pr-open .k2-linked-pr-icon { color: var(--fgColor-open, #1a7f37); }
-.k2-linked-pr-draft .k2-linked-pr-icon { color: var(--fgColor-muted, #656d76); }
-.k2-linked-pr-merged .k2-linked-pr-icon { color: var(--fgColor-done, #8250df); }
-.k2-linked-pr-closed .k2-linked-pr-icon { color: var(--fgColor-closed, #d1242f); }
+.k2-linked-pr-open .k2-linked-pr-icon {
+    color: var(--fgColor-open, #1a7f37);
+}
+.k2-linked-pr-draft .k2-linked-pr-icon {
+    color: var(--fgColor-muted, #656d76);
+}
+.k2-linked-pr-merged .k2-linked-pr-icon {
+    color: var(--fgColor-done, #8250df);
+}
+.k2-linked-pr-closed .k2-linked-pr-icon {
+    color: var(--fgColor-closed, #d1242f);
+}
 .k2-linked-pr-details {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
 }
 .k2-linked-pr-title {
-  font-size: 13px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
+    font-size: 13px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
 }
 .k2-linked-pr-meta {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--fgColor-muted, #656d76);
-  font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--fgColor-muted, #656d76);
+    font-size: 12px;
 }
 .k2-linked-pr-avatar {
-  border-radius: 50%;
+    border-radius: 50%;
 }
 .discussion-sidebar-item h6 {
     margin-bottom: 8px;
@@ -308,591 +673,1073 @@ body.k2-page-active {
         margin: 8px 0 4px;
     }
 }
-.panel {
-  border: 1px solid $color-neutral-light;
-  border-radius: 8px;
-  overflow: hidden;
-  &.hourly {
-    .label {
-      display: none;
+.k2dashboard .panel {
+    background: var(--bgColor-muted, #f6f8fa);
+    border: 1px solid var(--borderColor-default, #{$color-neutral-light});
+    border-radius: 12px;
+    overflow: hidden;
+    padding-bottom: 8px;
+
+    &.k2-column {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 14px;
+
+        &:has(> .k2-collapsed) {
+            padding: 14px 10px;
+        }
+
+        // A long column scrolls inside itself so the columns beside it stay in view
+        max-height: max(480px, calc(100vh - 140px));
+        overflow-y: auto;
+
+        > .panel-title:not(.k2-collapsed) {
+            background: var(--bgColor-muted, #f6f8fa);
+            // Covers the top padding of the column too, so cards do not show above the header while scrolling
+            margin: -14px 0 0;
+            padding: 14px 0 0;
+            position: sticky;
+            top: -14px;
+            z-index: 2;
+        }
+
+        .panel-title {
+            padding: 0;
+        }
+        .k2-open-all {
+            font-size: 13px;
+            min-height: 28px;
+            padding: 0 10px;
+        }
+        .panel-item {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin: 0;
+        }
+        .k2-issue-tags {
+            margin-top: 0;
+        }
     }
 
-    .panel-title {
-      background-color: $color-alert;
-      color: $color-white;
-    }
-  }
-  &.daily {
-    .label {
-      display: none;
+    // The review list is one surface with divided rows instead of cards
+    &.k2-rows {
+        padding: 0;
+
+        .panel-item {
+            align-items: center;
+            background: none;
+            border: none;
+            border-bottom: 1px solid var(--borderColor-muted, #{$color-neutral-light});
+            border-radius: 0;
+            gap: 8px 16px;
+            margin: 0;
+            padding: 10px 16px;
+
+            &:last-child {
+                border-bottom: none;
+            }
+        }
+        .panel-item-meta {
+            column-gap: 16px;
+            margin-top: 0;
+        }
+        .k2-pr-info {
+            flex: 0 0 250px;
+            text-align: right;
+        }
     }
 
-    .panel-title {
-      background-color: $color-orange;
-      color: $color-white;
-    }
-  }
-  &.weekly {
-    .label {
-      display: none;
-    }
+    &.hourly,
+    &.daily,
+    &.weekly,
+    &.monthly {
+        .label {
+            display: none;
+        }
 
-    .panel-title {
-      background-color: $color-green;
-      color: $color-white;
+        // The priority color sits on the count of the column
+        .k2-title-count {
+            border-radius: 22px;
+            color: $color-white;
+            font-size: 12px;
+            font-weight: 700;
+            padding: 2px 8px;
+        }
     }
-  }
-  &.monthly {
-    .label {
-      display: none;
+    &.hourly .k2-title-count {
+        background-color: $color-alert;
     }
-
-    .panel-title {
-      background-color: $color-purple;
-      color: $color-white;
+    &.daily .k2-title-count {
+        background-color: $color-orange;
     }
-  }
-  &.no-priority, &.your-pull-requests, &.waq {
-    .panel-title {
-      color: $color-black;
+    &.weekly .k2-title-count {
+        background-color: $color-green;
     }
-  }
+    &.monthly .k2-title-count {
+        background-color: $color-purple;
+    }
 }
+// The pill shape matches GitHub's own label, which some GitHub pages no longer style
 .label {
-  margin-right: $gutter;
-  color: $color-white;
-  border: none !important;
+    display: inline-block;
+    padding: 0 7px;
+    margin-right: $gutter;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
+    white-space: nowrap;
+    color: $color-white;
+    border: none !important;
+    border-radius: 2em;
 
-  &.hourly,
-  &.overdue,
-  &.closed {
-    background-color: $color-alert !important;
-  }
-  &.daily {
-    background-color: $color-orange !important;
-  }
-  &.unassigned,
-  &.weekly {
-    background-color: $color-green !important;
-  }
-  &.monthly {
-    background-color: $color-purple !important;
-  }
-  &.newhire,
-  &.onstaging,
-  &.onproduction {
-    background-color: $color-light-blue !important;
-  }
-  &.underreview,
-  &.waiting,
-  &.planning,
-  &.hold {
-    background-color: $color-neutral-light !important;
-  }
-  &.whatsnext {
-    background-color: $color-bright-purple !important;
-  }
+    &.hourly,
+    &.overdue,
+    &.closed {
+        background-color: $color-alert !important;
+    }
+    &.daily {
+        background-color: $color-orange !important;
+    }
+    &.unassigned,
+    &.weekly {
+        background-color: $color-green !important;
+    }
+    &.monthly {
+        background-color: $color-purple !important;
+    }
+    &.newhire,
+    &.onstaging,
+    &.onproduction {
+        background-color: $color-light-blue !important;
+    }
+    &.underreview,
+    &.waiting,
+    &.planning,
+    &.hold {
+        background-color: $color-neutral-light !important;
+    }
+    &.whatsnext {
+        background-color: $color-bright-purple !important;
+    }
 }
 .muted {
-  color: $color-neutral;
+    color: $color-neutral;
 }
 
 .panel-title {
-  background: $color-neutral-lighter;
-  font-size: 14px;
-  margin: 0px;
-  padding: $gutter ($gutter * 2);
-
-  &.panel-title-with-actions {
-    display: flex;
     align-items: center;
-    justify-content: space-between;
-  }
+    color: var(--fgColor-default, #1f2328);
+    display: flex;
+    gap: 8px;
+    margin: 0px;
+    padding: ($gutter * 2) 12px 2px;
+
+    .k2-title-main {
+        flex: 1;
+        min-width: 0;
+    }
+    .k2-title-text {
+        font-size: 14px;
+        font-weight: 600;
+        margin: 0;
+    }
+    .k2-title-count {
+        color: var(--fgColor-muted, #59636e);
+        font-weight: 400;
+        margin-left: 6px;
+    }
+    .k2-title-options {
+        display: flex;
+        flex-wrap: wrap;
+    }
+
+    // In a narrow panel the buttons wrap under the title instead of squeezing it, and the checkboxes take a row
+    // of their own below both
+    &:not(.k2-section-head):not(.k2-collapsed) {
+        flex-wrap: wrap;
+
+        .k2-title-main {
+            display: contents;
+        }
+        .k2-title-text {
+            flex: 1 1 auto;
+            white-space: nowrap;
+        }
+        .k2-title-options {
+            flex: 0 0 100%;
+            order: 2;
+        }
+    }
+
+    // The buttons of a header stay together, and wrap as a group when the title leaves them no room
+    .k2-title-actions {
+        align-items: center;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: flex-end;
+        margin-left: auto;
+    }
+    &.k2-collapsed .k2-title-actions {
+        margin-left: 0;
+    }
+
+    // Section headings sit above their panel and carry the filters
+    &.k2-section-head {
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: flex-end;
+        padding: 0;
+
+        .k2-title-main {
+            flex: 0 1 auto;
+        }
+        .k2-title-text {
+            font-size: 16px;
+        }
+
+        // The filters take the room the title leaves, so they only wrap when the row is really full
+        .k2-title-actions {
+            flex: 1 1 320px;
+        }
+    }
+    &.k2-section-head .k2-open-all,
+    .k2-column > & .k2-open-all {
+        background: var(--bgColor-default, #ffffff);
+        border: 1px solid var(--borderColor-default, #d1d9e0);
+        border-radius: 8px;
+        box-shadow: none;
+        color: var(--fgColor-default, #1f2328);
+        font-size: 14px;
+        font-weight: 400;
+        min-height: 32px;
+        padding: 0 10px;
+    }
 }
 
 .panel-title-checkbox {
-  display: inline-block;
-  font-size: 12px;
-  font-weight: normal;
-  margin-left: ($gutter * 2);
-  white-space: nowrap;
+    display: inline-block;
+    font-size: 12px;
+    font-weight: normal;
+    margin-right: ($gutter * 2);
+    white-space: nowrap;
 
-  input[type=checkbox] {
-    margin-right: 4px;
-    vertical-align: middle;
-  }
+    input[type='checkbox'] {
+        margin-right: 4px;
+        vertical-align: middle;
+    }
 }
 
 .pr-issue-group {
-  margin-top: ($gutter * 2);
-
-  .panel-item {
-    border-left: 2px solid $color-neutral-light;
-    margin-left: ($gutter * 2);
-  }
+    margin-top: 12px;
 }
 
+// One muted line per group: the PR cards below it carry the detail
 .pr-issue-group-title {
-  align-items: baseline;
-  background-color: $color-neutral-lighter;
-  display: flex;
-  font-size: inherit;
-  gap: ($gutter * 2);
-  justify-content: space-between;
-  margin: 0;
-  padding: $gutter ($gutter * 2);
+    align-items: baseline;
+    color: var(--fgColor-muted, #59636e);
+    display: flex;
+    font-size: 12px;
+    font-weight: 400;
+    gap: 6px;
+    margin: 0;
+    padding: 0 12px;
 
-  a {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
+    .pr-issue-group-issue {
+        align-items: baseline;
+        display: flex;
+        flex: 1;
+        gap: 6px;
+        min-width: 0;
+    }
+
+    a,
+    .pr-issue-group-none {
+        color: var(--fgColor-default, #1f2328);
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .pr-issue-group + & {
+        margin-top: 12px;
+    }
 }
 
-.pr-issue-group-count {
-  flex-shrink: 0;
-  white-space: nowrap;
+.panel-title-actions,
+.pr-issue-group-actions {
+    display: flex;
+    flex-shrink: 0;
+    gap: 6px;
+
+    .btn-link {
+        font-size: 12px;
+    }
 }
 
-.panel-item {
-  border-top: 1px solid $color-neutral-light;
-  display: block;
-  padding: 4px 8px;
+.k2dashboard .panel-item {
+    background: var(--bgColor-default, #{$color-white});
+    border: 1px solid var(--borderColor-muted, #{$color-neutral-light});
+    border-radius: 8px;
+    // flow-root keeps the floated assignee avatars inside the card
+    display: flow-root;
+    margin: 8px 8px 0;
+    padding: 10px 12px;
     .AvatarStack {
         display: inline-block !important;
         float: right !important;
-        top: -5px;
+        top: 0;
     }
-  &.reviewed {
-    color: $color-neutral-light !important;
-    .issue, .panel-item-meta {
-      color: $color-neutral-light !important;
+    &.reviewed {
+        opacity: 0.55;
     }
-    .github-actions-status, .mergeable-state {
-      color: color.mix($color-neutral-light, $color-dark-yellow, 75%) !important;
-      &.success, &.MERGEABLE:not(.CHANGES_REQUESTED):not(.REVIEW_REQUIRED) {
-        color: color.mix($color-neutral-light, $color-darker-green, 75%) !important;
-      }
-      &.failure, &.CONFLICTING, &.CHANGES_REQUESTED {
-        color: color.mix($color-neutral-light, $color-alert, 75%) !important;
-      }
+    // Title on the left, state on the right. The 340px basis makes the state wrap under the title in the side column
+    &.k2-pr {
+        align-items: baseline;
+        column-gap: 16px;
+        display: flex;
+        flex-wrap: wrap;
+
+        .issue {
+            flex: 1 1 340px;
+            min-width: 0;
+        }
+        .panel-item-meta {
+            margin-top: 4px;
+        }
     }
-  }
 }
 
 .panel-item-meta {
-  color: $color-neutral;
-  font-size: 10px;
-  float: right;
-  & > span,
-  & > a,
-  .octicon {
-    padding-right: $gutter;
-  }
+    align-items: center;
+    color: var(--fgColor-muted, #{$color-neutral});
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: ($gutter * 2);
+    font-size: 12px;
+    margin-top: 6px;
 }
 
 .panel-footer {
-  @extend .panel-title;
-  border-top: 1px solid $color-neutral-light;
+    @extend .panel-title;
+    border-top: 1px solid $color-neutral-light;
 }
 
-.issue {
-  line-height: 1em;
+.k2dashboard .issue {
+    color: var(--fgColor-default, #1f2328);
+    font-weight: 500;
+    line-height: 1.35;
 
-  &:hover {
-    text-decoration: none;
-  }
-  // define before overdue so overdue issues will still appears red, since
-  // issue erosion still happens for "held issues"
-  &.help-wanted,
-  &.challenge-sent,
-  &.hold,
-  &.nonowner {
-    color: color.adjust($color-neutral-light, $lightness: -20%) !important;
-    .issue-link {
-      color: color.adjust($color-neutral-light, $lightness: -20%) !important;
+    &:hover {
+        color: var(--fgColor-accent, #0969da);
+        text-decoration: none;
     }
-    .label {
-      background-color: color.adjust($color-neutral-light, $lightness: -20%) !important;
-    }
-  }
-  &.planning {
-    color: $color-dark-yellow !important;
-  }
-  &.overdue {
-      color: $color-alert !important;
-      // Only show the alert icon if the item is overdue
-      .octicon-alert {
+    // Only show the alert icon if the item is overdue
+    &.overdue .octicon-alert {
         display: inline;
-      }
-  }
-  &.reviewing {
-      color: $color-neutral-light !important;
-      .issue-link {
-        color: $color-neutral-light !important;
-      }
-    .label {
-      background-color: $color-neutral-light !important;
     }
-  }
-  &.waiting-for-customer,
-  &.contributor-assigned {
-    color: $color-light-purple;
-  }
+}
+
+.k2-issue-tags {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.k2-status {
+    align-items: center;
+    color: var(--fgColor-muted, #656d76);
+    display: inline-flex;
+    font-size: 12px;
+    font-weight: 500;
+    gap: 6px;
+    margin-right: 4px;
+    white-space: nowrap;
+
+    &::before {
+        background-color: currentColor;
+        border-radius: 50%;
+        content: '';
+        height: 8px;
+        width: 8px;
+    }
+    &.overdue {
+        color: var(--fgColor-danger, #{$color-alert});
+    }
+    &.reviewing {
+        color: var(--fgColor-accent, #0969da);
+    }
+    &.planning {
+        color: var(--fgColor-attention, #9a6700);
+    }
+    &.help-wanted {
+        color: var(--fgColor-success, #1a7f37);
+    }
+}
+
+.k2-tag {
+    border: 1px solid var(--borderColor-default, #d0d7de);
+    border-radius: 10px;
+    color: var(--fgColor-default, #1f2328);
+    font-size: 12px;
+    line-height: 18px;
+    padding: 0 7px;
+    white-space: nowrap;
+}
+
+.k2-tag-button {
+    cursor: pointer;
+    font-family: inherit;
+
+    &.k2-tag {
+        background: none;
+    }
+    &.k2-status {
+        background: none;
+        border: none;
+        padding: 0;
+    }
+    &:hover {
+        text-decoration: underline;
+    }
+    &.k2-tag[aria-pressed='true'] {
+        background: var(--bgColor-success-muted, #dafbe1);
+        border-color: var(--borderColor-success-muted, #4ac26b);
+        color: var(--fgColor-success, #1a7f37);
+    }
+    &.k2-status[aria-pressed='true'] {
+        text-decoration: underline;
+    }
+}
+
+.k2-minimize {
+    align-items: center;
+    background: none;
+    border: none;
+    border-radius: 6px;
+    color: var(--fgColor-muted, #59636e);
+    cursor: pointer;
+    display: flex;
+    flex: none;
+    height: 28px;
+    justify-content: center;
+    padding: 0;
+    width: 28px;
+
+    &:hover {
+        background: var(--bgColor-neutral-muted, rgba(129, 139, 152, 0.12));
+        color: var(--fgColor-default, #1f2328);
+    }
+}
+
+// Columns close sideways and every other panel closes upwards, so the icon turns to match
+.k2-side .k2-minimize:not(.k2-table-toggle) svg,
+.k2-section-head .k2-minimize:not(.k2-table-toggle) svg {
+    transform: rotate(90deg);
+}
+
+// The rows of a panel are siblings of its title, and for a section the panel itself is
+.k2dashboard .panel-title.k2-collapsed {
+    cursor: pointer;
+    padding-bottom: 6px;
+
+    ~ * {
+        display: none;
+    }
+
+    // A minimized section has no panel left to sit above, so it takes the panel look itself
+    &.k2-section-head {
+        background: var(--bgColor-muted, #f6f8fa);
+        border: 1px solid var(--borderColor-default, #{$color-neutral-light});
+        border-radius: 12px;
+        padding: 8px 12px;
+
+        .k2-title-text {
+            font-size: 14px;
+        }
+    }
+}
+
+.k2dashboard .k2-column {
+    > .panel-title.k2-collapsed {
+        flex-direction: column;
+        gap: 10px;
+        padding: 0;
+
+        .k2-title-main {
+            flex: none;
+        }
+        .k2-title-text {
+            align-items: center;
+            display: flex;
+            gap: 8px;
+            white-space: nowrap;
+            writing-mode: vertical-rl;
+        }
+        .k2-title-count {
+            margin: 0;
+        }
+    }
+}
+
+// Cells only matter to the table view. In cards the tags flow as one wrapped line.
+.k2-cell {
+    display: contents;
+}
+
+.k2-table-head {
+    display: none;
+}
+
+// A table needs the full width, so the issues and the side column stack once either holds one.
+// The side panels then sit in a row, and one shown as a table takes a row of its own.
+.k2-stacked .k2-layout,
+.k2-layout:has(.k2-table) {
+    align-items: stretch;
+    flex-direction: column;
+    flex-wrap: nowrap;
+
+    > .k2-sortable-panel {
+        flex: none;
+    }
+
+    .k2-side {
+        align-items: flex-start;
+        column-gap: 16px;
+        display: flex;
+        flex-wrap: wrap;
+
+        > .k2-sortable-panel {
+            flex: 1 1 340px;
+            min-width: 0;
+
+            &.k2-table {
+                flex-basis: 100%;
+            }
+        }
+    }
+}
+
+// A minimized column is a narrow upright strip with no room for a word, so it shows the icon instead
+.k2-hide-toggle svg {
+    display: none;
+}
+.k2dashboard .k2-main:not(.k2-table) .k2-column > .panel-title.k2-collapsed .k2-hide-toggle {
+    background: none;
+    border: none;
+    box-shadow: none;
+    color: var(--fgColor-muted, #59636e);
+    padding: 0;
+
+    .k2-hide-text {
+        display: none;
+    }
+    svg {
+        display: block;
+    }
+}
+
+// A side panel is narrow, so Hide stays beside its title and the other buttons take the row below
+.k2dashboard
+    .k2-side
+    .k2-sortable-panel:not(.k2-table)
+    .panel-title:not(.k2-collapsed)
+    .k2-title-actions {
+    flex: 0 0 100%;
+    justify-content: flex-start;
+    order: 1;
+}
+
+.k2dashboard .k2-table-toggle[aria-pressed='true'] {
+    background: var(--bgColor-success-muted, #dafbe1);
+    border-color: var(--borderColor-success-muted, #4ac26b);
+    color: var(--fgColor-success, #1a7f37);
+}
+
+$k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
+
+.k2dashboard .k2-table {
+    .k2-columns {
+        align-items: stretch;
+        flex-direction: column;
+        flex-wrap: nowrap;
+    }
+    .k2-columns > .k2-sortable-panel {
+        flex: none;
+    }
+    .panel.k2-column {
+        max-height: none;
+    }
+
+    .panel:not(.k2-rows),
+    .panel.k2-column {
+        gap: 0;
+        padding: 0 0 4px;
+    }
+    .panel:not(.k2-rows) > .panel-title,
+    .panel.k2-column > .panel-title:not(.k2-collapsed),
+    .k2-column > .panel-title.k2-collapsed {
+        flex-direction: row;
+        margin: 0;
+        padding: 10px 14px;
+        top: 0;
+    }
+    .k2-column > .panel-title.k2-collapsed .k2-title-main {
+        flex: 1;
+    }
+    .k2-column > .panel-title.k2-collapsed .k2-title-text {
+        display: block;
+        writing-mode: horizontal-tb;
+    }
+    .k2-column > .panel-title.k2-collapsed .k2-title-count {
+        margin-left: 6px;
+    }
+    .k2-minimize:not(.k2-table-toggle) svg {
+        transform: rotate(90deg);
+    }
+
+    .k2-table-head,
+    .panel:not(.k2-rows) .panel-item,
+    .panel.k2-column .panel-item {
+        align-items: center;
+        column-gap: 12px;
+        display: grid;
+        grid-template-columns: $k2-issue-columns;
+        padding: 7px 14px;
+    }
+    .waq .k2-table-head,
+    .waq .panel-item {
+        grid-template-columns: $k2-issue-columns 64px;
+    }
+    .k2-table-head {
+        color: var(--fgColor-muted, #59636e);
+        font-size: 12px;
+        font-weight: 600;
+    }
+    .panel:not(.k2-rows) .panel-item,
+    .panel.k2-column .panel-item {
+        background: none;
+        border: none;
+        border-radius: 0;
+        border-top: 1px solid var(--borderColor-muted, #{$color-neutral-light});
+        margin: 0;
+    }
+
+    .panel-item > .issue {
+        grid-column: 1;
+        grid-row: 1;
+        min-width: 0;
+    }
+    .k2-issue-tags {
+        display: contents;
+    }
+    .k2-cell {
+        display: flex;
+        gap: 4px;
+        grid-row: 1;
+        min-width: 0;
+        overflow: hidden;
+    }
+    .k2-cell-status {
+        grid-column: 2;
+    }
+    .k2-cell-bounty {
+        grid-column: 3;
+    }
+    .k2-cell-payment {
+        grid-column: 4;
+    }
+    .k2-cell-type {
+        grid-column: 5;
+    }
+    .k2-cell-owner {
+        grid-column: 6;
+    }
+    .panel-item .AvatarStack {
+        float: none !important;
+        grid-column: 7;
+        grid-row: 1;
+        justify-self: end;
+        margin: 0 !important;
+        top: 0;
+    }
+
+    // PRs keep one line: title on the left, state and counts in fixed widths on the right
+    .panel:not(.k2-rows) .panel-item.k2-pr {
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 12px;
+
+        .issue {
+            flex: 1 1 0;
+        }
+        .panel-item-meta {
+            column-gap: 12px;
+            flex: none;
+            flex-wrap: nowrap;
+            margin: 0;
+        }
+        .github-actions-status {
+            width: 120px;
+        }
+        .mergeable-state {
+            width: 150px;
+        }
+        .comments {
+            width: 96px;
+        }
+        .age {
+            width: 150px;
+        }
+    }
 }
 
 // Add some padding when we put issues in a box-row
 .Box-row .issue {
-  // padding-left: 35px;
-  display: block;
+    // padding-left: 35px;
+    display: block;
 }
 
 .assignee {
-  padding-left: ($gutter * 4);
+    padding-left: ($gutter * 4);
 }
 
 .hide {
-  display: none;
+    display: none;
 }
 
 /* For some reason our tabs don't get the default cursor behavior */
 .tabnav-tabs a {
-  cursor: pointer;
+    cursor: pointer;
 }
 
 .milestones,
 .issueList {
-  position: relative;
-
-  .legend {
-    position: absolute;
-    top: 0;
-    left: -210px;
-    width: 200px;
-    text-align: right;
-
-    > div {
-      line-height: 1.5em;
-    }
-  }
+    position: relative;
 }
 
 .github-actions-status {
-  color: $color-orange;
+    color: var(--fgColor-attention, #9a6700);
 
-  &.success {
-    color: $color-darker-green;
-  }
-  &.failure {
-    color: $color-alert;
-  }
-  &.unknown {
-    color: $color-neutral;
-  }
+    &.success {
+        color: var(--fgColor-success, #1a7f37);
+    }
+    &.failure {
+        color: var(--fgColor-danger, #d1242f);
+    }
+    &.unknown {
+        color: var(--fgColor-muted, #59636e);
+    }
 }
 
 .mergeable-state {
-  color: $color-dark-yellow;
+    color: var(--fgColor-attention, #9a6700);
 
-  &.CONFLICTING {
-    color: $color-alert;
-  }
+    &.CONFLICTING {
+        color: var(--fgColor-danger, #d1242f);
+    }
 
-  &.MERGEABLE:not(.CHANGES_REQUESTED):not(.REVIEW_REQUIRED) {
-    color: $color-darker-green;
-  }
+    &.MERGEABLE:not(.CHANGES_REQUESTED):not(.REVIEW_REQUIRED) {
+        color: var(--fgColor-success, #1a7f37);
+    }
 
-  &.DRAFT {
-    color: $color-neutral;
-  }
+    &.DRAFT {
+        color: var(--fgColor-muted, #59636e);
+    }
 }
 
 .light {
-  display: inline-block;
-  border-radius: 5px;
-  margin: 0 5px;
-  position: relative;
-  top: 1px;
-  color: white;
-  padding-left: 5px;
+    display: inline-block;
+    border-radius: 5px;
+    margin: 0 5px;
+    position: relative;
+    top: 1px;
+    color: white;
+    padding-left: 5px;
 
-  &.red {
-    background-color: $color-neutral;
-  }
+    &.red {
+        background-color: $color-neutral;
+    }
 
-  &.green {
-    background-color: $color-green;
-  }
+    &.green {
+        background-color: $color-green;
+    }
 }
 
 .milestone {
-  margin-bottom: 40px;
+    margin-bottom: 40px;
 }
 
 .btn-group {
-  .btn {
-    border-radius: 0px;
-    border-right-width: 0px;
+    .btn {
+        border-radius: 0px;
+        border-right-width: 0px;
 
-    &:first-child {
-      border-top-left-radius: 4px;
-      border-bottom-left-radius: 4px;
+        &:first-child {
+            border-top-left-radius: 4px;
+            border-bottom-left-radius: 4px;
+        }
+        &:last-child {
+            border-top-right-radius: 4px;
+            border-bottom-right-radius: 4px;
+            border-right-width: 1px;
+        }
     }
-    &:last-child {
-      border-top-right-radius: 4px;
-      border-bottom-right-radius: 4px;
-      border-right-width: 1px;
-    }
-  }
 }
 
 .btn-group-vertical {
-  display: flex;
-  flex-direction: column;
+    display: flex;
+    flex-direction: column;
 
-  .btn {
-    border-radius: 0px;
-    border-bottom-width: 0px;
-    text-align: left;
+    .btn {
+        border-radius: 0px;
+        border-bottom-width: 0px;
+        text-align: left;
 
-    &:first-child {
-      border-top-left-radius: 4px;
-      border-top-right-radius: 4px;
-      text-align: center;
+        &:first-child {
+            border-top-left-radius: 4px;
+            border-top-right-radius: 4px;
+            text-align: center;
+        }
+        &:last-child {
+            border-bottom-left-radius: 4px;
+            border-bottom-right-radius: 4px;
+            border-bottom-width: 1px;
+        }
     }
-    &:last-child {
-      border-bottom-left-radius: 4px;
-      border-bottom-right-radius: 4px;
-      border-bottom-width: 1px;
-    }
-  }
 }
 
 .pull-left {
-  float: left;
+    float: left;
 }
 
 .pull-right {
-  float: right;
+    float: right;
 }
 
 .Box-row {
-  position: relative;
-  padding: 20px !important;
+    position: relative;
+    padding: 20px !important;
 }
 
 .Box-row .form-inline {
-  opacity: 0.3;
-  padding-left: 0;
-  padding-top: 10px;
-  position: relative;
+    opacity: 0.3;
+    padding-left: 0;
+    padding-top: 10px;
+    position: relative;
 
-  input[type="text"] {
-    width: 60%;
-  }
+    input[type='text'] {
+        width: 60%;
+    }
 }
 
 .actionbuttons {
-  opacity: 0;
-  transition: opacity 150ms ease-in-out;
-  position: absolute;
-  left: 100%;
-  white-space: nowrap;
-  padding: 12px 20px 20px;
-  top: 0
+    opacity: 0;
+    transition: opacity 150ms ease-in-out;
+    position: absolute;
+    left: 100%;
+    white-space: nowrap;
+    padding: 12px 20px 20px;
+    top: 0;
 }
 
 .Box-row:hover .actionbuttons {
-  opacity: 1;
+    opacity: 1;
 }
 
 .timeline-comment-wrapper.lastcomment {
-  padding-left: 0;
-  margin-top: 8px;
-  margin-bottom: 0;
-
-  p:last-child {
+    padding-left: 0;
+    margin-top: 8px;
     margin-bottom: 0;
-  }
 
-  &.hold {
-    color: $color-neutral-light;
-  }
+    p:last-child {
+        margin-bottom: 0;
+    }
 
-  img {
-    max-width: 25% !important;
-  }
+    &.hold {
+        color: $color-neutral-light;
+    }
 
-  .edit-comment-hide {
-    padding: 15px;
-  }
+    img {
+        max-width: 25% !important;
+    }
 
-  ul, ol {
-    margin-left: 40px;
-  }
+    .edit-comment-hide {
+        padding: 15px;
+    }
+
+    ul,
+    ol {
+        margin-left: 40px;
+    }
 }
 
 // This hides a little arrow that shows up to the left of the comment box
 .timeline-comment-wrapper > .timeline-comment::before,
 .timeline-new-comment .timeline-comment::before,
 .timeline-comment-wrapper > .timeline-comment::after,
-.timeline-new-comment .timeline-comment::after{
-  display: none !important;
+.timeline-new-comment .timeline-comment::after {
+    display: none !important;
 }
 
 .Box-row:hover {
-  .form-inline {
-    opacity: 1;
-  }
+    .form-inline {
+        opacity: 1;
+    }
 }
 
 .form-inline {
-  .checkbox {
-    display: inline;
-    margin: 0 10px;
+    .checkbox {
+        display: inline;
+        margin: 0 10px;
 
-    input[type=checkbox] {
-      margin-right: 4px;
+        input[type='checkbox'] {
+            margin-right: 4px;
+        }
     }
-  }
 }
 
 .k2-extension-qa-guidelines-toggle-container {
-  float: left;
-  margin-top: 5px;
+    float: left;
+    margin-top: 5px;
 }
 
 .k2-extension-qa-guidelines {
-  display: none;
-  margin-left: 8px;
-  margin-right:8px;
+    display: none;
+    margin-left: 8px;
+    margin-right: 8px;
 
-  &.show {
-    display: block;
-  }
+    &.show {
+        display: block;
+    }
 }
 
 .k2-extension-qa-guideline-list-item {
-  list-style: none;
+    list-style: none;
 }
 
 .k2-extension-qa-guideline-list-item {
-  margin-bottom: 8px;
+    margin-bottom: 8px;
 }
 
 .table-list-header-toggle .btn-link {
-  padding-right: 15px;
-  padding-left: 15px;
+    padding-right: 15px;
+    padding-left: 15px;
 }
 .table-list-header-toggle .btn-link.selected {
-  font-weight: bold;
+    font-weight: bold;
 }
 
 .email-hidden-toggle,
 .email-hidden-reply {
-  display: none;
+    display: none;
 }
 
 .btn-group-grid {
-  display: flex;
-  flex-flow: row wrap;
+    display: flex;
+    flex-flow: row wrap;
 
-  .btn {
-    margin: 0 2px 2px 0;
-    flex: auto;
+    .btn {
+        margin: 0 2px 2px 0;
+        flex: auto;
 
-    &.k2-web {
-      width: 100%;
+        &.k2-web {
+            width: 100%;
+        }
     }
-  }
 }
 
 .k2picker-wrapper,
 .k2pickertype-wrapper,
 .k2togglereviewing-wrapper,
-.k2comments-wrapper
-.k2previousissues-wrapper {
-  .btn-group {
-    display: flex;
+.k2comments-wrapper .k2previousissues-wrapper {
+    .btn-group {
+        display: flex;
 
-    .btn {
-      flex-basis: 0;
-      flex-grow: 1;
+        .btn {
+            flex-basis: 0;
+            flex-grow: 1;
+        }
     }
-  }
 }
 
-#partial-discussion-sidebar[data-url^="/Expensify/"] {
-  position: sticky;
-  top: 60px;
+#partial-discussion-sidebar[data-url^='/Expensify/'] {
+    position: sticky;
+    top: 60px;
 }
 
 .js-issue-assignees .k2-button {
-  position: absolute;
-  right: -12px;
-  margin-top: -5px !important;
+    position: absolute;
+    right: -12px;
+    margin-top: -5px !important;
 }
 
 .alert {
-  color: $color-alert;
-  font-weight: bold;
-  margin: 8px 16px;
+    color: $color-alert;
+    font-weight: bold;
+    margin: 8px 16px;
 }
 
 .issue-filter {
-  border-radius: 8px;
-  background: none;
-  border: 1px solid rgb(221, 221, 221);
+    background: none;
+    border: none;
+    color: var(--fgColor-muted, #656d76);
 }
 
 .search-filter-input {
-  margin-left: 10px;
-  padding: 4px 8px;
-  border-radius: 4px;
+    margin-left: 10px;
+    padding: 4px 8px;
+    border-radius: 4px;
 }
 
 @media (prefers-color-scheme: dark) {
-  .panel, .panel-item, .issue-filter {
-     border-color: rgb(48, 54, 61);
-  }
-  .panel-title, .panel-footer {
-     color: rgb(48, 54, 61);
-  }
+    .issue-filter {
+        border-color: rgb(48, 54, 61);
+    }
+    .issue-filter {
+        color: rgb(230, 237, 243);
+    }
 
-  .k2-login-shell {
-     --k2-ds-app-bg: #061b09;
-     --k2-ds-card-bg: #072419;
-     --k2-ds-border: #1a3d32;
-     --k2-ds-button: #1a3d32;
-     --k2-ds-button-hover: #224f41;
-     --k2-ds-button-pressed: #2a604f;
-     --k2-ds-danger-bg: #2b160d;
-     --k2-ds-foreground: #e7ece9;
-     --k2-ds-heading: #e7ece9;
-     --k2-ds-muted: #afbbb0;
-     --k2-ds-shadow: 0px 4px 12px 0px rgba(2, 18, 4, 0.24);
-  }
+    .k2-login-shell {
+        --k2-ds-app-bg: #061b09;
+        --k2-ds-card-bg: #072419;
+        --k2-ds-border: #1a3d32;
+        --k2-ds-button: #1a3d32;
+        --k2-ds-button-hover: #224f41;
+        --k2-ds-button-pressed: #2a604f;
+        --k2-ds-danger-bg: #2b160d;
+        --k2-ds-foreground: #e7ece9;
+        --k2-ds-heading: #e7ece9;
+        --k2-ds-muted: #afbbb0;
+        --k2-ds-shadow: 0px 4px 12px 0px rgba(2, 18, 4, 0.24);
+    }
 }
 
-[data-color-mode="light"] {
-  .issue-filter {
-    color: rgb(153, 153, 153);
-  }
+[data-color-mode='light'] {
+    .issue-filter {
+        color: rgb(153, 153, 153);
+    }
 }
 
-[data-color-mode="dark"] {
-  .k2-login-shell {
-     --k2-ds-app-bg: #061b09;
-     --k2-ds-card-bg: #072419;
-     --k2-ds-border: #1a3d32;
-     --k2-ds-button: #1a3d32;
-     --k2-ds-button-hover: #224f41;
-     --k2-ds-button-pressed: #2a604f;
-     --k2-ds-danger-bg: #2b160d;
-     --k2-ds-foreground: #e7ece9;
-     --k2-ds-heading: #e7ece9;
-     --k2-ds-muted: #afbbb0;
-     --k2-ds-shadow: 0px 4px 12px 0px rgba(2, 18, 4, 0.24);
-  }
+[data-color-mode='dark'] {
+    .k2-login-shell {
+        --k2-ds-app-bg: #061b09;
+        --k2-ds-card-bg: #072419;
+        --k2-ds-border: #1a3d32;
+        --k2-ds-button: #1a3d32;
+        --k2-ds-button-hover: #224f41;
+        --k2-ds-button-pressed: #2a604f;
+        --k2-ds-danger-bg: #2b160d;
+        --k2-ds-foreground: #e7ece9;
+        --k2-ds-heading: #e7ece9;
+        --k2-ds-muted: #afbbb0;
+        --k2-ds-shadow: 0px 4px 12px 0px rgba(2, 18, 4, 0.24);
+    }
 }
 
 .loader {
@@ -904,20 +1751,42 @@ body.k2-page-active {
         l20-1 0.8s infinite linear alternate,
         l20-2 1.6s infinite linear;
 }
-@keyframes l20-1{
-    0%    {clip-path: polygon(50% 50%,0       0,  50%   0%,  50%    0%, 50%    0%, 50%    0%, 50%    0% )}
-    12.5% {clip-path: polygon(50% 50%,0       0,  50%   0%,  100%   0%, 100%   0%, 100%   0%, 100%   0% )}
-    25%   {clip-path: polygon(50% 50%,0       0,  50%   0%,  100%   0%, 100% 100%, 100% 100%, 100% 100% )}
-    50%   {clip-path: polygon(50% 50%,0       0,  50%   0%,  100%   0%, 100% 100%, 50%  100%, 0%   100% )}
-    62.5% {clip-path: polygon(50% 50%,100%    0, 100%   0%,  100%   0%, 100% 100%, 50%  100%, 0%   100% )}
-    75%   {clip-path: polygon(50% 50%,100% 100%, 100% 100%,  100% 100%, 100% 100%, 50%  100%, 0%   100% )}
-    100%  {clip-path: polygon(50% 50%,50%  100%,  50% 100%,   50% 100%,  50% 100%, 50%  100%, 0%   100% )}
+@keyframes l20-1 {
+    0% {
+        clip-path: polygon(50% 50%, 0 0, 50% 0%, 50% 0%, 50% 0%, 50% 0%, 50% 0%);
+    }
+    12.5% {
+        clip-path: polygon(50% 50%, 0 0, 50% 0%, 100% 0%, 100% 0%, 100% 0%, 100% 0%);
+    }
+    25% {
+        clip-path: polygon(50% 50%, 0 0, 50% 0%, 100% 0%, 100% 100%, 100% 100%, 100% 100%);
+    }
+    50% {
+        clip-path: polygon(50% 50%, 0 0, 50% 0%, 100% 0%, 100% 100%, 50% 100%, 0% 100%);
+    }
+    62.5% {
+        clip-path: polygon(50% 50%, 100% 0, 100% 0%, 100% 0%, 100% 100%, 50% 100%, 0% 100%);
+    }
+    75% {
+        clip-path: polygon(50% 50%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 50% 100%, 0% 100%);
+    }
+    100% {
+        clip-path: polygon(50% 50%, 50% 100%, 50% 100%, 50% 100%, 50% 100%, 50% 100%, 0% 100%);
+    }
 }
-@keyframes l20-2{
-    0%    {transform:scaleY(1)  rotate(0deg)}
-    49.99%{transform:scaleY(1)  rotate(135deg)}
-    50%   {transform:scaleY(-1) rotate(0deg)}
-    100%  {transform:scaleY(-1) rotate(-135deg)}
+@keyframes l20-2 {
+    0% {
+        transform: scaleY(1) rotate(0deg);
+    }
+    49.99% {
+        transform: scaleY(1) rotate(135deg);
+    }
+    50% {
+        transform: scaleY(-1) rotate(0deg);
+    }
+    100% {
+        transform: scaleY(-1) rotate(-135deg);
+    }
 }
 
 // Translation workflow styles
@@ -929,19 +1798,20 @@ body.k2-page-active {
 .k2-translation-status a {
     position: relative;
     text-decoration: none !important;
-    transition: color .4s ease-out;
+    transition: color 0.4s ease-out;
 
     &::after {
         border-radius: 1em;
-        border-top: .15em solid currentColor;
-        content: "";
+        border-top: 0.15em solid currentColor;
+        content: '';
         position: absolute;
         right: 100%;
-        bottom: -.2em;
+        bottom: -0.2em;
         left: 0;
-        transition: right .4s cubic-bezier(0,.5,0,1),
-                    border-color .4s ease-out;
-        animation: anchor-underline 2s cubic-bezier(0,.5,0,1) infinite;
+        transition:
+            right 0.4s cubic-bezier(0, 0.5, 0, 1),
+            border-color 0.4s ease-out;
+        animation: anchor-underline 2s cubic-bezier(0, 0.5, 0, 1) infinite;
     }
 
     &:hover::after {
@@ -952,15 +1822,18 @@ body.k2-page-active {
 }
 
 @keyframes anchor-underline {
-    0%, 10% {
+    0%,
+    10% {
         left: 0;
         right: 100%;
     }
-    40%, 60% {
+    40%,
+    60% {
         left: 0;
         right: 0;
     }
-    90%, 100% {
+    90%,
+    100% {
         left: 100%;
         right: 0;
     }
@@ -974,6 +1847,123 @@ body.k2-page-active {
 .k2-translation-failed {
     color: $color-red !important;
     font-weight: bold;
+}
+
+.k2-workflow-menu {
+    position: relative;
+    display: inline-block;
+    margin-right: $gutter;
+    vertical-align: middle;
+}
+
+.k2-workflow-menu-button {
+    background: transparent;
+    border: 1px solid $color-neutral-light;
+    border-radius: 3px;
+    cursor: pointer;
+    font-size: 11px;
+    line-height: 1;
+    padding: 1px 5px;
+    color: inherit;
+
+    &:hover:not(:disabled) {
+        background: $color-neutral-lighter;
+    }
+
+    &:disabled {
+        cursor: default;
+        opacity: 0.7;
+    }
+}
+
+.k2-workflow-menu-loader {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border: 1.5px solid $color-neutral-light;
+    border-top-color: $color-neutral;
+    border-radius: 50%;
+    animation: k2-workflow-spin 0.7s linear infinite;
+    vertical-align: middle;
+}
+
+@keyframes k2-workflow-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.k2-workflow-menu-panel {
+    position: absolute;
+    top: calc(100% + 2px);
+    right: 0;
+    z-index: 50;
+    margin: 0;
+    padding: 4px 0;
+    list-style: none;
+    background: $color-white;
+    border: 1px solid $color-neutral-light;
+    border-radius: 4px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    min-width: 220px;
+    text-align: left;
+    font-size: 12px;
+    color: $color-black;
+}
+
+.k2-workflow-menu-panel--floating {
+    position: fixed;
+    top: 0;
+    right: 0;
+    z-index: 1000;
+}
+
+.k2-workflow-menu-note {
+    padding: 6px 12px;
+    border-bottom: 1px solid $color-neutral-light;
+    color: $color-neutral;
+    font-size: 11px;
+    line-height: 1.4;
+    white-space: normal;
+}
+
+.k2-workflow-menu-item {
+    display: block;
+    width: 100%;
+    background: transparent;
+    border: 0;
+    padding: 6px 12px;
+    text-align: left;
+    cursor: pointer;
+    font-size: 12px;
+    color: inherit;
+    white-space: nowrap;
+
+    &:hover {
+        background: $color-neutral-lighter;
+    }
+}
+
+.k2-workflow-menu--sidebar {
+    display: block;
+    width: 100%;
+    margin: 8px 0 0;
+    position: relative;
+
+    .k2-workflow-menu-button-block {
+        width: 100%;
+    }
+
+    .k2-workflow-menu-panel {
+        right: 0;
+        left: 0;
+        min-width: 0;
+        white-space: normal;
+    }
+
+    .k2-workflow-menu-item {
+        white-space: normal;
+    }
 }
 
 // Issue template chooser enhancements (search, sort, blank issue)
@@ -1026,53 +2016,35 @@ body.k2-page-active {
 
 // K2 navigation tab
 li.k2-extension {
+    position: absolute;
+    z-index: 1;
     display: flex;
     align-items: center;
     list-style: none;
 }
 
 // Prevent the isolated K2 tab from covering GitHub's next tab.
-nav[aria-label="Repository"] a[href*="/pulls"] {
-    margin-right: 48px;
-}
-
-.k2-nav-link {
-    display: flex;
-    align-items: center;
-    box-sizing: border-box;
-    height: 100%;
-    padding: 0 8px;
-    font-size: 14px;
-    font-weight: 400;
-    line-height: 1.5;
-    color: var(--fgColor-default, #1f2328);
-    text-decoration: none;
-    white-space: nowrap;
-    border-radius: 6px;
-    transition: background-color 0.1s ease;
-
-    &:hover {
-        color: var(--fgColor-default, #1f2328);
-        text-decoration: none;
-        background-color: var(--bgColor-neutral-muted, rgba(175, 184, 193, 0.2));
-    }
-
-    &.selected,
-    &[aria-current="page"] {
-        font-weight: 600;
-    }
+nav[aria-label='Repository'] a[href*='/pulls'] {
+    margin-right: calc(var(--k2-tab-width, 64px) + 8px);
 }
 
 // When on K2 page, override GitHub's tab styling so only K2 looks selected
 body.k2-page-active {
-    nav[aria-label="Repository"] a[aria-current="page"]:not(.k2-nav-link) {
+    // Hide GitHub repository header rows while K2 dashboard is active
+    #repository-container-header,
+    .gh-header,
+    .gh-header-show {
+        display: none !important;
+    }
+
+    nav[aria-label='Repository'] a[aria-current='page']:not(.k2-nav-link) {
         font-weight: 400 !important;
         background-color: transparent !important;
         box-shadow: none !important;
     }
 
-    nav[aria-label="Repository"] a[aria-current="page"]:not(.k2-nav-link)::after,
-    nav[aria-label="Repository"] a[aria-current="page"]:not(.k2-nav-link)::before {
+    nav[aria-label='Repository'] a[aria-current='page']:not(.k2-nav-link)::after,
+    nav[aria-label='Repository'] a[aria-current='page']:not(.k2-nav-link)::before {
         display: none !important;
     }
 
@@ -1087,506 +2059,603 @@ body:not(.k2-page-active) .k2-dashboard-host {
     display: none;
 }
 
-@media (prefers-color-scheme: dark) {
-    .k2-nav-link {
-        color: var(--fgColor-default, #e6edf3);
+// The to-do list at the top of the dashboard. Colors come from GitHub's theme variables so it follows dark mode.
+.k2-todo {
+    // The chat picker opens below a task and may reach past the panel, so the panel doesn't clip what overflows
+    // it, and its title keeps the panel's rounded corners on its own
+    overflow: visible;
 
-        &:hover {
-            color: var(--fgColor-default, #e6edf3);
-            background-color: var(--bgColor-neutral-muted, rgba(110, 118, 129, 0.4));
+    > .panel-title {
+        border-radius: 8px 8px 0 0;
+    }
+
+    .k2-todo-actions {
+        align-items: center;
+        display: flex;
+        font-weight: normal;
+        gap: ($gutter * 2);
+    }
+
+    .k2-todo-progress {
+        color: var(--fgColor-muted, #656d76);
+        font-weight: normal;
+        margin-left: $gutter;
+    }
+
+    .k2-todo-quiet {
+        color: var(--fgColor-muted, #656d76);
+        font-size: 13px;
+
+        &[aria-expanded='true'] {
+            color: var(--fgColor-default, #1f2328);
         }
     }
+
+    // The list, with the 10am preview beside it when there is room and below it when there isn't
+    .k2-todo-columns {
+        align-items: flex-start;
+        display: flex;
+        flex-wrap: wrap;
+        gap: ($gutter * 3);
+    }
+
+    .k2-todo-main {
+        flex: 999 1 520px;
+        min-width: 0;
+    }
+
+    .k2-todo-empty {
+        border: 1px dashed var(--borderColor-default, #d0d7de);
+        border-radius: 8px;
+        color: var(--fgColor-muted, #656d76);
+        margin: 0;
+        padding: ($gutter * 4) ($gutter * 2);
+        text-align: center;
+    }
+
+    .k2-todo-shortcuts {
+        background: var(--bgColor-muted, #f6f8fa);
+        border: 1px solid var(--borderColor-muted, #d8dee4);
+        border-radius: 8px;
+        color: var(--fgColor-muted, #656d76);
+        display: grid;
+        font-size: 12px;
+        gap: 6px ($gutter * 3);
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        list-style: none;
+        margin: ($gutter * 2) 0 0;
+        padding: ($gutter * 2);
+
+        kbd {
+            color: var(--fgColor-default, #1f2328);
+            font-size: 11px;
+        }
+    }
+
+    .k2-todo-body {
+        padding: ($gutter * 2);
+    }
+
+    .k2-todo-guide {
+        background: var(--bgColor-muted, #f6f8fa);
+        border: 1px solid var(--borderColor-default, #d0d7de);
+        border-radius: 6px;
+        margin-bottom: ($gutter * 2);
+        padding: ($gutter * 2);
+
+        h4 {
+            font-size: 14px;
+            margin: 0 0 $gutter;
+        }
+
+        // The four steps sit side by side as cards
+        > ol {
+            display: grid;
+            font-size: 13px;
+            gap: ($gutter * 2) ($gutter * 3);
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            list-style: none;
+            margin: 0 0 ($gutter * 2);
+            padding: 0;
+        }
+
+        ol ol {
+            margin: 0;
+            padding-left: 20px;
+        }
+
+        ol ol li {
+            margin-top: $gutter;
+        }
+
+        code {
+            white-space: nowrap;
+        }
+
+        .k2-todo-guide-command {
+            display: block;
+            margin: 4px 0;
+            overflow-wrap: anywhere;
+            white-space: normal;
+        }
+
+        .k2-todo-guide-ok {
+            color: var(--fgColor-success, #1a7f37);
+            margin: 4px 0 0;
+        }
+
+        .k2-todo-guide-steps {
+            margin: 4px 0 0;
+        }
+
+        .k2-todo-guide-copied,
+        .k2-todo-guide-hint {
+            color: var(--fgColor-muted, #656d76);
+            font-size: 12px;
+        }
+
+        .k2-todo-guide-hint {
+            margin-left: $gutter;
+        }
+    }
+
+    .k2-todo-preview {
+        background: var(--bgColor-muted, #f6f8fa);
+        border: 1px solid var(--borderColor-default, #d0d7de);
+        border-radius: 8px;
+        box-sizing: border-box;
+        display: flex;
+        flex: 1 1 380px;
+        flex-direction: column;
+        gap: ($gutter * 2);
+        min-width: 0;
+        padding: ($gutter * 2);
+
+        h4 {
+            font-size: 14px;
+            margin: 0;
+
+            span {
+                color: var(--fgColor-muted, #656d76);
+                font-weight: normal;
+            }
+        }
+
+        .k2-todo-preview-plan {
+            overflow-wrap: anywhere;
+
+            ul {
+                margin: 2px 0 $gutter;
+                padding-left: 20px;
+            }
+        }
+
+        .k2-todo-preview-help {
+            color: var(--fgColor-muted, #656d76);
+            font-size: 12px;
+            margin: 0;
+        }
+
+        .k2-todo-preview-actions {
+            display: flex;
+            gap: $gutter;
+
+            .btn {
+                flex: 1 1 0;
+                min-width: 0;
+            }
+        }
+
+        .k2-todo-preview-status {
+            font-size: 12px;
+
+            &.sent {
+                color: var(--fgColor-success, #1a7f37);
+            }
+
+            &.error {
+                color: var(--fgColor-danger, #d1242f);
+            }
+        }
+    }
+
+    .k2-todo-items {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+    }
+
+    // Built off screen for a moment, as the picture the browser shows under the cursor while dragging
+    .k2-todo-drag-image {
+        background: var(--bgColor-default, #fff);
+        border-radius: 6px;
+        left: -10000px;
+        position: absolute;
+        top: 0;
+    }
+
+    .k2-todo-item {
+        align-items: flex-start;
+        border-bottom: 1px solid var(--borderColor-muted, #d8dee4);
+        border-radius: 6px;
+        display: flex;
+        gap: $gutter;
+        padding: 6px 4px;
+
+        &:hover {
+            background: var(--bgColor-muted, #f6f8fa);
+        }
+
+        &[data-indent='1'] {
+            margin-left: 28px;
+        }
+
+        &[data-indent='2'] {
+            margin-left: 56px;
+        }
+
+        &[data-indent='3'] {
+            margin-left: 84px;
+        }
+
+        // A section heading has no checkbox, so its name lines up with the checkboxes of the tasks below it
+        &.heading {
+            border-bottom: none;
+            margin-top: $gutter;
+            padding-bottom: 0;
+
+            .k2-todo-text {
+                color: var(--fgColor-muted, #656d76);
+                font-size: 12px;
+                font-weight: 600;
+            }
+        }
+
+        &.done .k2-todo-text {
+            color: var(--fgColor-muted, #656d76);
+            text-decoration: line-through;
+        }
+
+        // Selected rows can be dragged from anywhere, to move them together
+        &.selected,
+        &.selected:hover {
+            background: var(--bgColor-accent-muted, #ddf4ff);
+            cursor: grab;
+
+            .k2-todo-text {
+                cursor: grab;
+            }
+        }
+
+        // The item being dragged and its sub-items, which move with it
+        &.dragging {
+            opacity: 0.4;
+        }
+
+        &.drop-before {
+            box-shadow: inset 0 2px 0 var(--fgColor-accent, #0969da);
+        }
+
+        &.drop-after {
+            box-shadow: inset 0 -2px 0 var(--fgColor-accent, #0969da);
+        }
+
+        input[type='checkbox'] {
+            cursor: pointer;
+            flex: none;
+            margin: 4px 0 0;
+        }
+    }
+
+    .k2-todo-item {
+        position: relative;
+    }
+
+    // While whole rows are selected, the text selection the browser keeps in the first row is hidden
+    .k2-todo-items.selecting-rows {
+        caret-color: transparent;
+
+        ::selection {
+            background: transparent;
+        }
+    }
+
+    .k2-todo-handle,
+    .k2-todo-delete,
+    .k2-todo-link-chat {
+        color: var(--fgColor-muted, #656d76);
+        opacity: 0;
+        user-select: none;
+    }
+
+    .k2-todo-handle {
+        opacity: 0.45;
+    }
+
+    .k2-todo-handle {
+        cursor: grab;
+        font-size: 11px;
+        padding-top: 3px;
+        width: 10px;
+    }
+
+    .k2-todo-delete {
+        background: none;
+        border: none;
+        cursor: pointer;
+        font-size: 15px;
+        line-height: 1;
+        padding: 2px 4px;
+    }
+
+    .k2-todo-item:hover,
+    .k2-todo-item:focus-within {
+        .k2-todo-handle,
+        .k2-todo-delete,
+        .k2-todo-link-chat,
+        .k2-todo-priority.unset {
+            opacity: 1;
+        }
+    }
+
+    .k2-todo-link-chat {
+        background: none;
+        border: 1px dashed var(--borderColor-default, #d0d7de);
+        border-radius: 10px;
+        cursor: pointer;
+        flex: none;
+        font-size: 12px;
+        padding: 0 8px;
+
+        &.open {
+            opacity: 1;
+        }
+    }
+
+    // Recent AI chats to link to a task, shown under the task's row
+    .k2-todo-chat-picker {
+        background: var(--overlay-bgColor, var(--bgColor-default, #fff));
+        border: 1px solid var(--borderColor-default, #d0d7de);
+        border-radius: 8px;
+        box-shadow: var(--shadow-floating-small, 0 8px 24px rgba(140, 149, 159, 0.2));
+        max-height: 360px;
+        overflow-y: auto;
+        position: absolute;
+        right: 0;
+        top: 100%;
+        width: 420px;
+        z-index: 20;
+
+        .k2-todo-chat-picker-heading {
+            border-bottom: 1px solid var(--borderColor-muted, #d8dee4);
+            font-size: 12px;
+            font-weight: 600;
+            padding: 8px 12px;
+        }
+
+        .k2-todo-chat-picker-message {
+            color: var(--fgColor-muted, #656d76);
+            font-size: 12px;
+            margin: 0;
+            padding: 8px 12px;
+        }
+
+        ul {
+            list-style: none;
+            margin: 0;
+            padding: 4px 0;
+        }
+
+        button {
+            background: none;
+            border: none;
+            color: inherit;
+            cursor: pointer;
+            display: block;
+            padding: 6px 12px;
+            text-align: left;
+            width: 100%;
+
+            &:hover:not(:disabled),
+            &:focus-visible {
+                background: var(--bgColor-muted, #f6f8fa);
+            }
+
+            &:disabled {
+                cursor: default;
+                opacity: 0.6;
+            }
+        }
+
+        .k2-todo-chat-picker-title {
+            display: block;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .k2-todo-chat-picker-details {
+            color: var(--fgColor-muted, #656d76);
+            display: block;
+            font-size: 12px;
+        }
+    }
+
+    // A native select sits invisibly over the priority badge, so clicking the badge opens the menu. The badge is
+    // at the end of the row, so a task without one doesn't look indented.
+    .k2-todo-priority {
+        flex: none;
+        font-size: 12px;
+        min-width: 62px;
+        padding-top: 1px;
+        position: relative;
+
+        &.unset {
+            opacity: 0;
+        }
+
+        select {
+            cursor: pointer;
+            inset: 0;
+            opacity: 0;
+            position: absolute;
+            width: 100%;
+        }
+    }
+
+    // Same dot colours as the priority counts on the issue columns
+    .k2-todo-priority-name {
+        font-weight: 500;
+
+        &::before {
+            background: currentColor;
+            border-radius: 50%;
+            content: '';
+            display: inline-block;
+            height: 8px;
+            margin-right: 6px;
+            width: 8px;
+        }
+
+        &.hourly {
+            color: var(--fgColor-danger, #d1242f);
+        }
+
+        &.daily {
+            color: var(--fgColor-severe, #bc4c00);
+        }
+
+        &.weekly {
+            color: var(--fgColor-success, #1a7f37);
+        }
+
+        &.monthly {
+            color: var(--fgColor-done, #8250df);
+        }
+    }
+
+    .k2-todo-priority-placeholder {
+        color: var(--fgColor-muted, #656d76);
+    }
+
+    .k2-todo-text {
+        flex: 1;
+        min-width: 0;
+        outline: none;
+        overflow-wrap: anywhere;
+
+        &:empty::before {
+            color: var(--fgColor-muted, #656d76);
+            content: 'New task';
+        }
+
+        a {
+            cursor: pointer;
+        }
+    }
+
+    .k2-todo-chat {
+        background: none;
+        border: 1px solid var(--borderColor-default, #d0d7de);
+        border-radius: 10px;
+        color: var(--fgColor-default, #1f2328);
+        cursor: pointer;
+        flex: none;
+        font-size: 12px;
+        margin-top: 1px;
+        padding: 1px 7px;
+        white-space: nowrap;
+
+        &:hover {
+            text-decoration: underline;
+        }
+
+        &.working .k2-todo-chat-dot {
+            animation: k2-todo-pulse 1.2s ease-in-out infinite;
+            background: #f5a623;
+        }
+
+        &.ready .k2-todo-chat-dot {
+            background: #34c759;
+        }
+
+        &.needs_input .k2-todo-chat-dot {
+            background: #ff3b30;
+        }
+
+        &.ready .k2-todo-chat-state,
+        &.needs_input .k2-todo-chat-state {
+            font-weight: 600;
+        }
+    }
+
+    .k2-todo-chat-dot {
+        border-radius: 50%;
+        display: inline-block;
+        height: 7px;
+        margin-right: 5px;
+        vertical-align: 1px;
+        width: 7px;
+    }
+
+    .k2-todo-chat-time,
+    .k2-todo-chat-subagents {
+        color: var(--fgColor-muted, #656d76);
+        margin-left: 4px;
+    }
+
+    .k2-todo-add {
+        margin-bottom: $gutter;
+        width: 100%;
+    }
+
+    .k2-todo-done-heading {
+        color: var(--fgColor-muted, #656d76);
+        display: block;
+        font-size: 12px;
+        font-weight: 600;
+        margin: ($gutter * 2) 0 $gutter;
+    }
+
+    // The name of the section that finished tasks belong to, shown in the Done section. It lines up with the
+    // checkboxes (row padding plus the drag handle column), like section headings in the list.
+    .k2-todo-done-group {
+        color: var(--fgColor-muted, #656d76);
+        font-weight: 600;
+        margin-top: $gutter;
+        padding: 2px 4px 0 20px;
+    }
+
+    .k2-todo-footer {
+        color: var(--fgColor-muted, #656d76);
+        font-size: 12px;
+        margin-top: $gutter;
+    }
 }
 
-// Dashboard design. These rules come last so they win over the older global
-// .panel, .issue, and .issue-filter rules. The colors come from GitHub's theme
-// variables, so the dashboard follows GitHub's light and dark themes.
-.k2dashboard {
-  --k2-bg: var(--bgColor-default, #ffffff);
-  --k2-bg-muted: var(--bgColor-muted, #f6f8fa);
-  --k2-border: var(--borderColor-default, #d0d7de);
-  --k2-border-muted: var(--borderColor-muted, #d8dee4);
-  --k2-fg: var(--fgColor-default, #1f2328);
-  --k2-fg-muted: var(--fgColor-muted, #59636e);
-  --k2-fg-subtle: var(--fgColor-disabled, #818b98);
-  --k2-link: var(--fgColor-accent, #0969da);
-  --k2-danger: var(--fgColor-danger, #d1242f);
-  --k2-attention: var(--fgColor-attention, #9a6700);
-  --k2-success: var(--fgColor-success, #1a7f37);
-  --k2-done: var(--fgColor-done, #8250df);
-  --k2-radius: 12px;
-
-  color: var(--k2-fg);
-
-  // The legend sits in a sticky sidebar next to the lists.
-  .issueList {
-    display: grid;
-    grid-template-columns: 168px minmax(0, 1fr);
-    column-gap: 24px;
-    align-items: start;
-  }
-
-  .issueList > * {
-    grid-column: 2;
-    min-width: 0;
-  }
-
-  .issueList > .legend {
-    grid-column: 1;
-    grid-row: 1 / span 20;
-    position: sticky;
-    top: 16px;
-    left: auto;
-    width: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    text-align: left;
-    font-size: 12px;
-    color: var(--k2-fg-muted);
-  }
-
-  .legend .btn-block {
-    text-align: center;
-  }
-
-  .legend-link {
-    padding: 2px 0;
-    color: var(--k2-fg-muted);
-    font-size: 12px;
-    text-align: left;
-
-    &:hover {
-      color: var(--k2-link);
-      text-decoration: none;
+@keyframes k2-todo-pulse {
+    50% {
+        opacity: 0.25;
     }
-  }
+}
 
-  .legend-sign-out {
-    margin-top: 8px;
-  }
-
-  .legend-items {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding-bottom: 4px;
-
-    > div {
-      line-height: 1.5;
-    }
-
-    .btn-block {
-      margin-bottom: 4px;
-    }
-  }
-
-  // Filter bars show each "Hide" option as a chip. A checked chip hides those items.
-  .panel-title.issue-filter {
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    color: var(--k2-fg-muted);
-    font-size: 12px;
-    font-weight: 500;
-  }
-
-  .issue-filter .form-inline {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-  }
-
-  .issue-filter .form-inline > .checkbox {
-    display: inline-flex;
-    margin: 0;
-  }
-
-  .issue-filter .form-inline label {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    margin: 0;
-    padding: 3px 10px;
-    border: 1px solid var(--k2-border);
-    border-radius: 999px;
-    background: var(--k2-bg);
-    color: var(--k2-fg);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 18px;
-    cursor: pointer;
-    user-select: none;
-    transition: background-color 0.1s ease, border-color 0.1s ease;
-
-    &:hover {
-      background: var(--k2-bg-muted);
-    }
-
-    &:has(input:checked) {
-      border-color: var(--borderColor-accent-muted, rgba(84, 174, 255, 0.4));
-      background: var(--bgColor-accent-muted, #ddf4ff);
-      color: var(--k2-link);
-    }
-
-    &:has(input:focus-visible) {
-      outline: 2px solid var(--focus-outlineColor, #0969da);
-      outline-offset: 1px;
-    }
-  }
-
-  // The chip shows the checked state, so the checkbox is hidden but stays focusable.
-  .issue-filter .form-inline input[type=checkbox] {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: 0;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .search-filter-input {
-    min-width: 240px;
-    height: 30px;
-    margin-left: auto;
-    padding: 0 12px;
-    border: 1px solid var(--k2-border);
-    border-radius: 6px;
-    background: var(--k2-bg);
-    color: var(--k2-fg);
-    font-size: 13px;
-    box-shadow: none;
-
-    &::placeholder {
-      color: var(--k2-fg-muted);
-    }
-
-    &:focus {
-      border-color: var(--k2-link);
-      outline: 2px solid var(--focus-outlineColor, #0969da);
-      outline-offset: -1px;
-    }
-  }
-
-  // Panels are plain cards. A colored dot next to the title shows the frequency.
-  .panel {
-    --k2-accent: var(--k2-fg-subtle);
-
-    border: 1px solid var(--k2-border);
-    border-radius: var(--k2-radius);
-    background: var(--k2-bg);
-    box-shadow: none;
-
-    &.hourly { --k2-accent: #{$color-alert}; }
-    &.daily { --k2-accent: #{$color-orange}; }
-    &.weekly { --k2-accent: #{$color-green}; }
-    &.monthly { --k2-accent: #{$color-purple}; }
-    &.your-pull-requests { --k2-accent: var(--k2-link); }
-  }
-
-  .panel .panel-title {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 16px;
-    min-height: 44px;
-    margin: 0;
-    padding: 8px 14px;
-    border: 0;
-    background: transparent;
-    color: var(--k2-fg);
-    font-size: 14px;
-    font-weight: 600;
-  }
-
-  .panel-title-heading {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-
-    &::before {
-      content: '';
-      flex-shrink: 0;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--k2-accent);
-    }
-  }
-
-  .panel-title-count {
-    background: var(--bgColor-neutral-muted, rgba(175, 184, 193, 0.2));
-    color: var(--k2-fg-muted);
-    font-weight: 500;
-  }
-
-  .panel-title-options {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 12px;
-  }
-
-  .panel-title-checkbox {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin: 0;
-    color: var(--k2-fg-muted);
-    font-weight: 400;
-
-    input[type=checkbox] {
-      margin: 0;
-    }
-  }
-
-  // Open All stays out of sight until you point at the panel.
-  .panel-title-open-all {
-    margin-left: auto;
-    border-color: transparent;
-    background: transparent;
-    box-shadow: none;
-    color: var(--k2-fg-muted);
-    opacity: 0;
-    transition: opacity 0.15s ease;
-
-    &:hover {
-      background: var(--k2-bg-muted);
-      color: var(--k2-fg);
-    }
-  }
-
-  .panel:hover .panel-title-open-all,
-  .panel-title-open-all:focus-visible {
-    opacity: 1;
-  }
-
-  @media (hover: none) {
-    .panel-title-open-all {
-      opacity: 1;
-    }
-  }
-
-  .panel .panel-item {
-    display: flex;
-    align-items: baseline;
-    gap: 12px;
-    margin: 0;
-    padding: 8px 14px;
-    border-top: 1px solid var(--k2-border-muted);
-    font-size: 14px;
-    line-height: 1.45;
-    transition: background-color 0.1s ease;
-
-    &:hover {
-      background: var(--k2-bg-muted);
-    }
-
-    > .issue {
-      order: 1;
-      flex: 0 1 auto;
-      min-width: 0;
-      line-height: 1.45;
-      overflow-wrap: anywhere;
-    }
-
-    > .Counter {
-      order: 1;
-    }
-
-    .AvatarStack {
-      order: 2;
-      top: 0;
-      float: none !important;
-    }
-  }
-
-  .panel .panel-item-meta {
-    order: 2;
-    flex-shrink: 0;
-    margin-left: auto;
-    float: none;
-    color: var(--k2-fg-muted);
-    font-size: 12px;
-    white-space: nowrap;
-
-    > span {
-      padding-right: 0;
-    }
-
-    > span + span::before {
-      content: '\00b7';
-      margin: 0 6px;
-      color: var(--k2-fg-subtle);
-    }
-  }
-
-  .panel .blankslate {
-    padding: 20px 14px;
-    border: 0;
-    border-top: 1px solid var(--k2-border-muted);
-    background: transparent;
-    color: var(--k2-fg-muted);
-    font-size: 13px;
-    text-align: center;
-  }
-
-  .issueList > .blankslate,
-  .issueList > * > .blankslate {
-    border: 1px dashed var(--k2-border);
-    border-radius: var(--k2-radius);
-    background: transparent;
-    color: var(--k2-fg-muted);
-  }
-
-  // Issue columns share the row equally.
-  .d-flex.flex-row {
-    align-items: flex-start;
-    gap: 16px;
-
-    > * {
-      flex: 1 1 0;
-      width: auto;
-      max-width: none;
-      min-width: 0;
-    }
-  }
-
-  .pr-issue-group {
-    margin-top: 0;
-
-    .panel-item {
-      margin-left: 0;
-      padding-left: 28px;
-      border-left: 0;
-    }
-  }
-
-  .pr-issue-group-title {
-    padding: 6px 14px;
-    border-top: 1px solid var(--k2-border-muted);
-    background: var(--k2-bg-muted);
-    font-size: 12px;
-    font-weight: 600;
-
-    a {
-      color: var(--k2-fg);
-    }
-  }
-
-  .label {
-    display: inline-flex;
-    margin-right: 6px;
-    padding: 0 6px;
-    border-radius: 999px;
+// Shown on hover so the issue and PR lists stay quiet
+.k2-add-to-plan {
     font-size: 11px;
-    font-weight: 600;
-    line-height: 18px;
-    vertical-align: 1px;
-  }
+    margin: 0 ($gutter * 2) 0 $gutter;
+    opacity: 0;
 
-  .issue sup {
-    margin-right: 2px;
-    color: var(--k2-fg-muted);
-    font-size: 10px;
-    font-weight: 600;
-  }
-
-  // Issue title colors. The order matches the older global rules, so an overdue
-  // issue on hold still shows as overdue.
-  .issue {
-    color: var(--k2-fg);
-
-    &:hover {
-      text-decoration: underline;
-      text-underline-offset: 2px;
+    &.in-plan {
+        color: var(--fgColor-muted, #656d76) !important;
+        text-decoration: none !important;
     }
-
-    &.waiting-for-customer,
-    &.contributor-assigned {
-      color: var(--k2-done) !important;
-    }
-
-    &.help-wanted,
-    &.challenge-sent,
-    &.hold,
-    &.nonowner {
-      color: var(--k2-fg-muted) !important;
-    }
-
-    &.planning {
-      color: var(--k2-attention) !important;
-    }
-
-    &.overdue {
-      color: var(--k2-danger) !important;
-    }
-
-    &.reviewing {
-      color: var(--k2-fg-subtle) !important;
-    }
-  }
-
-  // A PR you already reviewed fades as a whole row, and its status colors stay the same.
-  .panel .panel-item.reviewed {
-    opacity: 0.5;
-
-    .issue {
-      color: var(--k2-fg) !important;
-    }
-
-    .panel-item-meta {
-      color: var(--k2-fg-muted) !important;
-    }
-  }
-
-  .panel .panel-item .github-actions-status {
-    color: var(--k2-attention) !important;
-
-    &.success { color: var(--k2-success) !important; }
-    &.failure { color: var(--k2-danger) !important; }
-    &.unknown { color: var(--k2-fg-muted) !important; }
-  }
-
-  .panel .panel-item .mergeable-state {
-    color: var(--k2-attention) !important;
-
-    &.CONFLICTING { color: var(--k2-danger) !important; }
-    &.MERGEABLE:not(.CHANGES_REQUESTED):not(.REVIEW_REQUIRED) { color: var(--k2-success) !important; }
-    &.DRAFT { color: var(--k2-fg-muted) !important; }
-  }
 }
 
-// On narrow windows the legend moves above the lists.
-@media (max-width: 1012px) {
-  .k2dashboard {
-    .issueList {
-      display: block;
-    }
+.panel-item:hover .k2-add-to-plan,
+.k2-add-to-plan:focus {
+    opacity: 1;
+}
 
-    .issueList > .legend {
-      position: static;
-      flex-direction: row;
-      flex-wrap: wrap;
-      align-items: center;
-      margin-bottom: 16px;
-    }
-
-    .legend-items {
-      flex-basis: 100%;
-    }
-
-    .legend-sign-out {
-      margin-top: 0;
-      margin-left: auto;
-    }
-
-    .d-flex.flex-row {
-      flex-direction: column !important;
-      align-items: stretch;
-    }
-  }
+.panel-item > .k2-add-to-plan {
+    float: right;
 }

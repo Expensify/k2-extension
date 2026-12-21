@@ -5,12 +5,13 @@ import * as API from '../api';
 import ONYXKEYS from '../../ONYXKEYS';
 import ActionThrottle from '../ActionThrottle';
 
-function getHotPicks() {
-    ActionThrottle('getHotPicks', () => (
-        API.getHotPickIssues()
-            .then((issues) => {
+function getHotPicks(shouldForce = false) {
+    return ActionThrottle(
+        'getHotPicks',
+        () =>
+            API.getHotPickIssues().then(issues => {
                 const sortedData = _.chain(issues)
-                    .map((item) => {
+                    .map(item => {
                         const modifiedItem = {...item};
 
                         const age = moment().diff(item.created_at, 'days');
@@ -40,59 +41,71 @@ function getHotPicks() {
                 // Always use set() here because there is no way to remove issues from Onyx
                 // that get closed or assigned
                 ReactNativeOnyx.set(ONYXKEYS.ISSUES.HOTPICKS, sortedData);
-            })
-    ));
+            }),
+        shouldForce,
+    );
 }
 
 function getDailyImprovements() {
-    ActionThrottle('getDailyImprovements', () => (
-        API.getDailyImprovements()
-            .then((issues) => {
-                // Always use set() here because there is no way to remove issues from Onyx
-                // that get closed and are no longer assigned
-                ReactNativeOnyx.set(ONYXKEYS.ISSUES.DAILY_IMPROVEMENTS, issues);
-            })
-    ));
+    return ActionThrottle('getDailyImprovements', () =>
+        API.getDailyImprovements().then(issues => {
+            // Always use set() here because there is no way to remove issues from Onyx
+            // that get closed and are no longer assigned
+            ReactNativeOnyx.set(ONYXKEYS.ISSUES.DAILY_IMPROVEMENTS, issues);
+        }),
+    );
 }
 
-function getAllAssigned() {
-    ActionThrottle('getAllAssigned', () => (
-        API.getIssuesAssigned()
-            .then((issues) => {
+function getAllAssigned(shouldForce = false) {
+    return ActionThrottle(
+        'getAllAssigned',
+        () =>
+            API.getIssuesAssigned().then(issues => {
                 const currentUser = API.getCurrentUser();
-                const issuesMarkedWithOwner = _.reduce(issues, (finalObject, issue) => {
-                    const regexResult = issue.body.match(/Current Issue Owner:\s@(?<owner>[a-z0-9-]+)/i);
-                    const parsedOwner = regexResult && regexResult.groups && regexResult.groups.owner;
+                const issuesMarkedWithOwner = _.reduce(
+                    issues,
+                    (finalObject, issue) => {
+                        const regexResult = issue.body.match(
+                            /Current Issue Owner:\s@(?<owner>[a-z0-9-]+)/i,
+                        );
+                        const parsedOwner =
+                            regexResult && regexResult.groups && regexResult.groups.owner;
 
-                    // An owner only counts if they are also an assignee, matching the overdue issue meeting logic.
-                    // This keeps a stale owner (still in the body but no longer assigned) from counting as the owner.
-                    const assigneeLogins = _.pluck(issue.assignees, 'login');
-                    const currentOwner = parsedOwner && _.contains(assigneeLogins, parsedOwner) ? parsedOwner : null;
+                        // An owner only counts if they are also an assignee, matching the overdue issue meeting logic.
+                        // This keeps a stale owner (still in the body but no longer assigned) from counting as the owner.
+                        const assigneeLogins = _.pluck(issue.assignees, 'login');
+                        const currentOwner =
+                            parsedOwner && _.contains(assigneeLogins, parsedOwner)
+                                ? parsedOwner
+                                : null;
 
-                    const result = finalObject;
+                        const result = finalObject;
 
-                    result[issue.id] = {
-                        ...issue,
-                        issueHasOwner: !!currentOwner,
-                        currentUserIsOwner: currentOwner && currentOwner === currentUser,
-                    };
+                        result[issue.id] = {
+                            ...issue,
+                            issueHasOwner: !!currentOwner,
+                            currentUserIsOwner: currentOwner && currentOwner === currentUser,
+                        };
 
-                    return result;
-                }, {});
+                        return result;
+                    },
+                    {},
+                );
 
                 // Always use set() here because there is no way to remove issues from Onyx
                 // that get closed and are no longer assigned
                 ReactNativeOnyx.set(ONYXKEYS.ISSUES.ASSIGNED, issuesMarkedWithOwner);
-            })
-    ));
+            }),
+        shouldForce,
+    );
 }
 
 function getEngineering() {
-    ActionThrottle('getEngineering', () => (
-        API.getEngineeringIssues().then((issues) => {
+    return ActionThrottle('getEngineering', () =>
+        API.getEngineeringIssues().then(issues => {
             // Set the type of the item to be the label we are looking for
             const sortedData = _.chain(issues)
-                .map((item) => {
+                .map(item => {
                     const modifiedItem = {...item};
                     modifiedItem.type = 'engineering';
 
@@ -138,8 +151,8 @@ function getEngineering() {
             // Always use set() here because there is no way to remove issues from Onyx
             // that have the engineering label removed
             ReactNativeOnyx.set(ONYXKEYS.ISSUES.ENGINEERING, _.indexBy(sortedData.reverse(), 'id'));
-        })
-    ));
+        }),
+    );
 }
 
 /**
@@ -175,7 +188,32 @@ function setPriorities(priorities, priorityLabel) {
     ReactNativeOnyx.set(`${ONYXKEYS.ISSUES.COLLECTION_PRIORITIES}${priorityLabel}`, priorities);
 }
 
+const PRIORITY_LABELS = ['Hourly', 'Daily', 'Weekly', 'Monthly'];
+
+/**
+ * Moves an assigned issue to another priority column by changing its priority label on GitHub
+ *
+ * @param {Object} issue
+ * @param {String} column the title of the column: a priority label, or anything else for none
+ */
+function setPriority(issue, column) {
+    const priority = _.contains(PRIORITY_LABELS, column) ? column : null;
+    const previousLabels = issue.labels;
+    const labels = _.reject(previousLabels, label => _.contains(PRIORITY_LABELS, label.name));
+    if (priority) {
+        labels.push({name: priority});
+    }
+
+    // Shown in its new column right away, and put back if GitHub refuses the change
+    ReactNativeOnyx.merge(ONYXKEYS.ISSUES.ASSIGNED, {[issue.id]: {labels}});
+    API.setIssuePriority(issue, PRIORITY_LABELS, priority).catch(error => {
+        console.error('Unable to change the priority label', error);
+        ReactNativeOnyx.merge(ONYXKEYS.ISSUES.ASSIGNED, {[issue.id]: {labels: previousLabels}});
+    });
+}
+
 export {
+    setPriority,
     addComment,
     getAllAssigned,
     getEngineering,

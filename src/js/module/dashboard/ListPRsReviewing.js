@@ -8,6 +8,17 @@ import Title from '../../component/panel-title/Title';
 import ListItemPull from '../../component/list-item/ListItemPull';
 import * as PullRequests from '../../lib/actions/PullRequests';
 import openAllUrls from '../../lib/openAllUrls';
+import Dropdown from '../../component/dropdown/Dropdown';
+import FilterChip from '../../component/filter-chip/FilterChip';
+import {SortableContext, verticalListSortingStrategy, arrayMove} from '@dnd-kit/sortable';
+import SortableItem from '../../component/list-item/SortableItem';
+import applySavedOrder from '../../lib/applySavedOrder';
+import * as Preferences from '../../lib/actions/Preferences';
+import extractQuotedTitleTerms from '../../lib/extractQuotedTitleTerms';
+import getPullRequestIssueURLs from '../../lib/getPullRequestIssueURLs';
+
+// The name the order of this list is saved under
+const LIST_ID = 'prs-reviewing';
 
 const propTypes = {
     /** The number of milliseconds to refresh the data */
@@ -15,6 +26,9 @@ const propTypes = {
 
     /** All the PRs assigned to the current user */
     prs: PropTypes.objectOf(IssuePropTypes),
+
+    /** Check results keyed by PR ID */
+    checks: PropTypes.object,
 
     checkboxes: PropTypes.shape({
         /** Should draft PRs be hidden? */
@@ -26,9 +40,15 @@ const propTypes = {
         /** Should PRs that are on hold be hidden? */
         shouldHideOnHold: PropTypes.bool,
     }),
+    /** The preferences of the current user */
+    preferences: PropTypes.shape({
+        /** The order the user dragged the cards of each list into, as ids */
+        itemOrder: PropTypes.objectOf(PropTypes.arrayOf(PropTypes.string)),
+    }),
 };
 const defaultProps = {
     prs: null,
+    checks: null,
     checkboxes: {
         shouldHideDraft: false,
         shouldHideAlreadyReviewed: false,
@@ -56,7 +76,10 @@ class ListPRsReviewing extends React.Component {
         this.toggleAlreadyReviewedFilter = this.toggleAlreadyReviewedFilter.bind(this);
         this.toggleOnHoldFilter = this.toggleOnHoldFilter.bind(this);
         this.applySearchFilter = this.applySearchFilter.bind(this);
-        this.applyDebouncedSearchFilter = _.debounce(this.applyDebouncedSearchFilter.bind(this), 300);
+        this.applyDebouncedSearchFilter = _.debounce(
+            this.applyDebouncedSearchFilter.bind(this),
+            300,
+        );
         this.filterPRs = this.filterPRs.bind(this);
     }
 
@@ -92,8 +115,12 @@ class ListPRsReviewing extends React.Component {
     }
 
     toggleAlreadyReviewedFilter() {
-        this.setState(prevState => ({shouldHideAlreadyReviewed: !prevState.shouldHideAlreadyReviewed}));
-        PullRequests.saveCheckboxes({shouldHideAlreadyReviewed: !this.state.shouldHideAlreadyReviewed});
+        this.setState(prevState => ({
+            shouldHideAlreadyReviewed: !prevState.shouldHideAlreadyReviewed,
+        }));
+        PullRequests.saveCheckboxes({
+            shouldHideAlreadyReviewed: !this.state.shouldHideAlreadyReviewed,
+        });
     }
 
     toggleOnHoldFilter() {
@@ -110,10 +137,12 @@ class ListPRsReviewing extends React.Component {
     }
 
     filterPRs(prs) {
-        const terms = _.filter(this.state.searchText.trim().split(/\s+/), term => term.length > 0);
-        const includeTerms = [];
-        const excludeTerms = [];
-        _.each(terms, (term) => {
+        const {remaining, includeTerms, excludeTerms} = extractQuotedTitleTerms(
+            this.state.searchText,
+        );
+
+        const terms = _.filter(remaining.trim().split(/\s+/), term => term.length > 0);
+        _.each(terms, term => {
             if (term.startsWith('-') && term.length > 1) {
                 excludeTerms.push(term.slice(1).toLowerCase());
             } else {
@@ -121,19 +150,28 @@ class ListPRsReviewing extends React.Component {
             }
         });
 
-        return _.filter(prs, (pr) => {
+        return _.filter(prs, pr => {
+            if (!pr || typeof pr.title !== 'string') {
+                return false;
+            }
             if (this.state.shouldHideDraft && pr.isDraft) {
                 return false;
             }
             if (this.state.shouldHideAlreadyReviewed && pr.isReviewRequested === false) {
                 return false;
             }
-            if (this.state.shouldHideOnHold && (pr.title.indexOf('[HOLD') > -1 || pr.title.indexOf('[WIP') > -1)) {
+            if (
+                this.state.shouldHideOnHold &&
+                (pr.title.indexOf('[HOLD') > -1 || pr.title.indexOf('[WIP') > -1)
+            ) {
                 return false;
             }
 
             const titleLower = pr.title.toLowerCase();
-            const matchesAllIncludes = _.every(includeTerms, term => titleLower.indexOf(term) !== -1);
+            const matchesAllIncludes = _.every(
+                includeTerms,
+                term => titleLower.indexOf(term) !== -1,
+            );
             if (!matchesAllIncludes) {
                 return false;
             }
@@ -154,77 +192,93 @@ class ListPRsReviewing extends React.Component {
 
         const filteredPRs = this.props.prs ? this.filterPRs(this.props.prs) : [];
 
+        // Most recently updated first
+        const savedOrder = ((this.props.preferences || {}).itemOrder || {})[LIST_ID];
+        const sortedPRs = applySavedOrder(_.sortBy(filteredPRs, 'updatedAt').reverse(), savedOrder);
+        const shownIds = _.pluck(sortedPRs, 'id');
+        const reorder = (activeId, overId) =>
+            Preferences.setItemOrder(
+                LIST_ID,
+                arrayMove(shownIds, shownIds.indexOf(activeId), shownIds.indexOf(overId)),
+            );
+        const checks = this.props.checks || {};
+
+        const hiddenCount = _.filter([
+            this.state.shouldHideDraft,
+            this.state.shouldHideAlreadyReviewed,
+            this.state.shouldHideOnHold,
+        ]).length;
+
         return (
-            <div className="mb-3">
-                <div className="panel-title issue-filter mb-2">
-                    <form className="form-inline">
-                        Hide:
-                        <div className="checkbox">
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    name="shouldHideDraft"
-                                    id="shouldHideDraft"
-                                    onChange={this.toggleDraftFilter}
-                                    checked={this.state.shouldHideDraft ? 'checked' : undefined}
-                                />
-                                Draft
-                            </label>
-                        </div>
-                        <div className="checkbox">
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    name="shouldHideAlreadyReviewed"
-                                    id="shouldHideAlreadyReviewed"
-                                    onChange={this.toggleAlreadyReviewedFilter}
-                                    checked={this.state.shouldHideAlreadyReviewed ? 'checked' : undefined}
-                                />
-                                Already reviewed
-                            </label>
-                        </div>
-                        <div className="checkbox">
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    name="shouldHideOnHold"
-                                    id="shouldHideOnHold"
-                                    onChange={this.toggleOnHoldFilter}
-                                    checked={this.state.shouldHideOnHold ? 'checked' : undefined}
-                                />
-                                On Hold
-                            </label>
-                        </div>
-                        <input
-                            type="text"
-                            placeholder="Filter PRs by Title"
-                            className="search-filter-input"
-                            value={this.state.searchInputText}
-                            onChange={this.applySearchFilter}
+            <section className="k2-section">
+                <Title
+                    text="Review these PRs today"
+                    headingTag="h2"
+                    className="k2-section-head"
+                    count={_.size(filteredPRs)}
+                    onOpenAll={() => openAllUrls(filteredPRs)}
+                    collapseKey="prs-reviewing"
+                    planEntries={_.map(sortedPRs, pr => ({
+                        url: pr.url,
+                        title: pr.title,
+                        issueURLs: getPullRequestIssueURLs(pr),
+                    }))}
+                >
+                    <Dropdown label="Show" note={hiddenCount ? `${hiddenCount} hidden` : 'All'}>
+                        <FilterChip
+                            label="Draft"
+                            isOn={!this.state.shouldHideDraft}
+                            onToggle={this.toggleDraftFilter}
                         />
-                    </form>
-                </div>
-
-                <div className="panel daily">
-                    <Title
-                        text="Review these PRs Daily"
-                        count={_.size(filteredPRs)}
-                        onOpenAll={() => openAllUrls(filteredPRs)}
+                        <FilterChip
+                            label="Already reviewed"
+                            isOn={!this.state.shouldHideAlreadyReviewed}
+                            onToggle={this.toggleAlreadyReviewedFilter}
+                        />
+                        <FilterChip
+                            label="On hold"
+                            isOn={!this.state.shouldHideOnHold}
+                            onToggle={this.toggleOnHoldFilter}
+                        />
+                    </Dropdown>
+                    <input
+                        type="search"
+                        placeholder="Filter PRs by title"
+                        aria-label="Filter PRs by title"
+                        className="k2-search"
+                        value={this.state.searchInputText}
+                        onChange={this.applySearchFilter}
                     />
+                </Title>
 
+                <div className="panel k2-rows">
                     {!this.props.prs && (
-                        <div className="blankslate capped clean-background">
-                            Loading
-                        </div>
+                        <div className="blankslate capped clean-background">Loading</div>
                     )}
 
-                    {_.chain(filteredPRs)
-                        .sortBy('updatedAt')
-                        .map(pr => <ListItemPull key={pr.id} pr={pr} />)
-                        .value()
-                        .reverse()}
+                    <SortableContext
+                        items={_.map(shownIds, id => `${LIST_ID}::${id}`)}
+                        strategy={verticalListSortingStrategy}
+                    >
+                        {_.map(sortedPRs, pr => (
+                            <SortableItem
+                                key={pr.id}
+                                listId={LIST_ID}
+                                itemId={pr.id}
+                                label={pr.title}
+                                entry={{
+                                    url: pr.url,
+                                    title: pr.title,
+                                    issueURLs: getPullRequestIssueURLs(pr),
+                                }}
+                                onReorder={reorder}
+                            >
+                                <ListItemPull pr={pr} check={checks[pr.id]} isRow />
+                            </SortableItem>
+                        ))}
+                    </SortableContext>
                 </div>
-            </div>
+            </section>
         );
     }
 }
@@ -236,7 +290,13 @@ export default withOnyx({
     prs: {
         key: ONYXKEYS.PRS.REVIEWING,
     },
+    checks: {
+        key: ONYXKEYS.PRS.REVIEWING_CHECKS,
+    },
     checkboxes: {
         key: ONYXKEYS.PRS.CHECKBOXES,
+    },
+    preferences: {
+        key: ONYXKEYS.PREFERENCES,
     },
 })(ListPRsReviewing);

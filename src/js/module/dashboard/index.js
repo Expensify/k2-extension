@@ -4,6 +4,8 @@ import ReactNativeOnyx from 'react-native-onyx';
 import ListIssues from './ListIssues';
 import FormPassword from './FormPassword';
 import ONYXKEYS from '../../ONYXKEYS';
+import * as Preferences from '../../lib/actions/Preferences';
+import * as GitHubOAuth from '../../lib/GitHubOAuth';
 
 const HOST_CLASS = 'k2-dashboard-host';
 
@@ -13,6 +15,7 @@ let root = null;
 
 let preferences = null;
 let isConnectedToPreferences = false;
+let preferencesLoaded = false;
 
 /**
  * Get the element of the repository page that holds the K2 dashboard. Classic repository pages use
@@ -22,7 +25,10 @@ let isConnectedToPreferences = false;
  * @returns {HTMLElement|null}
  */
 function getDashboardParent() {
-    return document.getElementById('ui-service-main-content') || document.querySelector('.repository-content');
+    return (
+        document.getElementById('ui-service-main-content') ||
+        document.querySelector('.repository-content')
+    );
 }
 
 /**
@@ -37,12 +43,15 @@ function getRoot() {
 
     const parent = getDashboardParent();
     if (!parent) {
-        console.error('K2: could not find the repository content container to render the dashboard into');
+        console.error(
+            'K2: could not find the repository content container to render the dashboard into',
+        );
         return null;
     }
 
-    if (root) {
-        root.unmount();
+    if (host) {
+        parent.appendChild(host);
+        return root;
     }
 
     // Keep GitHub's content and hydration data intact; CSS hides the host's siblings while K2 is active.
@@ -80,13 +89,17 @@ function showPasswordForm() {
 
 /**
  * Check authentication status and show appropriate interface
+ * @param {Object} currentPreferences - User preferences from Onyx, potentially containing legacy credentials
  */
-function checkAuthAndShowInterface() {
-    // Check if user is authenticated with either PAT or OAuth
-    const hasPatAuth = preferences && preferences.ghToken;
-    const hasOAuthAuth = preferences && preferences.auth && preferences.auth.type === 'oauth' && preferences.auth.token;
-
-    if (!hasPatAuth && !hasOAuthAuth) {
+async function checkAuthAndShowInterface(currentPreferences) {
+    const legacyAuth = Preferences.getLegacyGitHubAuth(currentPreferences);
+    const authState = legacyAuth
+        ? await GitHubOAuth.migrateLegacyAuth(legacyAuth)
+        : await GitHubOAuth.getAuthState();
+    if (legacyAuth) {
+        Preferences.clearLegacyGitHubAuth();
+    }
+    if (!authState.authenticated) {
         showPasswordForm();
         return;
     }
@@ -94,20 +107,35 @@ function checkAuthAndShowInterface() {
     showDashboard();
 }
 
+function updateInterface() {
+    checkAuthAndShowInterface(preferences).catch(error => {
+        console.error('Unable to check GitHub authentication', error);
+    });
+}
+
 export {getDashboardParent};
 
 export default () => ({
     draw() {
-        if (host && host.isConnected) {
+        if (host) {
+            getRoot();
             return;
         }
 
         if (isConnectedToPreferences) {
-            checkAuthAndShowInterface();
+            if (preferencesLoaded) {
+                updateInterface();
+            }
             return;
         }
 
         isConnectedToPreferences = true;
+        GitHubOAuth.onAuthStateChange(() => {
+            if (!preferencesLoaded) {
+                return;
+            }
+            updateInterface();
+        });
         ReactNativeOnyx.init({
             keys: ONYXKEYS,
         });
@@ -115,9 +143,10 @@ export default () => ({
         // Connect to preferences store
         ReactNativeOnyx.connect({
             key: ONYXKEYS.PREFERENCES,
-            callback: (newPreferences) => {
+            callback: newPreferences => {
                 preferences = newPreferences;
-                checkAuthAndShowInterface();
+                preferencesLoaded = true;
+                updateInterface();
             },
         });
     },
