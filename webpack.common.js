@@ -13,8 +13,6 @@ module.exports = env => {
             navigation: './src/js/navigation.js',
             content: './src/js/content.js',
             events: './src/js/events.js',
-            newdot: './src/js/newdot.js',
-            permissions: './src/js/permissions.js',
         },
         output: {
             filename: '[name].js',
@@ -22,6 +20,11 @@ module.exports = env => {
         },
         resolve: {
             extensions: ['.jsx', '.js'],
+            // Use Primer's components without registering custom elements in the content-script world.
+            alias: {
+                '@primer/live-region-element$': path.resolve(__dirname, 'src/js/lib/primerAnnouncements.js'),
+                '@github/relative-time-element$': '@github/relative-time-element/relative-time',
+            },
         },
 
         plugins: [
@@ -88,6 +91,10 @@ module.exports = env => {
                     exclude: [
                         path.resolve(__dirname, 'node_modules/react-native-onyx/node_modules'),
                     ],
+                },
+                {
+                    test: /\.css$/i,
+                    use: [MiniCssExtractPlugin.loader, 'css-loader'],
                 },
                 {
                     test: /\.s[ac]ss$/i,

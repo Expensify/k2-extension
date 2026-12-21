@@ -227,57 +227,6 @@ function formatIssueResults(rawIssueData) {
     return _.indexBy(cleanData, 'id');
 }
 
-function getHotPickIssues() {
-    let query = '';
-    query += ' state:open';
-    query += ' type:issue';
-    query += ' repo:Expensify/App';
-    query += ' repo:Expensify/Expensify';
-    query += ' NOT hold in:title';
-    query += ' label:\\"Hot Pick\\"';
-
-    const graphQLQuery = `
-        query($cursor:String) {
-            search(
-                query: "${query}"
-                type: ISSUE
-                first: 100
-                after:$cursor
-            ) {
-                pageInfo {
-                    endCursor
-                    hasNextPage
-                }
-                nodes {
-                    ... on Issue {
-                        title
-                        id
-                        url
-                        createdAt
-                        updatedAt
-                        assignees(first: 100) {
-                          nodes {
-                            avatarUrl
-                            login
-                          }
-                        }
-                        labels(first: 100) {
-                            nodes {
-                                name
-                            }
-                        }
-                        milestone {
-                            id
-                        }
-                    }
-                }
-            }
-        }
-    `;
-
-    return getFullResultsUsingPagination(graphQLQuery).then(formatIssueResults);
-}
-
 /**
  * Get all the pull requests where the current user is either assigned
  * or the author
@@ -994,7 +943,6 @@ export {
     getEngineeringIssues,
     getIssuesAssigned,
     getDailyImprovements,
-    getHotPickIssues,
     addLabel,
     setIssuePriority,
     removeLabel,

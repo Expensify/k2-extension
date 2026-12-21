@@ -1,3 +1,4 @@
+import BoardState from '../../module/dashboard/BoardState';
 import {arrayMove, SortableContext, verticalListSortingStrategy} from '@dnd-kit/sortable';
 import React, {useMemo, useState, useEffect, useCallback, useRef} from 'react';
 import _ from 'underscore';
@@ -35,6 +36,9 @@ const propTypes = {
 
     /** If there are no issues to list in the panel, hide the panel entirely */
     hideOnEmpty: PropTypes.bool,
+
+    /** Whether the heading toggles the issue list */
+    collapseFromHeading: PropTypes.bool,
 };
 const defaultProps = {
     filters: {
@@ -45,6 +49,7 @@ const defaultProps = {
     },
     applyFilters: false,
     hideOnEmpty: false,
+    collapseFromHeading: false,
 };
 
 function getOrderedFilteredIssues({
@@ -205,14 +210,11 @@ function PanelIssues(props) {
                     count={_.size(filteredData) || 0}
                     onOpenAll={() => openAllUrls(filteredData)}
                     collapseKey={`issues-${props.title}`}
-                    planEntries={_.map(filteredData, issue => ({
-                        url: issue.url,
-                        title: issue.title,
-                    }))}
+                    collapseFromHeading={props.collapseFromHeading}
                 />
                 <IssueTableHead />
                 {!_.size(filteredData) ? (
-                    <div className="blankslate capped clean-background">No items</div>
+                    <BoardState>No issues</BoardState>
                 ) : (
                     <SortableContext
                         items={_.map(issueIds, id => `${listId}::${id}`)}
@@ -224,7 +226,6 @@ function PanelIssues(props) {
                                 listId={listId}
                                 itemId={issue.id.toString()}
                                 label={issue.title}
-                                entry={{url: issue.url, title: issue.title}}
                                 onReorder={updatePriorities}
                                 column={column}
                                 issue={issue}

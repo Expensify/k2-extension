@@ -1,5 +1,6 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
+import {ZapIcon} from '@primer/octicons-react';
 import PropTypes from 'prop-types';
 import _ from 'underscore';
 import * as API from '../../lib/api';
@@ -158,7 +159,7 @@ function WorkflowDispatchMenu({prUrl, variant}) {
     } else if (result === 'error') {
         summaryContent = isSidebar ? '✗ Failed to trigger' : '✗';
     } else {
-        summaryContent = isSidebar ? 'Run App workflow ▾' : '⚡';
+        summaryContent = isSidebar ? 'Run App workflow ▾' : <ZapIcon />;
     }
 
     const containerClassName = _.compact([
@@ -210,6 +211,8 @@ function WorkflowDispatchMenu({prUrl, variant}) {
                 type="button"
                 className={buttonClassName}
                 disabled={isDispatching}
+                aria-label={isSidebar ? undefined : 'Run App workflow'}
+                aria-expanded={isOpen}
                 onClick={event => {
                     event.preventDefault();
                     event.stopPropagation();

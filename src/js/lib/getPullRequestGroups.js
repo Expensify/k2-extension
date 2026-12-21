@@ -1,5 +1,7 @@
 import _ from 'underscore';
-import * as FormatPlan from './todo/formatPlan';
+import CONST from '../CONST';
+
+const PRIORITIES = _.keys(CONST.PRIORITY_LETTERS);
 
 /**
  * How urgent an issue is from its priority label: 0 for Hourly through 3 for Monthly, and 4 without one
@@ -8,8 +10,9 @@ import * as FormatPlan from './todo/formatPlan';
  * @returns {Number}
  */
 function getPriorityRank(issue) {
-    const priority = FormatPlan.getPriorityFromLabels(_.pluck(issue.labels, 'name'));
-    return priority ? _.indexOf(FormatPlan.PRIORITIES, priority) : FormatPlan.PRIORITIES.length;
+    const labels = _.pluck(issue.labels, 'name');
+    const rank = _.findIndex(PRIORITIES, priority => _.contains(labels, priority));
+    return rank === -1 ? PRIORITIES.length : rank;
 }
 
 /**
@@ -31,10 +34,7 @@ export default function getPullRequestGroups(prs, shouldGroupByIssue, shouldSort
                 issue: null,
                 prs: shouldSortByPriority
                     ? _.sortBy(sortedPRs, pr =>
-                          _.min([
-                              FormatPlan.PRIORITIES.length,
-                              ..._.map(pr.linkedIssues, getPriorityRank),
-                          ]),
+                          _.min([PRIORITIES.length, ..._.map(pr.linkedIssues, getPriorityRank)]),
                       )
                     : sortedPRs,
             },

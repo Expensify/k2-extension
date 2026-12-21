@@ -8,18 +8,16 @@ import * as Preferences from './Preferences';
 const ISSUE_SECTIONS = ['Hourly', 'Daily', 'Weekly', 'Monthly', 'No Priority', 'OldDot'];
 
 /**
- * Signs out of GitHub and clears K2's cached GitHub data. The to-do list, the preferences, the PR and issue filters,
- * and the order of each issue section belong to this browser rather than the GitHub account, so they're kept. The
- * list also keeps the number of the last AI chat companion event it applied, so signing back in doesn't apply every
- * event again.
+ * Signs out of GitHub and clears K2's cached GitHub data while preserving browser-local settings and data.
  *
  * @returns {Promise<void>}
  */
 async function signOut() {
     await GitHubOAuth.clearGitHubAuth();
     await ReactNativeOnyx.clear([
-        ONYXKEYS.TODO.ITEMS,
-        ONYXKEYS.TODO.COMPANION_EVENT,
+        // Keep retired browser-local records in storage when clearing cached GitHub data.
+        'todoItems',
+        'todoCompanionEvent',
         ONYXKEYS.PREFERENCES,
         ONYXKEYS.PRS.CHECKBOXES,
         ONYXKEYS.ISSUES.CHECKBOXES,

@@ -18,209 +18,113 @@ $color-black: #000000;
 $color-white: #ffffff;
 $color-blue: #0000ff;
 $color-light-blue: #12a4d5;
-$color-darker-green: #2cb528;
-$color-dark-yellow: #daa520;
 
-.k2dashboard,
-.passwordform {
-    max-width: min(1680px, calc(100vw - 100px));
-    margin: 24px auto 0;
-    padding: 0 180px;
-}
+.k2-dashboard-host {
+    box-sizing: border-box;
+    color: var(--fgColor-default, #1f2328);
+    font-family: var(--fontStack-system, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+    font-size: 14px;
+    line-height: 1.5;
+    margin-inline: auto;
 
-.passwordform {
-    max-width: 1000px;
+    :is(button, a, input, select, [contenteditable], [tabindex]):focus-visible {
+        outline: 2px solid var(--focus-outlineColor, #0969da);
+        outline-offset: 2px;
+    }
+
+    > [data-component='Portal'] {
+        z-index: 3 !important;
+    }
 }
 
 .k2dashboard {
-    box-sizing: border-box;
-    font-size: 14px;
-    line-height: 1.45;
-    margin-top: 0;
-    max-width: 1360px;
-    padding: 28px 32px 40px;
+    max-width: 1440px;
+    padding: 24px clamp(16px, 3vw, 32px) 48px;
 
     .issueList,
     .k2-sections {
         display: flex;
         flex-direction: column;
-        gap: 28px;
-    }
-
-    .k2-chip:focus-visible,
-    .k2-btn:focus-visible,
-    .k2-search:focus-visible,
-    .k2-open-all:focus-visible {
-        outline: 2px solid #03d47c;
-        outline-offset: 2px;
+        gap: 24px;
     }
 }
 
 .k2-toolbar {
     align-items: center;
+    border-bottom: 1px solid var(--borderColor-muted, #d1d9e0);
     display: flex;
     flex-wrap: wrap;
-    gap: 12px;
+    gap: 8px;
+    padding-bottom: 16px;
 }
 
 .k2-brand {
     align-items: center;
     display: flex;
-    flex: 1 1 200px;
+    flex: 1 1 208px;
     gap: 12px;
 }
 
 .k2-brand-mark {
-    align-items: center;
-    background: #03d47c;
-    border-radius: 9px;
-    color: #04130c;
-    display: flex;
-    font-size: 15px;
-    font-weight: 700;
-    height: 36px;
-    justify-content: center;
-    width: 36px;
+    background: var(--bgColor-muted, #f6f8fa);
+    border: 1px solid var(--borderColor-default, #d1d9e0);
+    border-radius: var(--borderRadius-medium, 6px);
+    color: var(--fgColor-muted, #59636e);
+    display: grid;
+    height: 32px;
+    place-items: center;
+    width: 32px;
 }
 
 .k2-brand-title {
-    font-size: 22px;
-    font-weight: 700;
-    letter-spacing: -0.01em;
+    font-size: 24px;
+    font-weight: 600;
     margin: 0;
+}
+
+.k2-board-state {
+    align-items: center;
+    color: var(--fgColor-muted, #59636e);
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    padding: 24px 16px;
+    text-align: center;
 }
 
 .k2-chip {
-    background: transparent;
-    border: 1px solid var(--borderColor-default, #d1d9e0);
-    border-radius: 22px;
-    color: var(--fgColor-muted, #59636e);
-    cursor: pointer;
-    font-size: 13px;
-    min-height: 28px;
-    padding: 0 10px;
-
-    &[aria-pressed='true'] {
-        background: var(--bgColor-success-muted, #dafbe1);
-        border-color: var(--borderColor-success-muted, #4ac26b);
-        color: var(--fgColor-success, #1a7f37);
-    }
+    border-radius: var(--borderRadius-full, 999px);
+    color: var(--fgColor-accent, #0969da);
 }
 
-.k2-btn {
-    align-items: center;
-    background: transparent;
-    border: 1px solid var(--borderColor-default, #d1d9e0);
-    border-radius: 8px;
-    color: var(--fgColor-default, #1f2328);
-    cursor: pointer;
-    display: inline-flex;
-    font-size: 14px;
-    min-height: 32px;
-    padding: 0 12px;
-
-    &:hover {
-        text-decoration: none;
-    }
-    &:disabled {
-        cursor: default;
-        opacity: 0.6;
-    }
-    &.k2-btn-primary {
-        background: #03d47c;
-        border-color: transparent;
-        color: #04130c;
-        font-weight: 600;
-    }
-    &.k2-btn-quiet {
-        color: var(--fgColor-muted, #59636e);
-        padding: 0 10px;
-    }
-}
-
-.k2-menu {
-    position: relative;
-}
-
-.k2-menu-button {
-    gap: 6px;
-}
-
-.k2-menu-note {
-    color: var(--fgColor-muted, #59636e);
-}
-
-.k2-menu-panel {
-    align-items: stretch;
-    background: var(--bgColor-default, #ffffff);
-    border: 1px solid var(--borderColor-default, #d1d9e0);
-    border-radius: 12px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
-    cursor: default;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-width: 220px;
-    padding: 10px;
-    position: absolute;
-    right: 0;
-    top: calc(100% + 6px);
-    z-index: 10;
-
-    .k2-chip,
-    .k2-btn {
-        justify-content: flex-start;
-        text-align: left;
-    }
-}
-
-// The chat picker of a task opens past the edge of the To do panel
-.k2dashboard .panel.k2-todo {
-    overflow: visible;
-}
-
-// Shown on hover in the top right corner of a card, over the end of the title, so it takes no row of its own
+// The workflow button is revealed when its PR card is active.
 .k2dashboard .panel-item {
     position: relative;
-}
-.k2dashboard .panel-item > .k2-add-to-plan,
-.k2dashboard .panel-item > .k2-item-actions {
-    background: var(--bgColor-default, #ffffff);
-    border-radius: 6px;
-    float: none;
-    margin: 0;
-    padding: 2px 6px;
-    position: absolute;
-    right: 6px;
-    top: 6px;
-    z-index: 1;
-}
-.k2dashboard .panel-item > .k2-item-actions {
-    opacity: 0;
 
-    .k2-add-to-plan {
-        margin: 0 0 0 6px;
+    > .k2-item-actions {
+        opacity: 0;
+        position: absolute;
+        right: 6px;
+        top: 6px;
+        z-index: 1;
+    }
+
+    &:hover > .k2-item-actions,
+    &:focus-within > .k2-item-actions {
+        opacity: 1;
     }
 }
-.k2dashboard .panel-item:hover > .k2-item-actions,
-.k2dashboard .panel-item > .k2-item-actions:focus-within {
-    opacity: 1;
+
+@media (hover: none) {
+    .k2dashboard .panel-item > .k2-item-actions {
+        opacity: 1;
+    }
 }
 
-// Where a dragged card will land when it is over the to-do list or another priority column
+// Highlight a priority column when it can receive the dragged issue.
 .k2dashboard .k2-drop-target > .panel {
     outline: 2px dashed var(--borderColor-accent-emphasis, #0969da);
     outline-offset: -2px;
-}
-
-// A hidden to-do list leaves an empty drop zone, which must not hold a gap open
-.k2-sortable-panel:has(> .k2-todo-drop:empty) {
-    display: none;
-}
-
-.k2-panel-overlay.k2-in-plan {
-    color: var(--fgColor-muted, #59636e);
-    cursor: not-allowed;
 }
 
 .k2-panel-overlay {
@@ -258,16 +162,9 @@ $color-dark-yellow: #daa520;
 }
 
 .k2-search {
-    background: var(--bgColor-default, #ffffff);
-    border: 1px solid var(--borderColor-default, #d1d9e0);
-    border-radius: 8px;
-    box-sizing: border-box;
-    color: var(--fgColor-default, #1f2328);
     flex: 0 1 220px;
-    font-size: 14px;
-    font-weight: 400;
-    min-height: 32px;
-    padding: 0 10px;
+    max-width: 100%;
+    min-width: 0;
 }
 
 .k2-layout {
@@ -299,8 +196,8 @@ $color-dark-yellow: #daa520;
     flex: 1 1 270px;
     min-width: 0;
 
-    // A minimized column shrinks to a strip so the other columns get its width
-    &:has(.k2-collapsed) {
+    // Columns with a vertical collapsed header can give their width to adjacent columns.
+    &:has(.k2-collapsed:not(.k2-heading-disclosure)) {
         flex: 0 0 auto;
     }
 }
@@ -329,7 +226,7 @@ $color-dark-yellow: #daa520;
     background: var(--bgColor-default, #ffffff);
     border: 1px solid var(--borderColor-default, #d1d9e0);
     border-radius: 8px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    box-shadow: var(--shadow-floating-small, 0 8px 24px #1f232826);
     color: var(--fgColor-default, #1f2328);
     cursor: grabbing;
     display: inline-block;
@@ -346,143 +243,34 @@ $color-dark-yellow: #daa520;
 
 .k2-drag-overlay {
     border-radius: 8px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    box-shadow: var(--shadow-floating-small, 0 8px 24px #1f232826);
 
     .panel-item {
         margin: 0;
     }
 }
 
-.passwordform.k2-passwordform {
+.k2-passwordform {
     max-width: 480px;
-    padding: 0 24px;
-}
-
-.k2-login-shell {
-    --k2-ds-accent: #03d47c;
-    --k2-ds-app-bg: #fcfbf9;
-    --k2-ds-card-bg: #f8f4f0;
-    --k2-ds-border: #e6e1da;
-    --k2-ds-border-focus: #03d47c;
-    --k2-ds-button: #e6e1da;
-    --k2-ds-button-hover: #d8d1c7;
-    --k2-ds-button-pressed: #c7bfb3;
-    --k2-ds-danger: #f25730;
-    --k2-ds-danger-bg: #fff2ec;
-    --k2-ds-foreground: #002e22;
-    --k2-ds-heading: #002e22;
-    --k2-ds-muted: #76847e;
-    --k2-ds-shadow: 0px 4px 12px 0px rgba(2, 18, 4, 0.06);
-    color: var(--k2-ds-foreground);
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-}
-
-.k2-login-hero {
-    display: flex;
-    justify-content: center;
-}
-
-.k2-login-card-label {
-    color: var(--k2-ds-muted);
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-}
-
-.k2-login-card-copy,
-.k2-login-unavailable {
-    color: var(--k2-ds-muted);
-    font-size: 15px;
-    line-height: 1.6;
+    padding: 48px 16px;
 }
 
 .k2-login-card {
-    background: var(--k2-ds-card-bg);
-    border: 1px solid var(--k2-ds-border);
-    border-radius: 16px;
-    box-shadow: var(--k2-ds-shadow);
+    background: var(--bgColor-default, #fff);
+    border: 1px solid var(--borderColor-default, #d1d9e0);
+    border-radius: var(--borderRadius-medium, 6px);
+    display: grid;
+    gap: 16px;
     padding: 24px;
-    width: 100%;
-}
 
-.k2-login-card-header {
-    align-items: center;
-    display: flex;
-    gap: 14px;
-}
+    h1 {
+        font-size: 24px;
+        font-weight: 600;
+    }
 
-.k2-login-illustration {
-    display: flex;
-    height: 52px;
-    width: 52px;
-}
-
-.k2-login-illustration svg {
-    height: 100%;
-    width: 100%;
-}
-
-.k2-login-card h2 {
-    color: var(--k2-ds-heading);
-    font-size: 24px;
-    font-weight: 800;
-    letter-spacing: -0.02em;
-    margin: 2px 0 0;
-}
-
-.k2-login-error {
-    margin: 22px 0 0;
-}
-
-.k2-login-card-copy {
-    margin: 24px 0;
-}
-
-.k2-login-unavailable {
-    background: var(--k2-ds-danger-bg);
-    border: 1px solid var(--k2-ds-danger);
-    border-radius: 12px;
-    color: var(--k2-ds-danger);
-    margin: -8px 0 18px;
-    padding: 10px 12px;
-}
-
-.k2-login-button.btn.btn-primary {
-    align-items: center;
-    background: var(--k2-ds-button) !important;
-    border: 0;
-    border-radius: 999px;
-    color: var(--k2-ds-foreground) !important;
-    display: flex;
-    font-size: 15px;
-    font-weight: 700;
-    justify-content: center;
-    padding: 14px 18px;
-    width: 100%;
-}
-
-.k2-login-button.btn.btn-primary:hover:not(:disabled) {
-    background: var(--k2-ds-button-hover) !important;
-}
-
-.k2-login-button.btn.btn-primary:active:not(:disabled) {
-    background: var(--k2-ds-button-pressed) !important;
-}
-
-.k2-login-button.btn.btn-primary:focus-visible {
-    box-shadow: 0 0 0 3px rgba(3, 212, 124, 0.28);
-    outline: none;
-}
-
-.k2-login-button.btn.btn-primary:disabled {
-    box-shadow: none;
-}
-
-@media (max-width: 560px) {
-    .passwordform.k2-passwordform {
-        max-width: calc(100vw - 32px);
-        padding: 0;
+    p {
+        color: var(--fgColor-muted, #59636e);
+        margin: 0;
     }
 }
 
@@ -676,111 +464,73 @@ $color-dark-yellow: #daa520;
     }
 }
 .k2dashboard .panel {
-    background: var(--bgColor-muted, #f6f8fa);
-    border: 1px solid var(--borderColor-default, #{$color-neutral-light});
-    border-radius: 12px;
+    background: var(--bgColor-default, #fff);
+    border: 1px solid var(--borderColor-default, #d1d9e0);
+    border-radius: var(--borderRadius-medium, 6px);
     overflow: hidden;
     padding-bottom: 8px;
 
     &.k2-column {
+        background: var(--bgColor-inset, #f6f8fa);
         display: flex;
         flex-direction: column;
-        gap: 10px;
-        padding: 14px;
-
-        &:has(> .k2-collapsed) {
-            padding: 14px 10px;
-        }
-
-        // A long column scrolls inside itself so the columns beside it stay in view
+        gap: 8px;
         max-height: max(480px, calc(100vh - 140px));
         overflow-y: auto;
+        padding: 0 8px 8px;
+
+        &:has(> .k2-collapsed:not(.k2-heading-disclosure)) {
+            padding: 8px;
+        }
+
+        &:has(> .k2-heading-disclosure.k2-collapsed) {
+            padding: 0;
+        }
 
         > .panel-title:not(.k2-collapsed) {
-            background: var(--bgColor-muted, #f6f8fa);
-            // Covers the top padding of the column too, so cards do not show above the header while scrolling
-            margin: -14px 0 0;
-            padding: 14px 0 0;
+            background: var(--bgColor-inset, #f6f8fa);
+            border-bottom-color: transparent;
+            margin: 0 -8px;
+            padding: 8px 12px;
             position: sticky;
-            top: -14px;
+            top: 0;
             z-index: 2;
         }
 
-        .panel-title {
-            padding: 0;
-        }
-        .k2-open-all {
-            font-size: 13px;
-            min-height: 28px;
-            padding: 0 10px;
-        }
         .panel-item {
             display: flex;
             flex-direction: column;
             gap: 8px;
             margin: 0;
         }
+
         .k2-issue-tags {
             margin-top: 0;
         }
-    }
 
-    // The review list is one surface with divided rows instead of cards
-    &.k2-rows {
-        padding: 0;
-
-        .panel-item {
-            align-items: center;
-            background: none;
-            border: none;
-            border-bottom: 1px solid var(--borderColor-muted, #{$color-neutral-light});
-            border-radius: 0;
-            gap: 8px 16px;
-            margin: 0;
-            padding: 10px 16px;
-
-            &:last-child {
-                border-bottom: none;
-            }
-        }
-        .panel-item-meta {
-            column-gap: 16px;
-            margin-top: 0;
-        }
-        .k2-pr-info {
-            flex: 0 0 250px;
-            text-align: right;
-        }
-    }
-
-    &.hourly,
-    &.daily,
-    &.weekly,
-    &.monthly {
-        .label {
+        .k2-priority-label {
             display: none;
         }
+    }
 
-        // The priority color sits on the count of the column
-        .k2-title-count {
-            border-radius: 22px;
-            color: $color-white;
-            font-size: 12px;
-            font-weight: 700;
-            padding: 2px 8px;
-        }
-    }
     &.hourly .k2-title-count {
-        background-color: $color-alert;
+        background: var(--bgColor-danger-muted, #ffebe9);
+        color: var(--fgColor-danger, #d1242f);
     }
+
     &.daily .k2-title-count {
-        background-color: $color-orange;
+        background: var(--bgColor-severe-muted, #fff1e5);
+        color: var(--fgColor-severe, #bc4c00);
     }
+
     &.weekly .k2-title-count {
-        background-color: $color-green;
+        background: var(--bgColor-success-muted, #dafbe1);
+        color: var(--fgColor-success, #1a7f37);
     }
+
     &.monthly .k2-title-count {
-        background-color: $color-purple;
+        background: var(--bgColor-done-muted, #fbefff);
+        color: var(--fgColor-done, #8250df);
     }
 }
 // The pill shape matches GitHub's own label, which some GitHub pages no longer style
@@ -848,9 +598,8 @@ $color-dark-yellow: #daa520;
         margin: 0;
     }
     .k2-title-count {
-        color: var(--fgColor-muted, #59636e);
-        font-weight: 400;
-        margin-left: 6px;
+        margin-left: 8px;
+        vertical-align: 1px;
     }
     .k2-title-options {
         display: flex;
@@ -884,6 +633,9 @@ $color-dark-yellow: #daa520;
         justify-content: flex-end;
         margin-left: auto;
     }
+    .k2-title-actions:empty {
+        display: none;
+    }
     &.k2-collapsed .k2-title-actions {
         margin-left: 0;
     }
@@ -907,47 +659,36 @@ $color-dark-yellow: #daa520;
             flex: 1 1 320px;
         }
     }
-    &.k2-section-head .k2-open-all,
-    .k2-column > & .k2-open-all {
-        background: var(--bgColor-default, #ffffff);
-        border: 1px solid var(--borderColor-default, #d1d9e0);
-        border-radius: 8px;
-        box-shadow: none;
-        color: var(--fgColor-default, #1f2328);
-        font-size: 14px;
-        font-weight: 400;
-        min-height: 32px;
-        padding: 0 10px;
-    }
+}
+
+.k2dashboard .panel > .panel-title {
+    background: var(--bgColor-muted, #f6f8fa);
+    border-bottom: 1px solid var(--borderColor-muted, #d1d9e0);
+    padding: 8px 12px;
 }
 
 .panel-title-checkbox {
-    display: inline-block;
+    align-items: center;
+    display: inline-flex;
     font-size: 12px;
     font-weight: normal;
-    margin-right: ($gutter * 2);
+    gap: 6px;
+    margin-right: 12px;
     white-space: nowrap;
 
     input[type='checkbox'] {
-        margin-right: 4px;
-        vertical-align: middle;
+        margin: 0;
     }
 }
 
-.pr-issue-group {
-    margin-top: 12px;
-}
-
-// One muted line per group: the PR cards below it carry the detail
 .pr-issue-group-title {
-    align-items: baseline;
+    align-items: center;
     color: var(--fgColor-muted, #59636e);
     display: flex;
     font-size: 12px;
     font-weight: 400;
     gap: 6px;
     margin: 0;
-    padding: 0 12px;
 
     .pr-issue-group-issue {
         align-items: baseline;
@@ -966,9 +707,6 @@ $color-dark-yellow: #daa520;
         text-overflow: ellipsis;
         white-space: nowrap;
     }
-    .pr-issue-group + & {
-        margin-top: 12px;
-    }
 }
 
 .panel-title-actions,
@@ -985,18 +723,14 @@ $color-dark-yellow: #daa520;
 .k2dashboard .panel-item {
     background: var(--bgColor-default, #{$color-white});
     border: 1px solid var(--borderColor-muted, #{$color-neutral-light});
-    border-radius: 8px;
-    // flow-root keeps the floated assignee avatars inside the card
-    display: flow-root;
+    border-radius: var(--borderRadius-medium, 6px);
     margin: 8px 8px 0;
     padding: 10px 12px;
-    .AvatarStack {
-        display: inline-block !important;
-        float: right !important;
-        top: 0;
-    }
     &.reviewed {
-        opacity: 0.55;
+        .issue,
+        .k2-item-icon {
+            color: var(--fgColor-muted, #59636e);
+        }
     }
     // Title on the left, state on the right. The 340px basis makes the state wrap under the title in the side column
     &.k2-pr {
@@ -1012,6 +746,14 @@ $color-dark-yellow: #daa520;
         .panel-item-meta {
             margin-top: 4px;
         }
+    }
+}
+
+.k2dashboard .k2-column:is(.daily, .weekly, .monthly) .panel-item {
+    font-size: 12px;
+
+    .k2-issue-tags :is(.k2-status, .k2-tag, [data-component='Label']) {
+        font-size: 11px;
     }
 }
 
@@ -1031,17 +773,156 @@ $color-dark-yellow: #daa520;
 }
 
 .k2dashboard .issue {
+    align-items: baseline;
     color: var(--fgColor-default, #1f2328);
-    font-weight: 500;
-    line-height: 1.35;
+    display: flex;
+    font-weight: 600;
+    gap: 8px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
 
     &:hover {
         color: var(--fgColor-accent, #0969da);
-        text-decoration: none;
     }
-    // Only show the alert icon if the item is overdue
-    &.overdue .octicon-alert {
-        display: inline;
+
+    &.overdue .k2-item-icon {
+        color: var(--fgColor-danger, #d1242f);
+    }
+
+    .k2-item-name > [data-component='Label'] {
+        margin-inline-end: 4px;
+    }
+}
+
+.k2-item-icon {
+    align-self: flex-start;
+    color: var(--fgColor-open, var(--fgColor-success, #1a7f37));
+    flex: none;
+    margin-top: 2px;
+
+    &.k2-draft-icon {
+        color: var(--fgColor-muted, #59636e);
+    }
+}
+
+.k2dashboard .panel.k2-pr-table-panel {
+    padding: 0;
+}
+
+.k2-pr-table-scroll {
+    overflow-x: auto;
+
+    &:focus-visible {
+        outline-offset: -2px;
+    }
+}
+
+.k2-pr-table {
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 12px;
+    min-width: 850px;
+    table-layout: fixed;
+    width: 100%;
+
+    th,
+    td {
+        box-sizing: border-box;
+        padding: 8px 12px;
+        text-align: left;
+        vertical-align: middle;
+    }
+
+    th {
+        background: var(--bgColor-muted, #f6f8fa);
+        color: var(--fgColor-muted, #59636e);
+        font-weight: 600;
+    }
+
+    td {
+        border-top: 1px solid var(--borderColor-muted, #d1d9e0);
+        color: var(--fgColor-muted, #59636e);
+    }
+
+    tbody tr:not(.k2-pr-group-row) {
+        cursor: grab;
+
+        &:hover:not(.k2-placeholder) {
+            background: var(--bgColor-muted, #f6f8fa);
+        }
+    }
+
+    .k2-pr-title .issue {
+        font-size: 13px;
+        font-weight: 500;
+    }
+
+    .k2-pr-title.reviewed {
+        .issue,
+        .k2-item-icon {
+            color: var(--fgColor-muted, #59636e);
+        }
+    }
+
+    .k2-pr-flags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin: 4px 0 0 24px;
+    }
+
+    .k2-status {
+        margin-right: 0;
+        overflow-wrap: anywhere;
+        white-space: normal;
+
+        &::before {
+            flex: none;
+        }
+    }
+
+    .k2-pr-checks {
+        width: 140px;
+    }
+
+    .k2-pr-status {
+        width: 154px;
+    }
+
+    .k2-pr-count {
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+        width: 90px;
+    }
+
+    .k2-pr-updated {
+        width: 126px;
+    }
+
+    .k2-pr-actions {
+        width: 52px;
+    }
+
+    .k2-workflow-menu {
+        margin: 0;
+    }
+}
+
+.your-pull-requests .k2-pr-table {
+    font-size: 11px;
+
+    .k2-pr-title .issue {
+        font-size: 12px;
+    }
+
+    .k2-status,
+    .k2-pr-flags [data-component='Label'] {
+        font-size: 11px;
+    }
+
+    .k2-pr-group-row th {
+        border-top: 1px solid var(--borderColor-muted, #d1d9e0);
+        padding-block: 4px;
     }
 }
 
@@ -1084,65 +965,20 @@ $color-dark-yellow: #daa520;
     }
 }
 
-.k2-tag {
-    border: 1px solid var(--borderColor-default, #d0d7de);
-    border-radius: 10px;
-    color: var(--fgColor-default, #1f2328);
-    font-size: 12px;
-    line-height: 18px;
-    padding: 0 7px;
-    white-space: nowrap;
-}
-
 .k2-tag-button {
     cursor: pointer;
     font-family: inherit;
 
-    &.k2-tag {
-        background: none;
-    }
     &.k2-status {
         background: none;
         border: none;
         padding: 0;
     }
-    &:hover {
+
+    &:hover,
+    &[aria-pressed='true'].k2-status {
         text-decoration: underline;
     }
-    &.k2-tag[aria-pressed='true'] {
-        background: var(--bgColor-success-muted, #dafbe1);
-        border-color: var(--borderColor-success-muted, #4ac26b);
-        color: var(--fgColor-success, #1a7f37);
-    }
-    &.k2-status[aria-pressed='true'] {
-        text-decoration: underline;
-    }
-}
-
-.k2-minimize {
-    align-items: center;
-    background: none;
-    border: none;
-    border-radius: 6px;
-    color: var(--fgColor-muted, #59636e);
-    cursor: pointer;
-    display: flex;
-    flex: none;
-    height: 28px;
-    justify-content: center;
-    padding: 0;
-    width: 28px;
-
-    &:hover {
-        background: var(--bgColor-neutral-muted, rgba(129, 139, 152, 0.12));
-        color: var(--fgColor-default, #1f2328);
-    }
-}
-
-// Columns close sideways and every other panel closes upwards, so the icon turns to match
-.k2-side .k2-minimize:not(.k2-table-toggle) svg,
-.k2-section-head .k2-minimize:not(.k2-table-toggle) svg {
-    transform: rotate(90deg);
 }
 
 // The rows of a panel are siblings of its title, and for a section the panel itself is
@@ -1168,7 +1004,23 @@ $color-dark-yellow: #daa520;
 }
 
 .k2dashboard .k2-column {
-    > .panel-title.k2-collapsed {
+    > .panel-title.k2-heading-disclosure {
+        .k2-column-grip {
+            align-items: center;
+            color: var(--fgColor-muted, #59636e);
+            cursor: grab;
+            display: flex;
+            flex: none;
+            height: 28px;
+        }
+
+        &.k2-collapsed {
+            border-bottom: 0;
+            cursor: default;
+        }
+    }
+
+    > .panel-title.k2-collapsed:not(.k2-heading-disclosure) {
         flex-direction: column;
         gap: 10px;
         padding: 0;
@@ -1220,29 +1072,11 @@ $color-dark-yellow: #daa520;
             flex: 1 1 340px;
             min-width: 0;
 
-            &.k2-table {
+            &.k2-table,
+            &.k2-assigned-prs {
                 flex-basis: 100%;
             }
         }
-    }
-}
-
-// A minimized column is a narrow upright strip with no room for a word, so it shows the icon instead
-.k2-hide-toggle svg {
-    display: none;
-}
-.k2dashboard .k2-main:not(.k2-table) .k2-column > .panel-title.k2-collapsed .k2-hide-toggle {
-    background: none;
-    border: none;
-    box-shadow: none;
-    color: var(--fgColor-muted, #59636e);
-    padding: 0;
-
-    .k2-hide-text {
-        display: none;
-    }
-    svg {
-        display: block;
     }
 }
 
@@ -1258,9 +1092,9 @@ $color-dark-yellow: #daa520;
 }
 
 .k2dashboard .k2-table-toggle[aria-pressed='true'] {
-    background: var(--bgColor-success-muted, #dafbe1);
-    border-color: var(--borderColor-success-muted, #4ac26b);
-    color: var(--fgColor-success, #1a7f37);
+    background: var(--bgColor-accent-muted, #ddf4ff);
+    border-color: var(--borderColor-accent-muted, #54aeff);
+    color: var(--fgColor-accent, #0969da);
 }
 
 $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
@@ -1278,12 +1112,13 @@ $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
         max-height: none;
     }
 
-    .panel:not(.k2-rows),
-    .panel.k2-column {
+    .panel {
+        background: var(--bgColor-default, #fff);
         gap: 0;
-        padding: 0 0 4px;
+        overflow-x: auto;
+        padding: 0;
     }
-    .panel:not(.k2-rows) > .panel-title,
+    .panel > .panel-title,
     .panel.k2-column > .panel-title:not(.k2-collapsed),
     .k2-column > .panel-title.k2-collapsed {
         flex-direction: row;
@@ -1291,45 +1126,42 @@ $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
         padding: 10px 14px;
         top: 0;
     }
-    .k2-column > .panel-title.k2-collapsed .k2-title-main {
+    .k2-column > .panel-title.k2-collapsed:not(.k2-heading-disclosure) .k2-title-main {
         flex: 1;
     }
-    .k2-column > .panel-title.k2-collapsed .k2-title-text {
+    .k2-column > .panel-title.k2-collapsed:not(.k2-heading-disclosure) .k2-title-text {
         display: block;
         writing-mode: horizontal-tb;
     }
-    .k2-column > .panel-title.k2-collapsed .k2-title-count {
+    .k2-column > .panel-title.k2-collapsed:not(.k2-heading-disclosure) .k2-title-count {
         margin-left: 6px;
-    }
-    .k2-minimize:not(.k2-table-toggle) svg {
-        transform: rotate(90deg);
     }
 
     .k2-table-head,
-    .panel:not(.k2-rows) .panel-item,
-    .panel.k2-column .panel-item {
+    .panel .panel-item {
         align-items: center;
         column-gap: 12px;
         display: grid;
         grid-template-columns: $k2-issue-columns;
-        padding: 7px 14px;
-    }
-    .waq .k2-table-head,
-    .waq .panel-item {
-        grid-template-columns: $k2-issue-columns 64px;
+        min-width: 720px;
+        padding: 8px 12px;
     }
     .k2-table-head {
+        background: var(--bgColor-muted, #f6f8fa);
         color: var(--fgColor-muted, #59636e);
         font-size: 12px;
         font-weight: 600;
     }
-    .panel:not(.k2-rows) .panel-item,
-    .panel.k2-column .panel-item {
+    .panel .panel-item {
         background: none;
         border: none;
         border-radius: 0;
-        border-top: 1px solid var(--borderColor-muted, #{$color-neutral-light});
+        border-top: 1px solid var(--borderColor-muted, #d1d9e0);
         margin: 0;
+
+        &:hover {
+            background: var(--bgColor-muted, #f6f8fa);
+        }
     }
 
     .panel-item > .issue {
@@ -1362,43 +1194,6 @@ $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
     .k2-cell-owner {
         grid-column: 6;
     }
-    .panel-item .AvatarStack {
-        float: none !important;
-        grid-column: 7;
-        grid-row: 1;
-        justify-self: end;
-        margin: 0 !important;
-        top: 0;
-    }
-
-    // PRs keep one line: title on the left, state and counts in fixed widths on the right
-    .panel:not(.k2-rows) .panel-item.k2-pr {
-        display: flex;
-        flex-wrap: nowrap;
-        gap: 12px;
-
-        .issue {
-            flex: 1 1 0;
-        }
-        .panel-item-meta {
-            column-gap: 12px;
-            flex: none;
-            flex-wrap: nowrap;
-            margin: 0;
-        }
-        .github-actions-status {
-            width: 120px;
-        }
-        .mergeable-state {
-            width: 150px;
-        }
-        .comments {
-            width: 96px;
-        }
-        .age {
-            width: 150px;
-        }
-    }
 }
 
 // Add some padding when we put issues in a box-row
@@ -1426,32 +1221,33 @@ $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
 }
 
 .github-actions-status {
-    color: $color-orange;
+    color: var(--fgColor-attention, #9a6700);
 
     &.success {
-        color: $color-darker-green;
+        color: var(--fgColor-success, #1a7f37);
     }
     &.failure {
-        color: $color-alert;
+        color: var(--fgColor-danger, #d1242f);
     }
     &.unknown {
-        color: $color-neutral;
+        color: var(--fgColor-muted, #59636e);
     }
 }
 
 .mergeable-state {
-    color: $color-dark-yellow;
+    color: var(--fgColor-attention, #9a6700);
 
-    &.CONFLICTING {
-        color: $color-alert;
+    &.CONFLICTING,
+    &.CHANGES_REQUESTED {
+        color: var(--fgColor-danger, #d1242f);
     }
 
     &.MERGEABLE:not(.CHANGES_REQUESTED):not(.REVIEW_REQUIRED) {
-        color: $color-darker-green;
+        color: var(--fgColor-success, #1a7f37);
     }
 
     &.DRAFT {
-        color: $color-neutral;
+        color: var(--fgColor-muted, #59636e);
     }
 }
 
@@ -1707,40 +1503,11 @@ $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
         color: rgb(230, 237, 243);
     }
 
-    .k2-login-shell {
-        --k2-ds-app-bg: #061b09;
-        --k2-ds-card-bg: #072419;
-        --k2-ds-border: #1a3d32;
-        --k2-ds-button: #1a3d32;
-        --k2-ds-button-hover: #224f41;
-        --k2-ds-button-pressed: #2a604f;
-        --k2-ds-danger-bg: #2b160d;
-        --k2-ds-foreground: #e7ece9;
-        --k2-ds-heading: #e7ece9;
-        --k2-ds-muted: #afbbb0;
-        --k2-ds-shadow: 0px 4px 12px 0px rgba(2, 18, 4, 0.24);
-    }
 }
 
 [data-color-mode='light'] {
     .issue-filter {
         color: rgb(153, 153, 153);
-    }
-}
-
-[data-color-mode='dark'] {
-    .k2-login-shell {
-        --k2-ds-app-bg: #061b09;
-        --k2-ds-card-bg: #072419;
-        --k2-ds-border: #1a3d32;
-        --k2-ds-button: #1a3d32;
-        --k2-ds-button-hover: #224f41;
-        --k2-ds-button-pressed: #2a604f;
-        --k2-ds-danger-bg: #2b160d;
-        --k2-ds-foreground: #e7ece9;
-        --k2-ds-heading: #e7ece9;
-        --k2-ds-muted: #afbbb0;
-        --k2-ds-shadow: 0px 4px 12px 0px rgba(2, 18, 4, 0.24);
     }
 }
 
@@ -1859,17 +1626,19 @@ $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
 }
 
 .k2-workflow-menu-button {
-    background: transparent;
-    border: 1px solid $color-neutral-light;
-    border-radius: 3px;
+    background: var(--button-default-bgColor-rest, #f6f8fa);
+    border: 1px solid var(--button-default-borderColor-rest, #d1d9e0);
+    border-radius: var(--borderRadius-medium, 6px);
+    color: var(--fgColor-muted, #59636e);
     cursor: pointer;
-    font-size: 11px;
-    line-height: 1;
-    padding: 1px 5px;
-    color: inherit;
+    display: inline-grid;
+    height: 28px;
+    padding: 0;
+    place-items: center;
+    width: 28px;
 
     &:hover:not(:disabled) {
-        background: $color-neutral-lighter;
+        background: var(--button-default-bgColor-hover, #eff2f5);
     }
 
     &:disabled {
@@ -1914,10 +1683,24 @@ $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
 }
 
 .k2-workflow-menu-panel--floating {
+    background: var(--overlay-bgColor, #fff);
+    border: 1px solid var(--borderColor-default, #d1d9e0);
+    border-radius: var(--borderRadius-medium, 6px);
+    box-shadow: var(--shadow-floating-small, 0 8px 24px #1f232826);
+    color: var(--fgColor-default, #1f2328);
     position: fixed;
     top: 0;
     right: 0;
     z-index: 1000;
+
+    .k2-workflow-menu-note {
+        border-color: var(--borderColor-muted, #d1d9e0);
+        color: var(--fgColor-muted, #59636e);
+    }
+
+    .k2-workflow-menu-item:hover {
+        background: var(--control-transparent-bgColor-hover, #f6f8fa);
+    }
 }
 
 .k2-workflow-menu-note {
@@ -2052,605 +1835,4 @@ body.k2-page-active {
 
 body:not(.k2-page-active) .k2-dashboard-host {
     display: none;
-}
-
-// The to-do list at the top of the dashboard. Colors come from GitHub's theme variables so it follows dark mode.
-.k2-todo {
-    // The chat picker opens below a task and may reach past the panel, so the panel doesn't clip what overflows
-    // it, and its title keeps the panel's rounded corners on its own
-    overflow: visible;
-
-    > .panel-title {
-        border-radius: 8px 8px 0 0;
-    }
-
-    .k2-todo-actions {
-        align-items: center;
-        display: flex;
-        font-weight: normal;
-        gap: ($gutter * 2);
-    }
-
-    .k2-todo-progress {
-        color: var(--fgColor-muted, #656d76);
-        font-weight: normal;
-        margin-left: $gutter;
-    }
-
-    .k2-todo-quiet {
-        color: var(--fgColor-muted, #656d76);
-        font-size: 13px;
-
-        &[aria-expanded='true'] {
-            color: var(--fgColor-default, #1f2328);
-        }
-    }
-
-    // The list, with the 10am preview beside it when there is room and below it when there isn't
-    .k2-todo-columns {
-        align-items: flex-start;
-        display: flex;
-        flex-wrap: wrap;
-        gap: ($gutter * 3);
-    }
-
-    .k2-todo-main {
-        flex: 999 1 520px;
-        min-width: 0;
-    }
-
-    .k2-todo-empty {
-        border: 1px dashed var(--borderColor-default, #d0d7de);
-        border-radius: 8px;
-        color: var(--fgColor-muted, #656d76);
-        margin: 0;
-        padding: ($gutter * 4) ($gutter * 2);
-        text-align: center;
-    }
-
-    .k2-todo-shortcuts {
-        background: var(--bgColor-muted, #f6f8fa);
-        border: 1px solid var(--borderColor-muted, #d8dee4);
-        border-radius: 8px;
-        color: var(--fgColor-muted, #656d76);
-        display: grid;
-        font-size: 12px;
-        gap: 6px ($gutter * 3);
-        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-        list-style: none;
-        margin: ($gutter * 2) 0 0;
-        padding: ($gutter * 2);
-
-        kbd {
-            color: var(--fgColor-default, #1f2328);
-            font-size: 11px;
-        }
-    }
-
-    .k2-todo-body {
-        padding: ($gutter * 2);
-    }
-
-    .k2-todo-guide {
-        background: var(--bgColor-muted, #f6f8fa);
-        border: 1px solid var(--borderColor-default, #d0d7de);
-        border-radius: 6px;
-        margin-bottom: ($gutter * 2);
-        padding: ($gutter * 2);
-
-        h4 {
-            font-size: 14px;
-            margin: 0 0 $gutter;
-        }
-
-        // The four steps sit side by side as cards
-        > ol {
-            display: grid;
-            font-size: 13px;
-            gap: ($gutter * 2) ($gutter * 3);
-            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-            list-style: none;
-            margin: 0 0 ($gutter * 2);
-            padding: 0;
-        }
-
-        ol ol {
-            margin: 0;
-            padding-left: 20px;
-        }
-
-        ol ol li {
-            margin-top: $gutter;
-        }
-
-        code {
-            white-space: nowrap;
-        }
-
-        .k2-todo-guide-command {
-            display: block;
-            margin: 4px 0;
-            overflow-wrap: anywhere;
-            white-space: normal;
-        }
-
-        .k2-todo-guide-ok {
-            color: var(--fgColor-success, #1a7f37);
-            margin: 4px 0 0;
-        }
-
-        .k2-todo-guide-steps {
-            margin: 4px 0 0;
-        }
-
-        .k2-todo-guide-copied,
-        .k2-todo-guide-hint {
-            color: var(--fgColor-muted, #656d76);
-            font-size: 12px;
-        }
-
-        .k2-todo-guide-hint {
-            margin-left: $gutter;
-        }
-    }
-
-    .k2-todo-preview {
-        background: var(--bgColor-muted, #f6f8fa);
-        border: 1px solid var(--borderColor-default, #d0d7de);
-        border-radius: 8px;
-        box-sizing: border-box;
-        display: flex;
-        flex: 1 1 380px;
-        flex-direction: column;
-        gap: ($gutter * 2);
-        min-width: 0;
-        padding: ($gutter * 2);
-
-        h4 {
-            font-size: 14px;
-            margin: 0;
-
-            span {
-                color: var(--fgColor-muted, #656d76);
-                font-weight: normal;
-            }
-        }
-
-        .k2-todo-preview-plan {
-            overflow-wrap: anywhere;
-
-            ul {
-                margin: 2px 0 $gutter;
-                padding-left: 20px;
-            }
-        }
-
-        .k2-todo-preview-help {
-            color: var(--fgColor-muted, #656d76);
-            font-size: 12px;
-            margin: 0;
-        }
-
-        .k2-todo-preview-actions {
-            display: flex;
-            gap: $gutter;
-
-            .btn {
-                flex: 1 1 0;
-                min-width: 0;
-            }
-        }
-
-        .k2-todo-preview-status {
-            font-size: 12px;
-
-            &.sent {
-                color: var(--fgColor-success, #1a7f37);
-            }
-
-            &.error {
-                color: var(--fgColor-danger, #d1242f);
-            }
-        }
-    }
-
-    .k2-todo-items {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-    }
-
-    // Built off screen for a moment, as the picture the browser shows under the cursor while dragging
-    .k2-todo-drag-image {
-        background: var(--bgColor-default, #fff);
-        border-radius: 6px;
-        left: -10000px;
-        position: absolute;
-        top: 0;
-    }
-
-    .k2-todo-item {
-        align-items: flex-start;
-        border-bottom: 1px solid var(--borderColor-muted, #d8dee4);
-        border-radius: 6px;
-        display: flex;
-        gap: $gutter;
-        padding: 6px 4px;
-
-        &:hover {
-            background: var(--bgColor-muted, #f6f8fa);
-        }
-
-        &[data-indent='1'] {
-            margin-left: 28px;
-        }
-
-        &[data-indent='2'] {
-            margin-left: 56px;
-        }
-
-        &[data-indent='3'] {
-            margin-left: 84px;
-        }
-
-        // A section heading has no checkbox, so its name lines up with the checkboxes of the tasks below it
-        &.heading {
-            border-bottom: none;
-            margin-top: $gutter;
-            padding-bottom: 0;
-
-            .k2-todo-text {
-                color: var(--fgColor-muted, #656d76);
-                font-size: 12px;
-                font-weight: 600;
-            }
-        }
-
-        &.done .k2-todo-text {
-            color: var(--fgColor-muted, #656d76);
-            text-decoration: line-through;
-        }
-
-        // Selected rows can be dragged from anywhere, to move them together
-        &.selected,
-        &.selected:hover {
-            background: var(--bgColor-accent-muted, #ddf4ff);
-            cursor: grab;
-
-            .k2-todo-text {
-                cursor: grab;
-            }
-        }
-
-        // The item being dragged and its sub-items, which move with it
-        &.dragging {
-            opacity: 0.4;
-        }
-
-        &.drop-before {
-            box-shadow: inset 0 2px 0 var(--fgColor-accent, #0969da);
-        }
-
-        &.drop-after {
-            box-shadow: inset 0 -2px 0 var(--fgColor-accent, #0969da);
-        }
-
-        input[type='checkbox'] {
-            cursor: pointer;
-            flex: none;
-            margin: 4px 0 0;
-        }
-    }
-
-    .k2-todo-item {
-        position: relative;
-    }
-
-    // While whole rows are selected, the text selection the browser keeps in the first row is hidden
-    .k2-todo-items.selecting-rows {
-        caret-color: transparent;
-
-        ::selection {
-            background: transparent;
-        }
-    }
-
-    .k2-todo-handle,
-    .k2-todo-delete,
-    .k2-todo-link-chat {
-        color: var(--fgColor-muted, #656d76);
-        opacity: 0;
-        user-select: none;
-    }
-
-    .k2-todo-handle {
-        opacity: 0.45;
-    }
-
-    .k2-todo-handle {
-        cursor: grab;
-        font-size: 11px;
-        padding-top: 3px;
-        width: 10px;
-    }
-
-    .k2-todo-delete {
-        background: none;
-        border: none;
-        cursor: pointer;
-        font-size: 15px;
-        line-height: 1;
-        padding: 2px 4px;
-    }
-
-    .k2-todo-item:hover,
-    .k2-todo-item:focus-within {
-        .k2-todo-handle,
-        .k2-todo-delete,
-        .k2-todo-link-chat,
-        .k2-todo-priority.unset {
-            opacity: 1;
-        }
-    }
-
-    .k2-todo-link-chat {
-        background: none;
-        border: 1px dashed var(--borderColor-default, #d0d7de);
-        border-radius: 10px;
-        cursor: pointer;
-        flex: none;
-        font-size: 12px;
-        padding: 0 8px;
-
-        &.open {
-            opacity: 1;
-        }
-    }
-
-    // Recent AI chats to link to a task, shown under the task's row
-    .k2-todo-chat-picker {
-        background: var(--overlay-bgColor, var(--bgColor-default, #fff));
-        border: 1px solid var(--borderColor-default, #d0d7de);
-        border-radius: 8px;
-        box-shadow: var(--shadow-floating-small, 0 8px 24px rgba(140, 149, 159, 0.2));
-        max-height: 360px;
-        overflow-y: auto;
-        position: absolute;
-        right: 0;
-        top: 100%;
-        width: 420px;
-        z-index: 20;
-
-        .k2-todo-chat-picker-heading {
-            border-bottom: 1px solid var(--borderColor-muted, #d8dee4);
-            font-size: 12px;
-            font-weight: 600;
-            padding: 8px 12px;
-        }
-
-        .k2-todo-chat-picker-message {
-            color: var(--fgColor-muted, #656d76);
-            font-size: 12px;
-            margin: 0;
-            padding: 8px 12px;
-        }
-
-        ul {
-            list-style: none;
-            margin: 0;
-            padding: 4px 0;
-        }
-
-        button {
-            background: none;
-            border: none;
-            color: inherit;
-            cursor: pointer;
-            display: block;
-            padding: 6px 12px;
-            text-align: left;
-            width: 100%;
-
-            &:hover:not(:disabled),
-            &:focus-visible {
-                background: var(--bgColor-muted, #f6f8fa);
-            }
-
-            &:disabled {
-                cursor: default;
-                opacity: 0.6;
-            }
-        }
-
-        .k2-todo-chat-picker-title {
-            display: block;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-
-        .k2-todo-chat-picker-details {
-            color: var(--fgColor-muted, #656d76);
-            display: block;
-            font-size: 12px;
-        }
-    }
-
-    // A native select sits invisibly over the priority badge, so clicking the badge opens the menu. The badge is
-    // at the end of the row, so a task without one doesn't look indented.
-    .k2-todo-priority {
-        flex: none;
-        font-size: 12px;
-        min-width: 62px;
-        padding-top: 1px;
-        position: relative;
-
-        &.unset {
-            opacity: 0;
-        }
-
-        select {
-            cursor: pointer;
-            inset: 0;
-            opacity: 0;
-            position: absolute;
-            width: 100%;
-        }
-    }
-
-    // Same dot colours as the priority counts on the issue columns
-    .k2-todo-priority-name {
-        font-weight: 500;
-
-        &::before {
-            background: currentColor;
-            border-radius: 50%;
-            content: '';
-            display: inline-block;
-            height: 8px;
-            margin-right: 6px;
-            width: 8px;
-        }
-
-        &.hourly {
-            color: var(--fgColor-danger, #d1242f);
-        }
-
-        &.daily {
-            color: var(--fgColor-severe, #bc4c00);
-        }
-
-        &.weekly {
-            color: var(--fgColor-success, #1a7f37);
-        }
-
-        &.monthly {
-            color: var(--fgColor-done, #8250df);
-        }
-    }
-
-    .k2-todo-priority-placeholder {
-        color: var(--fgColor-muted, #656d76);
-    }
-
-    .k2-todo-text {
-        flex: 1;
-        min-width: 0;
-        outline: none;
-        overflow-wrap: anywhere;
-
-        &:empty::before {
-            color: var(--fgColor-muted, #656d76);
-            content: 'New task';
-        }
-
-        a {
-            cursor: pointer;
-        }
-    }
-
-    .k2-todo-chat {
-        background: none;
-        border: 1px solid var(--borderColor-default, #d0d7de);
-        border-radius: 10px;
-        color: var(--fgColor-default, #1f2328);
-        cursor: pointer;
-        flex: none;
-        font-size: 12px;
-        margin-top: 1px;
-        padding: 1px 7px;
-        white-space: nowrap;
-
-        &:hover {
-            text-decoration: underline;
-        }
-
-        &.working .k2-todo-chat-dot {
-            animation: k2-todo-pulse 1.2s ease-in-out infinite;
-            background: #f5a623;
-        }
-
-        &.ready .k2-todo-chat-dot {
-            background: #34c759;
-        }
-
-        &.needs_input .k2-todo-chat-dot {
-            background: #ff3b30;
-        }
-
-        &.ready .k2-todo-chat-state,
-        &.needs_input .k2-todo-chat-state {
-            font-weight: 600;
-        }
-    }
-
-    .k2-todo-chat-dot {
-        border-radius: 50%;
-        display: inline-block;
-        height: 7px;
-        margin-right: 5px;
-        vertical-align: 1px;
-        width: 7px;
-    }
-
-    .k2-todo-chat-time,
-    .k2-todo-chat-subagents {
-        color: var(--fgColor-muted, #656d76);
-        margin-left: 4px;
-    }
-
-    .k2-todo-add {
-        margin-bottom: $gutter;
-        width: 100%;
-    }
-
-    .k2-todo-done-heading {
-        color: var(--fgColor-muted, #656d76);
-        display: block;
-        font-size: 12px;
-        font-weight: 600;
-        margin: ($gutter * 2) 0 $gutter;
-    }
-
-    // The name of the section that finished tasks belong to, shown in the Done section. It lines up with the
-    // checkboxes (row padding plus the drag handle column), like section headings in the list.
-    .k2-todo-done-group {
-        color: var(--fgColor-muted, #656d76);
-        font-weight: 600;
-        margin-top: $gutter;
-        padding: 2px 4px 0 20px;
-    }
-
-    .k2-todo-footer {
-        color: var(--fgColor-muted, #656d76);
-        font-size: 12px;
-        margin-top: $gutter;
-    }
-}
-
-@keyframes k2-todo-pulse {
-    50% {
-        opacity: 0.25;
-    }
-}
-
-// Shown on hover so the issue and PR lists stay quiet
-.k2-add-to-plan {
-    font-size: 11px;
-    margin: 0 ($gutter * 2) 0 $gutter;
-    opacity: 0;
-
-    &.in-plan {
-        color: var(--fgColor-muted, #656d76) !important;
-        text-decoration: none !important;
-    }
-}
-
-.panel-item:hover .k2-add-to-plan,
-.k2-add-to-plan:focus {
-    opacity: 1;
-}
-
-.panel-item > .k2-add-to-plan {
-    float: right;
 }

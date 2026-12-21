@@ -10,11 +10,7 @@ import {
 import React, {useState} from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
-import {useOnyx} from 'react-native-onyx';
-import ONYXKEYS from '../../ONYXKEYS';
-import * as TodoList from '../../lib/todo/todoList';
 import * as Issues from '../../lib/actions/Issues';
-import * as Todo from '../../lib/actions/Todo';
 
 const propTypes = {
     children: PropTypes.node.isRequired,
@@ -37,7 +33,7 @@ DashboardPointerSensor.activators = [
                 return true;
             }
             const header = target.closest('.panel-title');
-            if (!header || target.closest('button, input, a, label, .k2-menu-panel')) {
+            if (!header || target.closest('button, input, a, label, [role="menu"]')) {
                 return false;
             }
             return header.closest('[data-k2-sortable]') === event.currentTarget;
@@ -55,9 +51,6 @@ DashboardPointerSensor.activators = [
 function canDrop(active, target) {
     if (active.type === 'panel') {
         return target.type === 'panel' && target.groupKey === active.groupKey;
-    }
-    if (target.type === 'todo') {
-        return true;
     }
     if (target.type === 'item') {
         return target.listId === active.listId || !!(active.column && target.column);
@@ -80,11 +73,7 @@ function detectCollision(args) {
     const hits = pointerWithin({...args, droppableContainers});
     if (hits.length) {
         const typeOf = hit => (hit.data.droppableContainer.data.current || {}).type;
-        const best =
-            _.find(hits, hit => typeOf(hit) === 'item') ||
-            _.find(hits, hit => typeOf(hit) === 'todo') ||
-            hits[0];
-        return [best];
+        return [_.find(hits, hit => typeOf(hit) === 'item') || hits[0]];
     }
 
     // Between two cards of its own list, or between two panels, the nearest one still counts
@@ -99,24 +88,12 @@ function detectCollision(args) {
 
 function DashboardDnd(props) {
     const [activeLabel, setActiveLabel] = useState(null);
-    const [isOverPlanned, setIsOverPlanned] = useState(false);
-    const [todoItems] = useOnyx(ONYXKEYS.TODO.ITEMS);
-
-    function isInPlan(active) {
-        return !!active.entry && !!TodoList.findItemWithLink(todoItems || [], active.entry.url);
-    }
-
-    function onDragOver(event) {
-        const target = (event.over && event.over.data.current) || {};
-        setIsOverPlanned(target.type === 'todo' && isInPlan(event.active.data.current || {}));
-    }
     const sensors = useSensors(
         useSensor(DashboardPointerSensor, {activationConstraint: {distance: 6}}),
     );
 
     function onDragEnd(event) {
         setActiveLabel(null);
-        setIsOverPlanned(false);
         if (!event.over) {
             return;
         }
@@ -125,12 +102,6 @@ function DashboardDnd(props) {
         if (active.type === 'panel') {
             if (event.active.id !== event.over.id) {
                 active.onDrop(active.panelId, target.panelId);
-            }
-            return;
-        }
-        if (target.type === 'todo') {
-            if (!isInPlan(active)) {
-                Todo.addAllToPlan([active.entry]);
             }
             return;
         }
@@ -151,22 +122,14 @@ function DashboardDnd(props) {
             sensors={sensors}
             collisionDetection={detectCollision}
             onDragStart={event => setActiveLabel((event.active.data.current || {}).label)}
-            onDragOver={onDragOver}
             onDragEnd={onDragEnd}
-            onDragCancel={() => {
-                setActiveLabel(null);
-                setIsOverPlanned(false);
-            }}
+            onDragCancel={() => setActiveLabel(null)}
         >
             {props.children}
 
             {/* What is dragged stays in its list as the placeholder of where it will land */}
             <DragOverlay>
-                {activeLabel ? (
-                    <span className={`k2-panel-overlay${isOverPlanned ? ' k2-in-plan' : ''}`}>
-                        {isOverPlanned ? '\u2713 Already in plan' : activeLabel}
-                    </span>
-                ) : null}
+                {activeLabel && <span className="k2-panel-overlay">{activeLabel}</span>}
             </DragOverlay>
         </DndContext>
     );

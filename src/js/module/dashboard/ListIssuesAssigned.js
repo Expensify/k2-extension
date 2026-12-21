@@ -1,3 +1,6 @@
+import BoardState from './BoardState';
+import {ActionList, CounterLabel, TextInput} from '@primer/react';
+import {SearchIcon} from '@primer/octicons-react';
 import React from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
@@ -27,6 +30,7 @@ const propTypes = {
             id: PropTypes.string.isRequired,
             node: PropTypes.node,
             label: PropTypes.string.isRequired,
+            className: PropTypes.string,
             tableKey: PropTypes.string,
         }),
     ),
@@ -360,9 +364,9 @@ class ListIssuesAssigned extends React.Component {
             this.state.shouldHideNotOverdueIssues,
             this.state.shouldHideAwaitingPaymentIssues,
         ]).length;
-        let main = <div className="blankslate capped clean-background">Loading</div>;
+        let main = <BoardState loading>Loading assigned issues…</BoardState>;
         if (this.props.issues && !_.size(this.props.issues)) {
-            main = <div className="blankslate capped clean-background">No items</div>;
+            main = <BoardState>No assigned issues</BoardState>;
         } else if (this.props.issues) {
             main = (
                 <section className="k2-section">
@@ -370,35 +374,44 @@ class ListIssuesAssigned extends React.Component {
                         <div className="k2-title-main">
                             <h2 className="k2-title-text">
                                 Assigned issues
-                                <span className="k2-title-count">{shownCount}</span>
+                                <CounterLabel className="k2-title-count">{shownCount}</CounterLabel>
                             </h2>
                         </div>
-                        <Dropdown label="Show" note={hiddenCount ? `${hiddenCount} hidden` : 'All'}>
-                            <FilterChip
-                                label="On hold"
-                                isOn={!this.state.shouldHideHeldIssues}
-                                onToggle={this.toggleHeldFilter}
-                            />
-                            <FilterChip
-                                label="Under review"
-                                isOn={!this.state.shouldHideUnderReviewIssues}
-                                onToggle={this.toggleUnderReviewFilter}
-                            />
-                            <FilterChip
-                                label="Owned by someone else"
-                                isOn={!this.state.shouldHideOwnedBySomeoneElseIssues}
-                                onToggle={this.toggleOwnedBySomeoneElseFilter}
-                            />
-                            <FilterChip
-                                label="Not overdue"
-                                isOn={!this.state.shouldHideNotOverdueIssues}
-                                onToggle={this.toggleNotOverdueFilter}
-                            />
-                            <FilterChip
-                                label="Awaiting payment"
-                                isOn={!this.state.shouldHideAwaitingPaymentIssues}
-                                onToggle={this.toggleAwaitingPaymentFilter}
-                            />
+                        <Dropdown label="Show" hiddenCount={hiddenCount}>
+                            {[
+                                ['On hold', this.state.shouldHideHeldIssues, this.toggleHeldFilter],
+                                [
+                                    'Under review',
+                                    this.state.shouldHideUnderReviewIssues,
+                                    this.toggleUnderReviewFilter,
+                                ],
+                                [
+                                    'Owned by someone else',
+                                    this.state.shouldHideOwnedBySomeoneElseIssues,
+                                    this.toggleOwnedBySomeoneElseFilter,
+                                ],
+                                [
+                                    'Not overdue',
+                                    this.state.shouldHideNotOverdueIssues,
+                                    this.toggleNotOverdueFilter,
+                                ],
+                                [
+                                    'Awaiting payment',
+                                    this.state.shouldHideAwaitingPaymentIssues,
+                                    this.toggleAwaitingPaymentFilter,
+                                ],
+                            ].map(([label, isHidden, toggle]) => (
+                                <ActionList.Item
+                                    key={label}
+                                    selected={!isHidden}
+                                    onSelect={event => {
+                                        event.preventDefault();
+                                        toggle();
+                                    }}
+                                >
+                                    {label}
+                                </ActionList.Item>
+                            ))}
                         </Dropdown>
                         {activeTags.length > 0 && (
                             <span className="k2-only-group">
@@ -406,15 +419,16 @@ class ListIssuesAssigned extends React.Component {
                                 {_.map(activeTags, tag => (
                                     <FilterChip
                                         key={tag}
-                                        label={`${tag} \u00d7`}
-                                        isOn
+                                        label={tag}
                                         onToggle={() => this.toggleTag(tag)}
                                     />
                                 ))}
                             </span>
                         )}
-                        <input
+                        <TextInput
                             type="search"
+                            size="small"
+                            leadingVisual={SearchIcon}
                             placeholder="Filter issues by title"
                             aria-label="Filter issues by title"
                             className="k2-search"
@@ -423,6 +437,7 @@ class ListIssuesAssigned extends React.Component {
                         />
                         <TableViewToggle tableKey="issues" text="assigned issues" />
                     </div>
+                    {!shownCount && <BoardState>No issues match this view</BoardState>}
                     <SortableGroup
                         groupKey="issue-columns"
                         className="k2-columns"
@@ -449,6 +464,7 @@ class ListIssuesAssigned extends React.Component {
                                         extraClass="k2-column daily"
                                         wrapperClass=""
                                         hideOnEmpty
+                                        collapseFromHeading
                                         data={dailyIssues}
                                     />
                                 ),
@@ -462,6 +478,7 @@ class ListIssuesAssigned extends React.Component {
                                         extraClass="k2-column weekly"
                                         wrapperClass=""
                                         hideOnEmpty
+                                        collapseFromHeading
                                         data={weeklyIssues}
                                     />
                                 ),
@@ -475,6 +492,7 @@ class ListIssuesAssigned extends React.Component {
                                         extraClass="k2-column monthly"
                                         wrapperClass=""
                                         hideOnEmpty
+                                        collapseFromHeading
                                         data={monthlyIssues}
                                     />
                                 ),

@@ -1,10 +1,10 @@
 import React from 'react';
+import {Label} from '@primer/react';
+import {GitPullRequestDraftIcon, GitPullRequestIcon} from '@primer/octicons-react';
 import moment from 'moment';
 import PropTypes from 'prop-types';
 import pullRequestPropTypes from '../../lib/pullRequestPropTypes';
 import WorkflowDispatchMenu from './WorkflowDispatchMenu';
-import AddToPlanButton from '../todo/AddToPlanButton';
-import getPullRequestIssueURLs from '../../lib/getPullRequestIssueURLs';
 
 const propTypes = {
     /** Data about the pull request being displayed. The `data` and `pr` props are the same and can come from multiple
@@ -24,15 +24,15 @@ const propTypes = {
     /** Whether the repo tag also shows the number of the PR */
     shouldShowNumber: PropTypes.bool,
 
-    /** Whether the PR is laid out as one row of a list rather than as a card */
-    isRow: PropTypes.bool,
+    /** Whether the PR renders cells for the review table */
+    isTableRow: PropTypes.bool,
 };
 const defaultProps = {
     data: null,
     pr: null,
     check: null,
     shouldShowNumber: false,
-    isRow: false,
+    isTableRow: false,
 };
 
 function ListItemPull(props) {
@@ -43,6 +43,7 @@ function ListItemPull(props) {
     const numberTag = props.shouldShowNumber && pr.number ? ` #${pr.number}` : '';
     const repoPrefix = pr.repository ? `[${pr.repository.name}${numberTag}]` : '';
     const isAppPR = pr.url.indexOf('https://github.com/Expensify/App/pull/') === 0;
+    const PullRequestIcon = pr.isDraft ? GitPullRequestDraftIcon : GitPullRequestIcon;
 
     if (!pr.id) {
         return null;
@@ -106,59 +107,63 @@ function ListItemPull(props) {
         checksText = 'Checks failing';
     }
 
-    return (
-        <div
-            className={`panel-item k2-pr${props.isRow ? ' k2-pr-row' : ''}${pr.isReviewRequested === false ? ' reviewed' : ''}`}
+    const isReviewed = pr.isReviewRequested === false;
+    const reviewClass = isReviewed ? ' reviewed' : '';
+    const updatedTime = moment(pr.updatedAt).fromNow();
+    const title = (
+        <a href={pr.url} className={getClassName()} target="_blank" rel="noreferrer noopener">
+            <PullRequestIcon className={`k2-item-icon${pr.isDraft ? ' k2-draft-icon' : ''}`} />
+            <span className="k2-item-name">{repoPrefix ? `${repoPrefix} ${pr.title}` : pr.title}</span>
+        </a>
+    );
+    const flags = (
+        <>
+            {isOverdue && <Label variant="danger">{`No update in ${staleAfterDays} days`}</Label>}
+            {isHeld && <Label variant="attention">On hold</Label>}
+        </>
+    );
+    const checks = checkConclusion ? (
+        <span className={`k2-status github-actions-status ${checkConclusion}`}>{checksText}</span>
+    ) : null;
+    const review = (
+        <span
+            className={`k2-status mergeable-state ${pr.reviewDecision} ${pr.mergeable}${pr.isDraft ? ' DRAFT' : ''}`}
         >
-            <span className="k2-item-actions">
-                {isAppPR && <WorkflowDispatchMenu prUrl={pr.url} />}
-                <AddToPlanButton
-                    url={pr.url}
-                    title={pr.title}
-                    issueURLs={getPullRequestIssueURLs(pr)}
-                />
-            </span>
-            <a href={pr.url} className={getClassName()} target="_blank" rel="noreferrer noopener">
-                <span className="octicon octicon-alert" />
-                {`${repoPrefix} ${pr.title}`}{' '}
-            </a>
+            {mergeability}
+        </span>
+    );
+    const workflow = isAppPR ? <WorkflowDispatchMenu prUrl={pr.url} /> : null;
 
-            {mergeability === 'Draft' && <span className="Counter">draft</span>}
+    if (props.isTableRow) {
+        return (
+            <>
+                <td className={`k2-pr-title${reviewClass}`}>
+                    {title}
+                    {(isOverdue || isHeld) && <div className="k2-pr-flags">{flags}</div>}
+                </td>
+                <td>{checks || '—'}</td>
+                <td>{review}</td>
+                <td className="k2-pr-count">{pr.comments.totalCount}</td>
+                <td className="k2-pr-count">{pr.reviews.totalCount}</td>
+                <td>
+                    <time dateTime={pr.updatedAt}>{updatedTime}</time>
+                </td>
+                <td>{workflow}</td>
+            </>
+        );
+    }
 
+    return (
+        <div className={`panel-item k2-pr${reviewClass}`}>
+            {workflow && <span className="k2-item-actions">{workflow}</span>}
+            {title}
             <div className="panel-item-meta">
-                {isOverdue && (
-                    <span className="k2-status overdue">{`No update in ${staleAfterDays} days`}</span>
-                )}
-
-                {isHeld && <span className="k2-status hold">On hold</span>}
-
-                {checkConclusion && (
-                    <span className={`k2-status github-actions-status ${checkConclusion}`}>
-                        {checksText}
-                    </span>
-                )}
-
-                {mergeability && (
-                    <span
-                        className={`k2-status mergeable-state ${pr.reviewDecision} ${pr.mergeable} ${(mergeability === 'Draft' && 'DRAFT') || ''}`}
-                    >
-                        {mergeability}
-                    </span>
-                )}
-
-                {props.isRow ? (
-                    <span className="k2-pr-info">
-                        {`${pr.comments.totalCount} comments, ${pr.reviews.totalCount} reviews, ${moment(pr.updatedAt).fromNow()}`}
-                    </span>
-                ) : (
-                    <>
-                        <span className="comments">Comments: {pr.comments.totalCount}</span>
-
-                        <span className="comments">Reviews: {pr.reviews.totalCount}</span>
-
-                        <span className="age">Updated: {moment(pr.updatedAt).fromNow()}</span>
-                    </>
-                )}
+                {flags}
+                {checks}
+                {review}
+                <span className="comments">Comments: {pr.comments.totalCount}</span>
+                <span className="comments">Reviews: {pr.reviews.totalCount}</span>
+                <span className="age">Updated: {updatedTime}</span>
             </div>
         </div>
     );

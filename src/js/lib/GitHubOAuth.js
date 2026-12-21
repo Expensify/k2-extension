@@ -239,7 +239,15 @@ async function exchangeCodeViaWorker(code, redirectUri) {
         });
 
         if (!response.ok) {
-            throw new Error(`Worker exchange failed: ${response.statusText}`);
+            const failure = await response.json().catch(() => null);
+            const isGitHubRateLimit =
+                response.status === 502 && /^GitHub token exchange failed: 429\b/.test(failure?.detail);
+            if (response.status === 429 || isGitHubRateLimit) {
+                throw new Error(
+                    'K2 sign-in is temporarily rate-limited. Wait a few minutes and try again.',
+                );
+            }
+            throw new Error(`Worker exchange failed (HTTP ${response.status})`);
         }
 
         const data = await response.json();

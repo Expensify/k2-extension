@@ -52,7 +52,6 @@ class ListIssuesDailyImprovements extends React.Component {
                 <Title
                     text="Daily Improvements (OldDot)"
                     count={_.size(this.props.issues) || 0}
-                    planEntries={_.map(issues, issue => ({url: issue.url, title: issue.title}))}
                 />
 
                 {!this.props.issues && (

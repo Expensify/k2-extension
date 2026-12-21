@@ -4,6 +4,9 @@ import {useSortable} from '@dnd-kit/sortable';
 import {CSS} from '@dnd-kit/utilities';
 
 const propTypes = {
+    /** The item's wrapper, which is a table row in the review list */
+    as: PropTypes.oneOf(['div', 'tr']),
+
     /** The list the card belongs to. Cards are reordered inside their own list. */
     listId: PropTypes.string.isRequired,
 
@@ -15,13 +18,6 @@ const propTypes = {
 
     /** The title that follows the pointer while the card is dragged */
     label: PropTypes.string.isRequired,
-
-    /** What a drop on the to-do list adds to the plan */
-    entry: PropTypes.shape({
-        url: PropTypes.string.isRequired,
-        title: PropTypes.string.isRequired,
-        issueURLs: PropTypes.arrayOf(PropTypes.string),
-    }).isRequired,
 
     /** Saves the new order after a drop on another card of the list */
     onReorder: PropTypes.func.isRequired,
@@ -35,6 +31,7 @@ const propTypes = {
     children: PropTypes.node.isRequired,
 };
 const defaultProps = {
+    as: 'div',
     instanceKey: '',
     column: null,
     issue: null,
@@ -48,7 +45,6 @@ function SortableItem(props) {
             listId: props.listId,
             itemId: props.itemId,
             label: props.label,
-            entry: props.entry,
             onReorder: props.onReorder,
             column: props.column,
             issue: props.issue,
@@ -61,20 +57,21 @@ function SortableItem(props) {
         zIndex: isDragging ? 2 : 1,
     };
 
+    const Component = props.as;
     return (
-        <div
+        <Component
             ref={setNodeRef}
             className={isDragging ? 'k2-placeholder' : undefined}
             style={style}
 
             // eslint-disable-next-line react/jsx-props-no-spreading -- Spreading is required for dnd-kit drag-and-drop attributes
-            {...attributes}
+            {...(Component === 'div' ? attributes : {})}
 
             // eslint-disable-next-line react/jsx-props-no-spreading -- Spreading is required for dnd-kit drag-and-drop listeners
             {...listeners}
         >
             {props.children}
-        </div>
+        </Component>
     );
 }
 

@@ -1,4 +1,5 @@
 import React from 'react';
+import {ActionList} from '@primer/react';
 import ReactNativeOnyx from 'react-native-onyx';
 import ONYXKEYS from '../../ONYXKEYS';
 import * as Preferences from '../../lib/actions/Preferences';
@@ -38,14 +39,12 @@ class Toggle extends React.Component {
 
     render() {
         return (
-            <button
-                type="button"
-                className="k2-chip k2-show-open-all"
-                aria-pressed={this.state.showOpenAllButtons ? 'true' : 'false'}
-                onClick={() => this.handleToggle()}
+            <ActionList.Item
+                selected={this.state.showOpenAllButtons}
+                onSelect={() => this.handleToggle()}
             >
-                {this.state.showOpenAllButtons ? 'Open all buttons: On' : 'Open all buttons: Off'}
-            </button>
+                Show Open all buttons
+            </ActionList.Item>
         );
     }
 }

@@ -1,11 +1,11 @@
 import React, {useState} from 'react';
 import {useOnyx} from 'react-native-onyx';
+import {ActionList, ActionMenu, Button, Heading, LinkButton} from '@primer/react';
+import {ProjectRoadmapIcon, SyncIcon, GearIcon, PlusIcon, SignOutIcon} from '@primer/octicons-react';
 import ONYXKEYS from '../../ONYXKEYS';
 import * as Preferences from '../../lib/actions/Preferences';
 import * as Session from '../../lib/actions/Session';
-import Dropdown from '../../component/dropdown/Dropdown';
 import ToggleOpenAll from '../ToggleOpenAll/Toggle';
-import ToggleTodo from '../ToggleTodo/Toggle';
 import * as Issues from '../../lib/actions/Issues';
 import * as PullRequests from '../../lib/actions/PullRequests';
 
@@ -18,7 +18,6 @@ function Toolbar() {
         setIsRefreshing(true);
         Promise.all([
             Issues.getAllAssigned(true),
-            Issues.getHotPicks(true),
             PullRequests.getReviewing(true),
             PullRequests.getAssigned(true),
         ]).finally(() => setIsRefreshing(false));
@@ -38,58 +37,66 @@ function Toolbar() {
     return (
         <header className="k2-toolbar">
             <div className="k2-brand">
-                <span className="k2-brand-mark" aria-hidden="true">
-                    K2
+                <span className="k2-brand-mark">
+                    <ProjectRoadmapIcon />
                 </span>
-                <h1 className="k2-brand-title">Your work</h1>
+                <Heading as="h1" className="k2-brand-title">
+                    Your work
+                </Heading>
             </div>
 
-            <button
-                type="button"
-                className="k2-btn"
+            <Button
+                leadingVisual={SyncIcon}
+                loading={isRefreshing}
                 onClick={refresh}
-                disabled={isRefreshing}
                 title="Reload every list now"
             >
-                {isRefreshing ? 'Refreshing…' : 'Refresh'}
-            </button>
+                Refresh
+            </Button>
 
-            <Dropdown label="Menu">
-                <button
-                    type="button"
-                    className="k2-chip"
-                    aria-pressed={isStacked ? 'true' : 'false'}
-                    title="Put your pull requests and Hot Picks in a row above or below the assigned issues, instead of beside them"
-                    onClick={() => Preferences.setIsLayoutStacked(!isStacked)}
-                >
-                    {isStacked ? 'Layout: Stacked' : 'Layout: Side by side'}
-                </button>
+            <LinkButton
+                variant="primary"
+                leadingVisual={PlusIcon}
+                href="https://github.com/Expensify/App/issues/new/choose"
+                target="_blank"
+                rel="noopener noreferrer"
+            >
+                New App issue
+            </LinkButton>
 
-                <ToggleOpenAll />
-
-                <ToggleTodo />
-
-                <a
-                    className="k2-btn k2-btn-primary"
-                    href="https://github.com/Expensify/App/issues/new/choose"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                >
-                    New App issue
-                </a>
-                <a
-                    className="k2-btn"
-                    href="https://github.com/Expensify/Expensify/issues/new/choose"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                >
-                    New issue
-                </a>
-
-                <button type="button" onClick={signOut} className="k2-btn k2-btn-quiet">
-                    Sign out
-                </button>
-            </Dropdown>
+            <ActionMenu>
+                <ActionMenu.Button leadingVisual={GearIcon}>Board settings</ActionMenu.Button>
+                <ActionMenu.Overlay align="end" displayInViewport>
+                    <ActionList>
+                        <ActionList.Group selectionVariant="multiple">
+                            <ActionList.Item
+                                selected={isStacked}
+                                onSelect={() => Preferences.setIsLayoutStacked(!isStacked)}
+                            >
+                                Stack panels
+                            </ActionList.Item>
+                            <ToggleOpenAll />
+                        </ActionList.Group>
+                        <ActionList.Divider />
+                        <ActionList.LinkItem
+                            href="https://github.com/Expensify/Expensify/issues/new/choose"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+                            <ActionList.LeadingVisual>
+                                <PlusIcon />
+                            </ActionList.LeadingVisual>
+                            New Expensify issue
+                        </ActionList.LinkItem>
+                        <ActionList.Item onSelect={signOut}>
+                            <ActionList.LeadingVisual>
+                                <SignOutIcon />
+                            </ActionList.LeadingVisual>
+                            Sign out
+                        </ActionList.Item>
+                    </ActionList>
+                </ActionMenu.Overlay>
+            </ActionMenu>
         </header>
     );
 }

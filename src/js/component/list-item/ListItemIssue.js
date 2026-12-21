@@ -1,20 +1,14 @@
 import React from 'react';
+import {Label} from '@primer/react';
+import {IssueOpenedIcon} from '@primer/octicons-react';
 import _ from 'underscore';
-import PropTypes from 'prop-types';
 import IssuePropTypes from './IssuePropTypes';
 import * as IssueTags from '../../lib/issueTags';
 import IssueTag from './IssueTag';
-import AddToPlanButton from '../todo/AddToPlanButton';
 
 const propTypes = {
     /** Information about the issue that is being displayed */
     issue: IssuePropTypes.isRequired,
-
-    /** Whether or not the attendees should be shown */
-    showAttendees: PropTypes.bool,
-};
-const defaultProps = {
-    showAttendees: false,
 };
 
 class ListItemIssue extends React.Component {
@@ -51,43 +45,43 @@ class ListItemIssue extends React.Component {
         this.isTask = _.some(this.props.issue.labels, {name: 'Task'});
         this.isFeature = _.some(this.props.issue.labels, {name: 'NewFeature'});
         this.isHourly = _.findWhere(this.props.issue.labels, {name: 'Hourly'}) ? (
-            <span className="label hourly" title="Hourly">
+            <Label className="k2-priority-label" variant="danger" title="Hourly">
                 H
-            </span>
+            </Label>
         ) : null;
         this.isDaily = _.findWhere(this.props.issue.labels, {name: 'Daily'}) ? (
-            <span className="label daily" title="Daily">
+            <Label className="k2-priority-label" variant="severe" title="Daily">
                 D
-            </span>
+            </Label>
         ) : null;
         this.isWeekly = _.findWhere(this.props.issue.labels, {name: 'Weekly'}) ? (
-            <span className="label weekly" title="Weekly">
+            <Label className="k2-priority-label" variant="success" title="Weekly">
                 W
-            </span>
+            </Label>
         ) : null;
         this.isMonthly = _.findWhere(this.props.issue.labels, {name: 'Monthly'}) ? (
-            <span className="label monthly" title="Monthly">
+            <Label className="k2-priority-label" variant="done" title="Monthly">
                 M
-            </span>
+            </Label>
         ) : null;
         this.isNewhire = _.findWhere(this.props.issue.labels, {name: 'FirstPick'}) ? (
-            <span className="label newhire" title="First Pick">
+            <Label variant="accent" title="First Pick">
                 FP
-            </span>
+            </Label>
         ) : (
             ''
         );
         this.isWaitingForCustomer = _.findWhere(this.props.issue.labels, {
             name: 'Waiting for customer',
         }) ? (
-            <span className="label waiting">Waiting</span>
+            <Label>Waiting</Label>
         ) : (
             ''
         );
         this.isWhatsNext = _.findWhere(this.props.issue.labels, {name: 'WhatsNext'}) ? (
-            <span className="label whatsnext" title="WhatsNext">
+            <Label variant="done" title="WhatsNext">
                 WN
-            </span>
+            </Label>
         ) : null;
         this.isPlanning = _.findWhere(this.props.issue.labels, {name: 'Planning'})
             ? ' planning'
@@ -125,7 +119,6 @@ class ListItemIssue extends React.Component {
         const {displayTitle, statuses, cells, tags} = IssueTags.getIssueTags(this.props.issue);
         return (
             <div className="panel-item">
-                <AddToPlanButton url={this.props.issue.url} title={this.props.issue.title} />
                 <a
                     href={this.props.issue.url}
                     className={this.getClassName()}
@@ -133,42 +126,18 @@ class ListItemIssue extends React.Component {
                     target="_blank"
                     rel="noopener noreferrer"
                 >
-                    {this.isHourly}
-                    {this.isDaily}
-                    {this.isWeekly}
-                    {this.isMonthly}
-                    {this.isWhatsNext}
-                    {this.isNewhire}
-                    {this.isWaitingForCustomer}
-                    {displayTitle}
+                    <IssueOpenedIcon className="k2-item-icon" />
+                    <span className="k2-item-name">
+                        {this.isHourly}
+                        {this.isDaily}
+                        {this.isWeekly}
+                        {this.isMonthly}
+                        {this.isWhatsNext}
+                        {this.isNewhire}
+                        {this.isWaitingForCustomer}
+                        {displayTitle}
+                    </span>
                 </a>
-
-                {this.props.showAttendees && (
-                    <div className="AvatarStack AvatarStack--right ml-2 flex-1 flex-shrink-0">
-                        <div
-                            className="AvatarStack-body tooltipped tooltipped-sw tooltipped-multiline tooltipped-align-right-1 mt-1"
-                            aria-label={`Assigned to ${_.pluck(this.props.issue.assignees, 'login').join(', ')}`}
-                        >
-                            {_.map(this.props.issue.assignees.reverse(), assignee => (
-                                <a
-                                    className="avatar avatar-user"
-                                    aria-label={`${assignee.login}'s assigned issues`}
-                                    href={`/Expensify/App/issues?q=assignee%3A${assignee.login}+is%3Aopen`}
-                                    data-turbo-frame="repo-content-turbo-frame"
-                                    key={assignee.login}
-                                >
-                                    <img
-                                        className="from-avatar avatar-user"
-                                        src={assignee.avatarUrl}
-                                        width="20"
-                                        height="20"
-                                        alt={`@${assignee.login}`}
-                                    />
-                                </a>
-                            ))}
-                        </div>
-                    </div>
-                )}
 
                 {statuses.length + tags.length > 0 && (
                     <div className="k2-issue-tags">
@@ -196,6 +165,5 @@ class ListItemIssue extends React.Component {
 }
 
 ListItemIssue.propTypes = propTypes;
-ListItemIssue.defaultProps = defaultProps;
 
 export default ListItemIssue;

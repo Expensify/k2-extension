@@ -1,3 +1,6 @@
+import BoardState from './BoardState';
+import {ActionList, TextInput} from '@primer/react';
+import {SearchIcon} from '@primer/octicons-react';
 import React from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
@@ -6,16 +9,15 @@ import ONYXKEYS from '../../ONYXKEYS';
 import IssuePropTypes from '../../component/list-item/IssuePropTypes';
 import Title from '../../component/panel-title/Title';
 import ListItemPull from '../../component/list-item/ListItemPull';
+import PullRequestTable from '../../component/list/PullRequestTable';
 import * as PullRequests from '../../lib/actions/PullRequests';
 import openAllUrls from '../../lib/openAllUrls';
 import Dropdown from '../../component/dropdown/Dropdown';
-import FilterChip from '../../component/filter-chip/FilterChip';
 import {SortableContext, verticalListSortingStrategy, arrayMove} from '@dnd-kit/sortable';
 import SortableItem from '../../component/list-item/SortableItem';
 import applySavedOrder from '../../lib/applySavedOrder';
 import * as Preferences from '../../lib/actions/Preferences';
 import extractQuotedTitleTerms from '../../lib/extractQuotedTitleTerms';
-import getPullRequestIssueURLs from '../../lib/getPullRequestIssueURLs';
 
 // The name the order of this list is saved under
 const LIST_ID = 'prs-reviewing';
@@ -218,31 +220,33 @@ class ListPRsReviewing extends React.Component {
                     count={_.size(filteredPRs)}
                     onOpenAll={() => openAllUrls(filteredPRs)}
                     collapseKey="prs-reviewing"
-                    planEntries={_.map(sortedPRs, pr => ({
-                        url: pr.url,
-                        title: pr.title,
-                        issueURLs: getPullRequestIssueURLs(pr),
-                    }))}
                 >
-                    <Dropdown label="Show" note={hiddenCount ? `${hiddenCount} hidden` : 'All'}>
-                        <FilterChip
-                            label="Draft"
-                            isOn={!this.state.shouldHideDraft}
-                            onToggle={this.toggleDraftFilter}
-                        />
-                        <FilterChip
-                            label="Already reviewed"
-                            isOn={!this.state.shouldHideAlreadyReviewed}
-                            onToggle={this.toggleAlreadyReviewedFilter}
-                        />
-                        <FilterChip
-                            label="On hold"
-                            isOn={!this.state.shouldHideOnHold}
-                            onToggle={this.toggleOnHoldFilter}
-                        />
+                    <Dropdown label="Show" hiddenCount={hiddenCount}>
+                        {[
+                            ['Draft', this.state.shouldHideDraft, this.toggleDraftFilter],
+                            [
+                                'Already reviewed',
+                                this.state.shouldHideAlreadyReviewed,
+                                this.toggleAlreadyReviewedFilter,
+                            ],
+                            ['On hold', this.state.shouldHideOnHold, this.toggleOnHoldFilter],
+                        ].map(([label, isHidden, toggle]) => (
+                            <ActionList.Item
+                                key={label}
+                                selected={!isHidden}
+                                onSelect={event => {
+                                    event.preventDefault();
+                                    toggle();
+                                }}
+                            >
+                                {label}
+                            </ActionList.Item>
+                        ))}
                     </Dropdown>
-                    <input
+                    <TextInput
                         type="search"
+                        size="small"
+                        leadingVisual={SearchIcon}
                         placeholder="Filter PRs by title"
                         aria-label="Filter PRs by title"
                         className="k2-search"
@@ -251,32 +255,41 @@ class ListPRsReviewing extends React.Component {
                     />
                 </Title>
 
-                <div className="panel k2-rows">
+                <div className="panel k2-pr-table-panel">
                     {!this.props.prs && (
-                        <div className="blankslate capped clean-background">Loading</div>
+                        <BoardState loading>Loading pull requests to review…</BoardState>
+                    )}
+                    {this.props.prs && !sortedPRs.length && (
+                        <BoardState>No pull requests match this view</BoardState>
                     )}
 
-                    <SortableContext
-                        items={_.map(shownIds, id => `${LIST_ID}::${id}`)}
-                        strategy={verticalListSortingStrategy}
-                    >
-                        {_.map(sortedPRs, pr => (
-                            <SortableItem
-                                key={pr.id}
-                                listId={LIST_ID}
-                                itemId={pr.id}
-                                label={pr.title}
-                                entry={{
-                                    url: pr.url,
-                                    title: pr.title,
-                                    issueURLs: getPullRequestIssueURLs(pr),
-                                }}
-                                onReorder={reorder}
-                            >
-                                <ListItemPull pr={pr} check={checks[pr.id]} isRow />
-                            </SortableItem>
-                        ))}
-                    </SortableContext>
+                    {sortedPRs.length > 0 && (
+                        <PullRequestTable label="Pull requests to review">
+                            <tbody>
+                                <SortableContext
+                                    items={_.map(shownIds, id => `${LIST_ID}::${id}`)}
+                                    strategy={verticalListSortingStrategy}
+                                >
+                                    {_.map(sortedPRs, pr => (
+                                        <SortableItem
+                                            as="tr"
+                                            key={pr.id}
+                                            listId={LIST_ID}
+                                            itemId={pr.id}
+                                            label={pr.title}
+                                            onReorder={reorder}
+                                        >
+                                            <ListItemPull
+                                                pr={pr}
+                                                check={checks[pr.id]}
+                                                isTableRow
+                                            />
+                                        </SortableItem>
+                                    ))}
+                                </SortableContext>
+                            </tbody>
+                        </PullRequestTable>
+                    )}
                 </div>
             </section>
         );

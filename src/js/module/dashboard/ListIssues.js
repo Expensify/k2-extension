@@ -10,11 +10,8 @@ import ListPRsReviewing from './ListPRsReviewing';
 
 // import ListIssuesEngineering from './ListIssuesEngineering';
 import Toolbar from './Toolbar';
-import ListIssuesHotPicks from './ListIssuesHotPicks';
 import SortableGroup from '../../component/sortable-group/SortableGroup';
 import DashboardDnd from '../../component/dashboard-dnd/DashboardDnd';
-import DropZone from '../../component/dashboard-dnd/DropZone';
-import Todo from './Todo';
 
 const propTypes = {
     /** The number of milliseconds to refresh the list of issues */
@@ -36,15 +33,6 @@ function ListIssues(props) {
                     className="k2-sections"
                     items={[
                         {
-                            id: 'todo',
-                            label: 'To do',
-                            node: (
-                                <DropZone id="todo" data={{type: 'todo'}} className="k2-todo-drop">
-                                    <Todo />
-                                </DropZone>
-                            ),
-                        },
-                        {
                             id: 'review',
                             label: 'Review these PRs today',
                             node: <ListPRsReviewing pollInterval={props.pollInterval * 2.5} />,
@@ -59,19 +47,9 @@ function ListIssues(props) {
                                         {
                                             id: 'prs-assigned',
                                             label: 'Your Pull Requests',
-                                            tableKey: 'prs-assigned',
+                                            className: 'k2-assigned-prs',
                                             node: (
                                                 <ListPRsAssigned
-                                                    pollInterval={props.pollInterval * 2.5}
-                                                />
-                                            ),
-                                        },
-                                        {
-                                            id: 'hot-picks',
-                                            label: 'Hot Picks',
-                                            tableKey: 'hot-picks',
-                                            node: (
-                                                <ListIssuesHotPicks
                                                     pollInterval={props.pollInterval * 2.5}
                                                 />
                                             ),

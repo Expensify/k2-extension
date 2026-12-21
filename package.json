@@ -24,6 +24,9 @@
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/modifiers": "^9.0.0",
     "@dnd-kit/sortable": "^10.0.0",
+    "@primer/octicons-react": "19.43.1",
+    "@primer/primitives": "11.10.1",
+    "@primer/react": "38.49.0",
     "idb-keyval": "^6.2.1",
     "jquery": "^3.7.1",
     "moment": "^2.30.1",
@@ -31,6 +34,7 @@
     "prop-types": "^15.7.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "react-is": "18.3.1",
     "react-native-onyx": "^2.0.90",
     "underscore": "^1.13.8",
     "web-ext": "^8.10.0"
@@ -72,5 +76,6 @@
     },
     "shell-quote": "^1.12.0",
     "tmp": "0.2.7"
-  }
+  },
+  "packageManager": "pnpm@10.8.0+sha512.0e82714d1b5b43c74610193cb20734897c1d00de89d0e18420aebc5977fa13d780a9cb05734624e81ebd81cc876cd464794850641c48b9544326b5622ca29971"
 }

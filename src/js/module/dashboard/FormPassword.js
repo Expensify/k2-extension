@@ -1,8 +1,7 @@
-/* eslint-disable react/no-danger */
-
 import React from 'react';
 import PropTypes from 'prop-types';
-import loginIllustration from '../../../../assets/simple-illustration__submit-daily.svg';
+import {Banner, Button, Heading} from '@primer/react';
+import {MarkGithubIcon} from '@primer/octicons-react';
 import * as GitHubOAuth from '../../lib/GitHubOAuth';
 
 const propTypes = {
@@ -65,48 +64,31 @@ class FormPassword extends React.Component {
         const isOAuthAvailable = GitHubOAuth.isOAuthAvailable();
 
         return (
-            <div className="k2-login-shell">
-                <section className="k2-login-hero">
-                    <div className="k2-login-card">
-                        <div className="k2-login-card-header">
-                            <span
-                                aria-hidden="true"
-                                className="k2-login-illustration"
-                                dangerouslySetInnerHTML={{__html: loginIllustration}}
-                            />
-                            <div>
-                                <span className="k2-login-card-label">K2 Login</span>
-                                <h2>Welcome to K2</h2>
-                            </div>
-                        </div>
-
-                        {this.state.error && (
-                            <div className="flash flash-error k2-login-error">
-                                {this.state.error}
-                            </div>
-                        )}
-
-                        <p className="k2-login-card-copy">
-                            Sign in with GitHub to view your K2 dashboard and assigned work.
-                        </p>
-
-                        {!isOAuthAvailable && (
-                            <p className="k2-login-unavailable">
-                                Sign in is not available in this browser context.
-                            </p>
-                        )}
-
-                        <button
-                            className="btn btn-primary k2-login-button"
-                            type="button"
-                            onClick={this.handleOAuth}
-                            disabled={this.state.isLoading || !isOAuthAvailable}
-                        >
-                            {this.state.isLoading ? 'Authenticating...' : 'Continue with GitHub'}
-                        </button>
-                    </div>
-                </section>
-            </div>
+            <section className="k2-login-card" aria-labelledby="k2-sign-in-heading">
+                <Heading as="h1" id="k2-sign-in-heading">
+                    Sign in to K2
+                </Heading>
+                {this.state.error && (
+                    <Banner variant="critical" layout="compact" title={this.state.error} />
+                )}
+                {!isOAuthAvailable && (
+                    <Banner
+                        variant="warning"
+                        layout="compact"
+                        title="Sign in is not available in this browser context."
+                    />
+                )}
+                <p>Sign in with GitHub to view your assigned issues and pull requests.</p>
+                <Button
+                    variant="primary"
+                    leadingVisual={MarkGithubIcon}
+                    loading={this.state.isLoading}
+                    onClick={this.handleOAuth}
+                    disabled={!isOAuthAvailable}
+                >
+                    Continue with GitHub
+                </Button>
+            </section>
         );
     }
 }

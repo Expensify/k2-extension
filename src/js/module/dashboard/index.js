@@ -1,6 +1,10 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import ReactNativeOnyx from 'react-native-onyx';
+import {PortalContext, registerPortalRoot} from '@primer/react';
+// GitHub supplies theme colors. The motion tokens support Primer's component animations.
+import '@primer/primitives/dist/css/base/motion/motion.css';
+import '@primer/primitives/dist/css/functional/motion/motion.css';
 import ListIssues from './ListIssues';
 import FormPassword from './FormPassword';
 import ONYXKEYS from '../../ONYXKEYS';
@@ -8,6 +12,7 @@ import * as Preferences from '../../lib/actions/Preferences';
 import * as GitHubOAuth from '../../lib/GitHubOAuth';
 
 const HOST_CLASS = 'k2-dashboard-host';
+const portalContext = {portalContainerName: HOST_CLASS};
 
 // The element K2 renders into and its React root, shared by the dashboard and the password form
 let host = null;
@@ -57,6 +62,7 @@ function getRoot() {
     // Keep GitHub's content and hydration data intact; CSS hides the host's siblings while K2 is active.
     host = document.createElement('div');
     parent.appendChild(host);
+    registerPortalRoot(host, HOST_CLASS);
     root = createRoot(host);
     return root;
 }
@@ -70,7 +76,11 @@ function showDashboard() {
         return;
     }
     host.className = `${HOST_CLASS} k2dashboard`;
-    dashboardRoot.render(<ListIssues pollInterval={60000} />);
+    dashboardRoot.render(
+        <PortalContext.Provider value={portalContext}>
+            <ListIssues pollInterval={60000} />
+        </PortalContext.Provider>,
+    );
 }
 
 /**
@@ -83,7 +93,7 @@ function showPasswordForm() {
     if (!formRoot) {
         return;
     }
-    host.className = `${HOST_CLASS} passwordform k2-passwordform`;
+    host.className = `${HOST_CLASS} k2-passwordform`;
     formRoot.render(<FormPassword onFinished={showDashboard} />);
 }
 

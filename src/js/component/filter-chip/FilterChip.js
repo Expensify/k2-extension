@@ -1,35 +1,30 @@
 import React from 'react';
 import PropTypes from 'prop-types';
+import {Button} from '@primer/react';
+import {XIcon} from '@primer/octicons-react';
 
 const propTypes = {
     /** The text shown on the chip */
     label: PropTypes.string.isRequired,
 
-    /** Whether the filter is turned on */
-    isOn: PropTypes.bool,
-
     /** Callback when the user toggles the filter */
     onToggle: PropTypes.func.isRequired,
 };
-const defaultProps = {
-    isOn: false,
-};
-
 function FilterChip(props) {
     return (
-        <button
-            type="button"
+        <Button
+            size="small"
             className="k2-chip"
-            aria-pressed={props.isOn ? 'true' : 'false'}
+            aria-label={`Remove ${props.label} filter`}
+            trailingVisual={XIcon}
             onClick={props.onToggle}
         >
             {props.label}
-        </button>
+        </Button>
     );
 }
 
 FilterChip.propTypes = propTypes;
-FilterChip.defaultProps = defaultProps;
 FilterChip.displayName = 'FilterChip';
 
 export default FilterChip;

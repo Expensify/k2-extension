@@ -1,11 +1,11 @@
 import React from 'react';
+import {Button, Checkbox, CounterLabel, IconButton} from '@primer/react';
+import {ChevronDownIcon, ChevronRightIcon, GrabberIcon} from '@primer/octicons-react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
 import ReactNativeOnyx from 'react-native-onyx';
 import ONYXKEYS from '../../ONYXKEYS';
-import TableViewToggle from '../table-toggle/TableViewToggle';
 import * as Preferences from '../../lib/actions/Preferences';
-import AddAllToPlanButton from '../todo/AddAllToPlanButton';
 
 const propTypes = {
     /** The text to display */
@@ -16,9 +16,6 @@ const propTypes = {
 
     /** Callback to open all items in new tabs */
     onOpenAll: PropTypes.func,
-
-    /** The GitHub issues and PRs listed, top to bottom, for the Add all to plan button */
-    planEntries: PropTypes.arrayOf(PropTypes.object),
 
     /** Checkboxes to show next to the title */
     checkboxes: PropTypes.arrayOf(
@@ -49,20 +46,19 @@ const propTypes = {
     /** The name the collapsed state of the panel is saved under. Leave it out for a panel that cannot be collapsed. */
     collapseKey: PropTypes.string,
 
-    /** The name the table view of the panel is saved under. Leave it out for a panel without one. */
-    tableKey: PropTypes.string,
+    /** Whether the title and count act as the collapse button */
+    collapseFromHeading: PropTypes.bool,
 };
 
 const defaultProps = {
     count: null,
     onOpenAll: null,
-    planEntries: [],
     checkboxes: [],
     headingTag: 'h3',
     className: '',
     children: null,
     collapseKey: null,
-    tableKey: null,
+    collapseFromHeading: false,
 };
 
 class Title extends React.Component {
@@ -95,29 +91,54 @@ class Title extends React.Component {
     }
 
     toggleCollapsed() {
-        this.setState(prevState => {
-            Preferences.setPanelCollapsed(this.props.collapseKey, !prevState.isCollapsed);
-            return {isCollapsed: !prevState.isCollapsed};
-        });
+        const {collapseKey} = this.props;
+        const isCollapsed = !Preferences.isPanelCollapsed(collapseKey);
+        Preferences.setPanelCollapsed(collapseKey, isCollapsed);
+        this.setState({isCollapsed});
     }
 
     render() {
-        const {text, count, onOpenAll, planEntries, checkboxes, className, children, collapseKey} =
-            this.props;
+        const {text, count, onOpenAll, checkboxes, className, children, collapseKey} = this.props;
         const isCollapsed = !!collapseKey && this.state.isCollapsed;
-        const collapseLabel = `${isCollapsed ? 'Expand' : 'Minimize'} ${text}`;
+        const hasHeadingToggle = !!collapseKey && this.props.collapseFromHeading;
+        const collapseLabel = `${isCollapsed ? 'Expand' : 'Collapse'} ${text}`;
+        const Chevron = isCollapsed ? ChevronRightIcon : ChevronDownIcon;
         const Heading = this.props.headingTag;
+        const headingContent = (
+            <>
+                {text}
+                {count !== null && <CounterLabel className="k2-title-count">{count}</CounterLabel>}
+            </>
+        );
         return (
             <div
-                className={`panel-title ${className}${isCollapsed ? ' k2-collapsed' : ''}`}
-                // A minimized panel opens from anywhere on its header. The button stays the keyboard control.
+                className={`panel-title ${className}${isCollapsed ? ' k2-collapsed' : ''}${hasHeadingToggle ? ' k2-heading-disclosure' : ''}`}
                 role="presentation"
-                onClick={isCollapsed ? () => this.toggleCollapsed() : undefined}
+                onClick={isCollapsed && !hasHeadingToggle ? () => this.toggleCollapsed() : undefined}
             >
+                {hasHeadingToggle && (
+                    <span className="k2-column-grip" title="Drag to reorder column" aria-hidden="true">
+                        <GrabberIcon />
+                    </span>
+                )}
                 <div className="k2-title-main">
                     <Heading className="k2-title-text">
-                        {text}
-                        {count !== null && <span className="k2-title-count">{count}</span>}
+                        {hasHeadingToggle ? (
+                            <Button
+                                block
+                                size="small"
+                                variant="invisible"
+                                alignContent="start"
+                                leadingVisual={Chevron}
+                                aria-expanded={!isCollapsed}
+                                title={collapseLabel}
+                                onClick={() => this.toggleCollapsed()}
+                            >
+                                {headingContent}
+                            </Button>
+                        ) : (
+                            headingContent
+                        )}
                     </Heading>
                     {checkboxes.length > 0 && !isCollapsed && (
                         <div className="k2-title-options">
@@ -127,8 +148,7 @@ class Title extends React.Component {
                                     className="panel-title-checkbox"
                                     htmlFor={checkbox.id}
                                 >
-                                    <input
-                                        type="checkbox"
+                                    <Checkbox
                                         id={checkbox.id}
                                         name={checkbox.id}
                                         checked={!!checkbox.isChecked}
@@ -142,47 +162,29 @@ class Title extends React.Component {
                 </div>
                 <div className="k2-title-actions">
                     {!isCollapsed && children}
-                    {!isCollapsed && <AddAllToPlanButton entries={planEntries} />}
                     {onOpenAll && count > 0 && this.state.showOpenAllButtons && !isCollapsed && (
-                        <button
-                            type="button"
-                            className="btn btn-sm k2-open-all"
+                        <Button
+                            size="small"
                             onClick={onOpenAll}
                             title={`Open all ${count} items in new tabs`}
                         >
                             Open all
-                        </button>
-                    )}
-                    {this.props.tableKey && !isCollapsed && (
-                        <TableViewToggle tableKey={this.props.tableKey} text={text} />
+                        </Button>
                     )}
                 </div>
-                {collapseKey && (
-                    <button
-                        type="button"
-                        className="btn btn-sm k2-open-all k2-text-toggle k2-hide-toggle"
-                        aria-expanded={isCollapsed ? 'false' : 'true'}
+                {collapseKey && !hasHeadingToggle && (
+                    <IconButton
+                        size="small"
+                        variant="invisible"
+                        className="k2-hide-toggle"
+                        icon={Chevron}
+                        aria-expanded={!isCollapsed}
                         aria-label={collapseLabel}
-                        title={collapseLabel}
                         onClick={event => {
                             event.stopPropagation();
                             this.toggleCollapsed();
                         }}
-                    >
-                        <span className="k2-hide-text">{isCollapsed ? 'Show' : 'Hide'}</span>
-                        {isCollapsed && (
-                            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                                <path
-                                    d={`M2.5 2.5h11v11h-11zM10 2.5v11${isCollapsed ? 'M5 6l2 2-2 2' : 'M7 6L5 8l2 2'}`}
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="1.3"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                />
-                            </svg>
-                        )}
-                    </button>
+                    />
                 )}
             </div>
         );

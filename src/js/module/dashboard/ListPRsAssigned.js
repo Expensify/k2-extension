@@ -1,3 +1,5 @@
+import BoardState from './BoardState';
+import {Button} from '@primer/react';
 import React from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
@@ -7,6 +9,9 @@ import ONYXKEYS from '../../ONYXKEYS';
 import pullRequestPropTypes from '../../lib/pullRequestPropTypes';
 import Title from '../../component/panel-title/Title';
 import ListItemPull from '../../component/list-item/ListItemPull';
+import PullRequestTable, {
+    PULL_REQUEST_COLUMN_COUNT,
+} from '../../component/list/PullRequestTable';
 import * as PullRequests from '../../lib/actions/PullRequests';
 import * as Preferences from '../../lib/actions/Preferences';
 import openAllUrls from '../../lib/openAllUrls';
@@ -15,7 +20,6 @@ import {SortableContext, verticalListSortingStrategy, arrayMove} from '@dnd-kit/
 import SortableItem from '../../component/list-item/SortableItem';
 import applySavedOrder from '../../lib/applySavedOrder';
 import getPullRequestGroups from '../../lib/getPullRequestGroups';
-import getPullRequestIssueURLs from '../../lib/getPullRequestIssueURLs';
 
 // The name the order of this list is saved under
 const LIST_ID = 'prs-assigned';
@@ -53,6 +57,62 @@ const defaultProps = {
     checks: null,
     preferences: {},
 };
+
+function renderIssueGroup({issue, prs}, showOpenAllButtons) {
+    return (
+        <tr className="k2-pr-group-row">
+            <th scope="rowgroup" colSpan={PULL_REQUEST_COLUMN_COUNT}>
+                <h4 className="pr-issue-group-title">
+                    <span className="pr-issue-group-label">Issue</span>
+                    {issue ? (
+                        <span className="pr-issue-group-issue">
+                            {/* Shown the same way as on the issue rows above */}
+                            {_.map(
+                                _.filter(_.pairs(CONST.PRIORITY_LETTERS), ([name]) =>
+                                    _.findWhere(issue.labels, {name}),
+                                ),
+                                ([name, letter]) => (
+                                    <span
+                                        key={name}
+                                        className={`label ${name.toLowerCase()}`}
+                                        title={name}
+                                    >
+                                        {letter}
+                                    </span>
+                                ),
+                            )}
+                            <a
+                                href={issue.url}
+                                title={issue.title}
+                                target="_blank"
+                                rel="noreferrer noopener"
+                            >
+                                {parseIssueTitle(issue.title).displayTitle}
+                            </a>
+                        </span>
+                    ) : (
+                        <span className="pr-issue-group-none">No linked issue</span>
+                    )}
+                    {prs.length > 1 && (
+                        <span className="pr-issue-group-actions">
+                            {`${prs.length} PRs`}
+                            {showOpenAllButtons && (
+                                <Button
+                                    size="small"
+                                    variant="invisible"
+                                    onClick={() => openAllUrls(prs)}
+                                    title={`Open all ${prs.length} PRs in new tabs`}
+                                >
+                                    Open all
+                                </Button>
+                            )}
+                        </span>
+                    )}
+                </h4>
+            </th>
+        </tr>
+    );
+}
 
 class ListPRsAssigned extends React.Component {
     constructor(props) {
@@ -113,18 +173,12 @@ class ListPRsAssigned extends React.Component {
         };
 
         return (
-            <div className="panel your-pull-requests mb-3">
+            <div className="panel k2-pr-table-panel your-pull-requests mb-3">
                 <Title
                     text="Your Pull Requests"
                     count={_.size(this.props.prs) || 0}
                     onOpenAll={() => openAllUrls(this.props.prs)}
                     collapseKey="prs-assigned"
-                    tableKey="prs-assigned"
-                    planEntries={_.map(_.flatten(_.pluck(groups, 'prs'), true), pr => ({
-                        url: pr.url,
-                        title: pr.title,
-                        issueURLs: getPullRequestIssueURLs(pr),
-                    }))}
                     checkboxes={[
                         {
                             id: 'shouldShowPRNumbers',
@@ -151,94 +205,48 @@ class ListPRsAssigned extends React.Component {
                 />
 
                 {!this.props.prs && (
-                    <div className="blankslate capped clean-background">Loading</div>
+                    <BoardState loading>Loading your pull requests…</BoardState>
+                )}
+                {this.props.prs && !shownIds.length && (
+                    <BoardState>No pull requests match this view</BoardState>
                 )}
 
-                {_.map(groups, group => (
-                    <div
-                        key={group.issue ? group.issue.url : 'unlinked'}
-                        className={shouldGroupPRsByIssue ? 'pr-issue-group' : undefined}
-                    >
-                        {shouldGroupPRsByIssue && (
-                            <h4 className="pr-issue-group-title">
-                                <span className="pr-issue-group-label">Issue</span>
-                                {group.issue ? (
-                                    <span className="pr-issue-group-issue">
-                                        {/* Shown the same way as on the issue rows above */}
-                                        {_.map(
-                                            _.filter(_.pairs(CONST.PRIORITY_LETTERS), ([name]) =>
-                                                _.findWhere(group.issue.labels, {name}),
-                                            ),
-                                            ([name, letter]) => (
-                                                <span
-                                                    key={name}
-                                                    className={`label ${name.toLowerCase()}`}
-                                                    title={name}
-                                                >
-                                                    {letter}
-                                                </span>
-                                            ),
-                                        )}
-                                        <a
-                                            href={group.issue.url}
-                                            title={group.issue.title}
-                                            target="_blank"
-                                            rel="noreferrer noopener"
-                                        >
-                                            {parseIssueTitle(group.issue.title).displayTitle}
-                                        </a>
-                                    </span>
-                                ) : (
-                                    <span className="pr-issue-group-none">No linked issue</span>
-                                )}
-                                {group.prs.length > 1 && (
-                                    <span className="pr-issue-group-actions">
-                                        {`${group.prs.length} PRs`}
-                                        {shouldShowOpenAllButtons && (
-                                            <button
-                                                type="button"
-                                                className="btn-link"
-                                                onClick={() => openAllUrls(group.prs)}
-                                                title={`Open all ${group.prs.length} PRs in new tabs`}
-                                            >
-                                                Open all
-                                            </button>
-                                        )}
-                                    </span>
-                                )}
-                            </h4>
-                        )}
-                        <SortableContext
-                            items={_.map(
-                                group.prs,
-                                pr => `${LIST_ID}:${group.issue ? group.issue.url : ''}:${pr.id}`,
-                            )}
-                            strategy={verticalListSortingStrategy}
-                        >
-                            {_.map(group.prs, pr => (
-                                <SortableItem
-                                    key={pr.id}
-                                    listId={LIST_ID}
-                                    itemId={pr.id}
-                                    instanceKey={group.issue ? group.issue.url : ''}
-                                    label={pr.title}
-                                    entry={{
-                                        url: pr.url,
-                                        title: pr.title,
-                                        issueURLs: getPullRequestIssueURLs(pr),
-                                    }}
-                                    onReorder={reorder}
+                {shownIds.length > 0 && (
+                    <PullRequestTable label="Your Pull Requests">
+                        {_.map(groups, group => (
+                            <tbody key={group.issue ? group.issue.url : 'unlinked'}>
+                                {shouldGroupPRsByIssue &&
+                                    renderIssueGroup(group, shouldShowOpenAllButtons)}
+                                <SortableContext
+                                    items={_.map(
+                                        group.prs,
+                                        pr => `${LIST_ID}:${group.issue ? group.issue.url : ''}:${pr.id}`,
+                                    )}
+                                    strategy={verticalListSortingStrategy}
                                 >
-                                    <ListItemPull
-                                        pr={pr}
-                                        check={checks[pr.id]}
-                                        shouldShowNumber={shouldShowPRNumbers}
-                                    />
-                                </SortableItem>
-                            ))}
-                        </SortableContext>
-                    </div>
-                ))}
+                                    {_.map(group.prs, pr => (
+                                        <SortableItem
+                                            as="tr"
+                                            key={pr.id}
+                                            listId={LIST_ID}
+                                            itemId={pr.id}
+                                            instanceKey={group.issue ? group.issue.url : ''}
+                                            label={pr.title}
+                                            onReorder={reorder}
+                                        >
+                                            <ListItemPull
+                                                pr={pr}
+                                                check={checks[pr.id]}
+                                                shouldShowNumber={shouldShowPRNumbers}
+                                                isTableRow
+                                            />
+                                        </SortableItem>
+                                    ))}
+                                </SortableContext>
+                            </tbody>
+                        ))}
+                    </PullRequestTable>
+                )}
             </div>
         );
     }

@@ -1,4 +1,6 @@
 import React from 'react';
+import {Button} from '@primer/react';
+import {TableIcon} from '@primer/octicons-react';
 import PropTypes from 'prop-types';
 import {useOnyx} from 'react-native-onyx';
 import ONYXKEYS from '../../ONYXKEYS';
@@ -18,10 +20,11 @@ function TableViewToggle(props) {
     const label = `Show ${props.text} as ${isTable ? 'cards' : 'a table'}`;
 
     return (
-        <button
-            type="button"
-            className="btn btn-sm k2-open-all k2-text-toggle k2-table-toggle"
-            aria-pressed={isTable ? 'true' : 'false'}
+        <Button
+            size="small"
+            className="k2-table-toggle"
+            leadingVisual={TableIcon}
+            aria-pressed={isTable}
             aria-label={label}
             title={label}
             onClick={event => {
@@ -30,7 +33,7 @@ function TableViewToggle(props) {
             }}
         >
             Table
-        </button>
+        </Button>
     );
 }
 

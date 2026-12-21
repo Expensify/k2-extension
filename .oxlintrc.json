@@ -5,8 +5,7 @@
         "vendor/**",
         "webpack.*.js",
         "babel.config.js",
-        "dist/**",
-        "companion/**"
+        "dist/**"
     ],
     "plugins": ["import", "react", "jsx-a11y", "oxc"],
     "jsPlugins": ["./tools/eslint-plugin-rulesdir.cjs"],
