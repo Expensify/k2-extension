@@ -2,7 +2,6 @@ import React from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
 import {withOnyx} from 'react-native-onyx';
-import CONST from '../../CONST';
 import ONYXKEYS from '../../ONYXKEYS';
 import pullRequestPropTypes from '../../lib/pullRequestPropTypes';
 import Title from '../../component/panel-title/Title';
@@ -10,7 +9,6 @@ import ListItemPull from '../../component/list-item/ListItemPull';
 import * as PullRequests from '../../lib/actions/PullRequests';
 import * as Preferences from '../../lib/actions/Preferences';
 import openAllUrls from '../../lib/openAllUrls';
-import parseIssueTitle from '../../lib/issueTitle';
 import {SortableContext, verticalListSortingStrategy, arrayMove} from '@dnd-kit/sortable';
 import SortableItem from '../../component/list-item/SortableItem';
 import applySavedOrder from '../../lib/applySavedOrder';
@@ -161,51 +159,30 @@ class ListPRsAssigned extends React.Component {
                     >
                         {shouldGroupPRsByIssue && (
                             <h4 className="pr-issue-group-title">
-                                <span className="pr-issue-group-label">Issue</span>
                                 {group.issue ? (
-                                    <span className="pr-issue-group-issue">
-                                        {/* Shown the same way as on the issue rows above */}
-                                        {_.map(
-                                            _.filter(_.pairs(CONST.PRIORITY_LETTERS), ([name]) =>
-                                                _.findWhere(group.issue.labels, {name}),
-                                            ),
-                                            ([name, letter]) => (
-                                                <span
-                                                    key={name}
-                                                    className={`label ${name.toLowerCase()}`}
-                                                    title={name}
-                                                >
-                                                    {letter}
-                                                </span>
-                                            ),
-                                        )}
-                                        <a
-                                            href={group.issue.url}
-                                            title={group.issue.title}
-                                            target="_blank"
-                                            rel="noreferrer noopener"
-                                        >
-                                            {parseIssueTitle(group.issue.title).displayTitle}
-                                        </a>
-                                    </span>
+                                    <a
+                                        href={group.issue.url}
+                                        target="_blank"
+                                        rel="noreferrer noopener"
+                                    >
+                                        {group.issue.title}
+                                    </a>
                                 ) : (
-                                    <span className="pr-issue-group-none">No linked issue</span>
+                                    <span>No linked issue</span>
                                 )}
-                                {group.prs.length > 1 && (
-                                    <span className="pr-issue-group-actions">
-                                        {`${group.prs.length} PRs`}
-                                        {shouldShowOpenAllButtons && (
-                                            <button
-                                                type="button"
-                                                className="btn-link"
-                                                onClick={() => openAllUrls(group.prs)}
-                                                title={`Open all ${group.prs.length} PRs in new tabs`}
-                                            >
-                                                Open all
-                                            </button>
-                                        )}
-                                    </span>
-                                )}
+                                <span className="pr-issue-group-actions">
+                                    {shouldShowOpenAllButtons && group.prs.length > 1 && (
+                                        <button
+                                            type="button"
+                                            className="btn-link"
+                                            onClick={() => openAllUrls(group.prs)}
+                                            title={`Open all ${group.prs.length} PRs in new tabs`}
+                                        >
+                                            Open all
+                                        </button>
+                                    )}
+                                    {`${group.prs.length} ${group.prs.length === 1 ? 'PR' : 'PRs'}`}
+                                </span>
                             </h4>
                         )}
                         <SortableContext

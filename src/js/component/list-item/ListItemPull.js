@@ -23,16 +23,12 @@ const propTypes = {
 
     /** Whether the repo tag also shows the number of the PR */
     shouldShowNumber: PropTypes.bool,
-
-    /** Whether the PR is laid out as one row of a list rather than as a card */
-    isRow: PropTypes.bool,
 };
 const defaultProps = {
     data: null,
     pr: null,
     check: null,
     shouldShowNumber: false,
-    isRow: false,
 };
 
 function ListItemPull(props) {
@@ -47,11 +43,7 @@ function ListItemPull(props) {
     if (!pr.id) {
         return null;
     }
-    const staleAfterDays = 7;
-    const isOverdue = moment(pr.updatedAt).isBefore(
-        moment().subtract(staleAfterDays, 'days'),
-        'day',
-    );
+    const isOverdue = moment(pr.updatedAt).isBefore(moment().subtract(7, 'days'), 'day');
     const isHeld = pr.title.indexOf('[HOLD') > -1 || pr.title.indexOf('[WIP') > -1;
 
     function getClassName() {
@@ -99,29 +91,11 @@ function ListItemPull(props) {
         mergeability = 'Draft';
     }
 
-    let checksText = `Checks: ${checkConclusion}`;
-    if (checkConclusion === 'success') {
-        checksText = 'Checks passing';
-    } else if (checkConclusion === 'failure') {
-        checksText = 'Checks failing';
-    }
-
     const commentsText = `${pr.comments.totalCount} ${pr.comments.totalCount === 1 ? 'comment' : 'comments'}`;
     const reviewsText = `${pr.reviews.totalCount} ${pr.reviews.totalCount === 1 ? 'review' : 'reviews'}`;
-    const updatedTitle = `Updated ${moment(pr.updatedAt).format('LLL')}`;
 
     return (
-        <div
-            className={`panel-item k2-pr${props.isRow ? ' k2-pr-row' : ''}${pr.isReviewRequested === false ? ' reviewed' : ''}`}
-        >
-            <span className="k2-item-actions">
-                {isAppPR && <WorkflowDispatchMenu prUrl={pr.url} />}
-                <AddToPlanButton
-                    url={pr.url}
-                    title={pr.title}
-                    issueURLs={getPullRequestIssueURLs(pr)}
-                />
-            </span>
+        <div className={`panel-item k2-pr${pr.isReviewRequested === false ? ' reviewed' : ''}`}>
             <a href={pr.url} className={getClassName()} target="_blank" rel="noreferrer noopener">
                 <span className="octicon octicon-alert" />
                 {`${repoPrefix} ${pr.title}`}{' '}
@@ -130,40 +104,30 @@ function ListItemPull(props) {
             {mergeability === 'Draft' && <span className="Counter">draft</span>}
 
             <div className="panel-item-meta">
-                {isOverdue && (
-                    <span className="k2-status overdue">{`No update in ${staleAfterDays} days`}</span>
-                )}
-
-                {isHeld && <span className="k2-status hold">On hold</span>}
-
+                <span className="k2-item-actions">
+                    {isAppPR && <WorkflowDispatchMenu prUrl={pr.url} />}
+                    <AddToPlanButton
+                        url={pr.url}
+                        title={pr.title}
+                        issueURLs={getPullRequestIssueURLs(pr)}
+                    />
+                </span>
+                <span className="age" title={`Updated ${moment(pr.updatedAt).format('LLL')}`}>
+                    {moment(pr.updatedAt).fromNow()}
+                </span>
+                <span className="comments">{commentsText}</span>
+                <span className="comments">{reviewsText}</span>
                 {checkConclusion && (
-                    <span className={`k2-status github-actions-status ${checkConclusion}`}>
-                        {checksText}
+                    <span className={`github-actions-status ${checkConclusion}`}>
+                        {`CI ${checkConclusion}`}
                     </span>
                 )}
-
                 {mergeability && (
                     <span
-                        className={`k2-status mergeable-state ${pr.reviewDecision} ${pr.mergeable} ${(mergeability === 'Draft' && 'DRAFT') || ''}`}
+                        className={`mergeable-state ${pr.reviewDecision} ${pr.mergeable} ${(mergeability === 'Draft' && 'DRAFT') || ''}`}
                     >
                         {mergeability}
                     </span>
-                )}
-
-                {props.isRow ? (
-                    <span className="k2-pr-info" title={updatedTitle}>
-                        {`${commentsText}, ${reviewsText}, ${moment(pr.updatedAt).fromNow()}`}
-                    </span>
-                ) : (
-                    <>
-                        <span className="comments">{commentsText}</span>
-
-                        <span className="comments">{reviewsText}</span>
-
-                        <span className="age" title={updatedTitle}>
-                            {moment(pr.updatedAt).fromNow()}
-                        </span>
-                    </>
                 )}
             </div>
         </div>

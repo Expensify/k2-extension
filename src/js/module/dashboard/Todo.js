@@ -53,7 +53,7 @@ function TodoPanel(props) {
     const [rowSelection, setRowSelection] = useState(null);
     const listRef = useRef(null);
     const noticeTimer = useRef(null);
-    const isShown = props.preferences.showTodo !== false;
+    const isShown = !!props.preferences.showTodo;
     const isGuideShown = isGuideOpen || !props.preferences.todoGuideDismissed;
 
     useEffect(() => {

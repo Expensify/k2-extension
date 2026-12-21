@@ -45,16 +45,14 @@ function ListIssues(props) {
                             ),
                         },
                         {
-                            id: 'review',
-                            label: 'Review these PRs today',
-                            node: <ListPRsReviewing pollInterval={props.pollInterval * 2.5} />,
-                        },
-                        {
                             id: 'board',
                             label: 'Assigned issues',
                             node: (
                                 <ListIssuesAssigned
                                     pollInterval={props.pollInterval}
+                                    reviewPanel={
+                                        <ListPRsReviewing pollInterval={props.pollInterval * 2.5} />
+                                    }
                                     sidePanels={[
                                         {
                                             id: 'prs-assigned',
