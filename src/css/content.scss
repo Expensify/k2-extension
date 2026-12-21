@@ -202,6 +202,19 @@ $color-dark-yellow: #daa520;
         margin: 0 0 0 6px;
     }
 }
+.k2dashboard .k2-bugbot-investigate {
+    background: var(--bgColor-accent-muted, #ddf4ff);
+    border-radius: 999px;
+    color: var(--fgColor-accent, #0969da);
+    font-size: 11px;
+    padding: 2px 7px;
+    text-decoration: none;
+    white-space: nowrap;
+}
+.k2dashboard .k2-bugbot-investigate:hover {
+    background: var(--bgColor-accent-emphasis, #0969da);
+    color: var(--fgColor-onEmphasis, #ffffff);
+}
 .k2dashboard .panel-item:hover > .k2-item-actions,
 .k2dashboard .panel-item > .k2-item-actions:focus-within {
     opacity: 1;
