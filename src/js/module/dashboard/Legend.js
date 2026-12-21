@@ -3,14 +3,6 @@ import React from 'react';
 function Legend() {
     return (
         <div className="k2-legend">
-            <a
-                className="btn btn-block"
-                href="https://github.com/Expensify/App/issues/new/choose"
-                target="_blank"
-                rel="noopener noreferrer"
-            >
-                New /app Issue
-            </a>
             <div className="issue reviewing">Under Review</div>
             <div className="issue overdue">Overdue</div>
             <div className="issue planning">Planning</div>

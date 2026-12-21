@@ -38,30 +38,10 @@ function Toolbar() {
     }
 
     return (
-        <aside className="k2-toolbar">
-            <a
-                className="btn btn-primary btn-block"
-                href="https://github.com/Expensify/Expensify/issues/new/choose"
-                target="_blank"
-                rel="noopener noreferrer"
-            >
-                New Issue
-            </a>
-
+        <header className="k2-toolbar">
             <button
                 type="button"
-                className="btn-link k2-toolbar-link"
-                aria-expanded={isLegendShown ? 'true' : 'false'}
-                onClick={() => setIsLegendShown(!isLegendShown)}
-            >
-                {isLegendShown ? 'Hide legend' : 'Show legend'}
-            </button>
-
-            {isLegendShown && <Legend />}
-
-            <button
-                type="button"
-                className="btn-link k2-toolbar-link"
+                className="k2-btn"
                 onClick={refresh}
                 disabled={isRefreshing}
                 title="Reload every list now"
@@ -69,7 +49,7 @@ function Toolbar() {
                 {isRefreshing ? 'Refreshing…' : 'Refresh'}
             </button>
 
-            <Dropdown label="Settings">
+            <Dropdown label="Menu">
                 <button
                     type="button"
                     className="k2-chip"
@@ -83,12 +63,40 @@ function Toolbar() {
                 <ToggleOpenAll />
 
                 <ToggleTodo />
-            </Dropdown>
 
-            <button type="button" onClick={signOut} className="btn-link k2-toolbar-link">
-                Sign Out
-            </button>
-        </aside>
+                <a
+                    className="k2-btn k2-btn-primary"
+                    href="https://github.com/Expensify/App/issues/new/choose"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                >
+                    New App issue
+                </a>
+                <a
+                    className="k2-btn"
+                    href="https://github.com/Expensify/Expensify/issues/new/choose"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                >
+                    New issue
+                </a>
+
+                <button
+                    type="button"
+                    className="k2-btn"
+                    aria-expanded={isLegendShown ? 'true' : 'false'}
+                    onClick={() => setIsLegendShown(!isLegendShown)}
+                >
+                    {isLegendShown ? 'Hide legend' : 'Show legend'}
+                </button>
+
+                {isLegendShown && <Legend />}
+
+                <button type="button" onClick={signOut} className="k2-btn k2-btn-quiet">
+                    Sign out
+                </button>
+            </Dropdown>
+        </header>
     );
 }
 
