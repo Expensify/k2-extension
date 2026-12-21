@@ -141,6 +141,13 @@ $color-light-blue: #12a4d5;
     border-color: var(--borderColor-danger-muted, #ff8182);
 }
 
+.k2dashboard :is(.k2-main:not(.k2-table), .k2-side > .k2-sortable-panel:not(.k2-table) .no-priority) {
+    .k2-cell-status .k2-status.overdue,
+    .k2-issue-tags:has(.k2-status.overdue):not(:has(.k2-status:not(.overdue), .k2-tag)) {
+        display: none;
+    }
+}
+
 .k2-section {
     display: flex;
     flex-direction: column;
@@ -197,7 +204,7 @@ $color-light-blue: #12a4d5;
     min-width: 0;
 
     // Columns with a vertical collapsed header can give their width to adjacent columns.
-    &:has(.k2-collapsed:not(.k2-heading-disclosure)) {
+    &:has(.k2-collapsed) {
         flex: 0 0 auto;
     }
 }
@@ -239,6 +246,11 @@ $color-light-blue: #12a4d5;
 .k2dashboard .k2-sortable-panel .panel-title {
     cursor: grab;
     user-select: none;
+}
+
+.k2dashboard .k2-panel-drag-disabled .panel-title {
+    cursor: default;
+    user-select: auto;
 }
 
 .k2-drag-overlay {
@@ -479,12 +491,8 @@ $color-light-blue: #12a4d5;
         overflow-y: auto;
         padding: 0 8px 8px;
 
-        &:has(> .k2-collapsed:not(.k2-heading-disclosure)) {
+        &:has(> .k2-collapsed) {
             padding: 8px;
-        }
-
-        &:has(> .k2-heading-disclosure.k2-collapsed) {
-            padding: 0;
         }
 
         > .panel-title:not(.k2-collapsed) {
@@ -650,6 +658,9 @@ $color-light-blue: #12a4d5;
         .k2-title-main {
             flex: 0 1 auto;
         }
+        .k2-assigned-issues-title {
+            margin-inline-end: auto;
+        }
         .k2-title-text {
             font-size: 16px;
         }
@@ -789,6 +800,10 @@ $color-light-blue: #12a4d5;
         color: var(--fgColor-danger, #d1242f);
     }
 
+    &.overdue .k2-issue-warning {
+        color: var(--fgColor-attention, #9a6700);
+    }
+
     .k2-item-name > [data-component='Label'] {
         margin-inline-end: 4px;
     }
@@ -864,11 +879,9 @@ $color-light-blue: #12a4d5;
         }
     }
 
-    .k2-pr-flags {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-        margin: 4px 0 0 24px;
+    .k2-pr-status-cell [data-component='Label'] {
+        max-width: 100%;
+        white-space: normal;
     }
 
     .k2-status {
@@ -902,10 +915,6 @@ $color-light-blue: #12a4d5;
     .k2-pr-actions {
         width: 52px;
     }
-
-    .k2-workflow-menu {
-        margin: 0;
-    }
 }
 
 .your-pull-requests .k2-pr-table {
@@ -916,7 +925,7 @@ $color-light-blue: #12a4d5;
     }
 
     .k2-status,
-    .k2-pr-flags [data-component='Label'] {
+    .k2-pr-status-cell [data-component='Label'] {
         font-size: 11px;
     }
 
@@ -1004,23 +1013,7 @@ $color-light-blue: #12a4d5;
 }
 
 .k2dashboard .k2-column {
-    > .panel-title.k2-heading-disclosure {
-        .k2-column-grip {
-            align-items: center;
-            color: var(--fgColor-muted, #59636e);
-            cursor: grab;
-            display: flex;
-            flex: none;
-            height: 28px;
-        }
-
-        &.k2-collapsed {
-            border-bottom: 0;
-            cursor: default;
-        }
-    }
-
-    > .panel-title.k2-collapsed:not(.k2-heading-disclosure) {
+    > .panel-title.k2-collapsed {
         flex-direction: column;
         gap: 10px;
         padding: 0;
@@ -1091,12 +1084,6 @@ $color-light-blue: #12a4d5;
     order: 1;
 }
 
-.k2dashboard .k2-table-toggle[aria-pressed='true'] {
-    background: var(--bgColor-accent-muted, #ddf4ff);
-    border-color: var(--borderColor-accent-muted, #54aeff);
-    color: var(--fgColor-accent, #0969da);
-}
-
 $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
 
 .k2dashboard .k2-table {
@@ -1126,14 +1113,14 @@ $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
         padding: 10px 14px;
         top: 0;
     }
-    .k2-column > .panel-title.k2-collapsed:not(.k2-heading-disclosure) .k2-title-main {
+    .k2-column > .panel-title.k2-collapsed .k2-title-main {
         flex: 1;
     }
-    .k2-column > .panel-title.k2-collapsed:not(.k2-heading-disclosure) .k2-title-text {
+    .k2-column > .panel-title.k2-collapsed .k2-title-text {
         display: block;
         writing-mode: horizontal-tb;
     }
-    .k2-column > .panel-title.k2-collapsed:not(.k2-heading-disclosure) .k2-title-count {
+    .k2-column > .panel-title.k2-collapsed .k2-title-count {
         margin-left: 6px;
     }
 

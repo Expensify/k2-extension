@@ -1,6 +1,6 @@
 import React from 'react';
 import {Label} from '@primer/react';
-import {IssueOpenedIcon} from '@primer/octicons-react';
+import {AlertIcon, IssueOpenedIcon} from '@primer/octicons-react';
 import _ from 'underscore';
 import IssuePropTypes from './IssuePropTypes';
 import * as IssueTags from '../../lib/issueTags';
@@ -126,7 +126,11 @@ class ListItemIssue extends React.Component {
                     target="_blank"
                     rel="noopener noreferrer"
                 >
-                    <IssueOpenedIcon className="k2-item-icon" />
+                    {this.isOverdue ? (
+                        <AlertIcon className="k2-item-icon k2-issue-warning" aria-label="Overdue" />
+                    ) : (
+                        <IssueOpenedIcon className="k2-item-icon" />
+                    )}
                     <span className="k2-item-name">
                         {this.isHourly}
                         {this.isDaily}

@@ -371,7 +371,7 @@ class ListIssuesAssigned extends React.Component {
             main = (
                 <section className="k2-section">
                     <div className="panel-title k2-section-head">
-                        <div className="k2-title-main">
+                        <div className="k2-title-main k2-assigned-issues-title">
                             <h2 className="k2-title-text">
                                 Assigned issues
                                 <CounterLabel className="k2-title-count">{shownCount}</CounterLabel>
@@ -435,7 +435,7 @@ class ListIssuesAssigned extends React.Component {
                             value={this.state.searchInputText}
                             onChange={this.applySearchFilter}
                         />
-                        <TableViewToggle tableKey="issues" text="assigned issues" />
+                        <TableViewToggle tableKey="issues" />
                     </div>
                     {!shownCount && <BoardState>No issues match this view</BoardState>}
                     <SortableGroup
@@ -458,13 +458,14 @@ class ListIssuesAssigned extends React.Component {
                             {
                                 id: 'daily',
                                 label: 'Daily',
+                                isDragDisabled: true,
                                 node: (
                                     <PanelIssues
                                         title="Daily"
                                         extraClass="k2-column daily"
                                         wrapperClass=""
                                         hideOnEmpty
-                                        collapseFromHeading
+                                        canCollapse={false}
                                         data={dailyIssues}
                                     />
                                 ),
@@ -472,13 +473,14 @@ class ListIssuesAssigned extends React.Component {
                             {
                                 id: 'weekly',
                                 label: 'Weekly',
+                                isDragDisabled: true,
                                 node: (
                                     <PanelIssues
                                         title="Weekly"
                                         extraClass="k2-column weekly"
                                         wrapperClass=""
                                         hideOnEmpty
-                                        collapseFromHeading
+                                        canCollapse={false}
                                         data={weeklyIssues}
                                     />
                                 ),
@@ -486,13 +488,14 @@ class ListIssuesAssigned extends React.Component {
                             {
                                 id: 'monthly',
                                 label: 'Monthly',
+                                isDragDisabled: true,
                                 node: (
                                     <PanelIssues
                                         title="Monthly"
                                         extraClass="k2-column monthly"
                                         wrapperClass=""
                                         hideOnEmpty
-                                        collapseFromHeading
+                                        canCollapse={false}
                                         data={monthlyIssues}
                                     />
                                 ),

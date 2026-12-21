@@ -2,9 +2,9 @@ import React from 'react';
 import PropTypes from 'prop-types';
 
 const COLUMNS = [
+    {label: 'Status', className: 'k2-pr-status'},
     {label: 'Pull request'},
     {label: 'Checks', className: 'k2-pr-checks'},
-    {label: 'Review status', className: 'k2-pr-status'},
     {label: 'Comments', className: 'k2-pr-count'},
     {label: 'Reviews', className: 'k2-pr-count'},
     {label: 'Updated', className: 'k2-pr-updated'},

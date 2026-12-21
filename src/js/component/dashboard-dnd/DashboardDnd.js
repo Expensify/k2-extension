@@ -26,14 +26,18 @@ DashboardPointerSensor.activators = [
         eventName: 'onPointerDown',
         handler: event => {
             const {target, isPrimary, button} = event.nativeEvent;
-            if (!isPrimary || button !== 0) {
+            if (
+                !isPrimary ||
+                button !== 0 ||
+                target.closest('button[aria-haspopup], [role="menu"]')
+            ) {
                 return false;
             }
             if (!event.currentTarget.hasAttribute('data-k2-sortable')) {
                 return true;
             }
             const header = target.closest('.panel-title');
-            if (!header || target.closest('button, input, a, label, [role="menu"]')) {
+            if (!header || target.closest('button, input, a, label')) {
                 return false;
             }
             return header.closest('[data-k2-sortable]') === event.currentTarget;

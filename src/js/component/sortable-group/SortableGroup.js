@@ -31,6 +31,9 @@ const propTypes = {
 
             /** The name the table view of the panel is saved under, for a panel that has one */
             tableKey: PropTypes.string,
+
+            /** Whether the panel header is prevented from starting a drag */
+            isDragDisabled: PropTypes.bool,
         }),
     ).isRequired,
 };
@@ -69,6 +72,7 @@ function SortableGroup(props) {
                         groupKey={props.groupKey}
                         label={item.label}
                         onDrop={onDrop}
+                        isDragDisabled={item.isDragDisabled}
                         className={`${item.className || ''}${tableViews[item.tableKey] ? ' k2-table' : ''}`}
                     >
                         {item.node}

@@ -3,8 +3,16 @@ import {Label} from '@primer/react';
 import {GitPullRequestDraftIcon, GitPullRequestIcon} from '@primer/octicons-react';
 import moment from 'moment';
 import PropTypes from 'prop-types';
+import isPullRequestOnHold from '../../lib/isPullRequestOnHold';
 import pullRequestPropTypes from '../../lib/pullRequestPropTypes';
 import WorkflowDispatchMenu from './WorkflowDispatchMenu';
+
+const REVIEW_BADGE_VARIANTS = {
+    Approved: 'success',
+    'Changes Requested': 'danger',
+    'Merge Conflicts': 'danger',
+    'Needs Review': 'attention',
+};
 
 const propTypes = {
     /** Data about the pull request being displayed. The `data` and `pr` props are the same and can come from multiple
@@ -24,7 +32,7 @@ const propTypes = {
     /** Whether the repo tag also shows the number of the PR */
     shouldShowNumber: PropTypes.bool,
 
-    /** Whether the PR renders cells for the review table */
+    /** Whether the PR renders cells for a pull request table */
     isTableRow: PropTypes.bool,
 };
 const defaultProps = {
@@ -53,7 +61,7 @@ function ListItemPull(props) {
         moment().subtract(staleAfterDays, 'days'),
         'day',
     );
-    const isHeld = pr.title.indexOf('[HOLD') > -1 || pr.title.indexOf('[WIP') > -1;
+    const isHeld = isPullRequestOnHold(pr.title);
 
     function getClassName() {
         let className = 'issue';
@@ -116,12 +124,7 @@ function ListItemPull(props) {
             <span className="k2-item-name">{repoPrefix ? `${repoPrefix} ${pr.title}` : pr.title}</span>
         </a>
     );
-    const flags = (
-        <>
-            {isOverdue && <Label variant="danger">{`No update in ${staleAfterDays} days`}</Label>}
-            {isHeld && <Label variant="attention">On hold</Label>}
-        </>
-    );
+    const staleLabel = `No update in ${staleAfterDays} days`;
     const checks = checkConclusion ? (
         <span className={`k2-status github-actions-status ${checkConclusion}`}>{checksText}</span>
     ) : null;
@@ -135,20 +138,31 @@ function ListItemPull(props) {
     const workflow = isAppPR ? <WorkflowDispatchMenu prUrl={pr.url} /> : null;
 
     if (props.isTableRow) {
+        let status = mergeability;
+        let variant = REVIEW_BADGE_VARIANTS[mergeability] || 'default';
+        if (isHeld) {
+            status = 'On hold';
+            variant = 'attention';
+        } else if (isOverdue) {
+            status = staleLabel;
+            variant = 'danger';
+        }
+
         return (
             <>
-                <td className={`k2-pr-title${reviewClass}`}>
-                    {title}
-                    {(isOverdue || isHeld) && <div className="k2-pr-flags">{flags}</div>}
+                <td className="k2-pr-status-cell">
+                    <Label variant={variant}>{status}</Label>
                 </td>
+                <td className={`k2-pr-title${reviewClass}`}>{title}</td>
                 <td>{checks || '—'}</td>
-                <td>{review}</td>
                 <td className="k2-pr-count">{pr.comments.totalCount}</td>
                 <td className="k2-pr-count">{pr.reviews.totalCount}</td>
                 <td>
                     <time dateTime={pr.updatedAt}>{updatedTime}</time>
                 </td>
-                <td>{workflow}</td>
+                <td>
+                    <WorkflowDispatchMenu prUrl={pr.url} variant="table" canRunWorkflows={isAppPR} />
+                </td>
             </>
         );
     }
@@ -158,7 +172,8 @@ function ListItemPull(props) {
             {workflow && <span className="k2-item-actions">{workflow}</span>}
             {title}
             <div className="panel-item-meta">
-                {flags}
+                {isOverdue && <Label variant="danger">{staleLabel}</Label>}
+                {isHeld && <Label variant="attention">On hold</Label>}
                 {checks}
                 {review}
                 <span className="comments">Comments: {pr.comments.totalCount}</span>

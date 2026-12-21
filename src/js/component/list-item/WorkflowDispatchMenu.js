@@ -1,6 +1,7 @@
-import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import React, {useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {ZapIcon} from '@primer/octicons-react';
+import {ActionList, ActionMenu, IconButton, VisuallyHidden} from '@primer/react';
+import {KebabHorizontalIcon, LinkExternalIcon, ZapIcon} from '@primer/octicons-react';
 import PropTypes from 'prop-types';
 import _ from 'underscore';
 import * as API from '../../lib/api';
@@ -66,14 +67,16 @@ const OPTIONS = [
 
 const propTypes = {
     prUrl: PropTypes.string.isRequired,
-    variant: PropTypes.oneOf(['inline', 'sidebar']),
+    variant: PropTypes.oneOf(['inline', 'sidebar', 'table']),
+    canRunWorkflows: PropTypes.bool,
 };
 
 const defaultProps = {
     variant: 'inline',
+    canRunWorkflows: false,
 };
 
-function WorkflowDispatchMenu({prUrl, variant}) {
+function WorkflowDispatchMenu({prUrl, variant, canRunWorkflows}) {
     const [isOpen, setIsOpen] = useState(false);
     const [isDispatching, setIsDispatching] = useState(false);
     const [result, setResult] = useState(null);
@@ -82,6 +85,7 @@ function WorkflowDispatchMenu({prUrl, variant}) {
     const buttonRef = useRef(null);
     const panelRef = useRef(null);
     const resultTimeoutRef = useRef(null);
+    const workflowNoticeId = useId();
     const isSidebar = variant === 'sidebar';
 
     useEffect(() => {
@@ -132,6 +136,7 @@ function WorkflowDispatchMenu({prUrl, variant}) {
     useEffect(() => () => clearTimeout(resultTimeoutRef.current), []);
 
     const handleSelect = async option => {
+        clearTimeout(resultTimeoutRef.current);
         setIsOpen(false);
         setIsDispatching(true);
         setResult(null);
@@ -150,6 +155,70 @@ function WorkflowDispatchMenu({prUrl, variant}) {
             resultTimeoutRef.current = setTimeout(() => setResult(null), 3000);
         }
     };
+
+    if (variant === 'table') {
+        const status = isDispatching
+            ? 'Running workflow…'
+            : {success: 'Workflow triggered', error: 'Could not trigger workflow'}[result];
+
+        return (
+            <>
+                <ActionMenu>
+                    <ActionMenu.Anchor>
+                        <IconButton
+                            icon={KebabHorizontalIcon}
+                            size="small"
+                            variant="invisible"
+                            aria-label="More pull request actions"
+                            description={status}
+                        />
+                    </ActionMenu.Anchor>
+                    <ActionMenu.Overlay
+                        align="end"
+                        width={canRunWorkflows ? 'medium' : 'auto'}
+                        displayInViewport
+                    >
+                        <ActionList>
+                            <ActionList.LinkItem
+                                href={prUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                            >
+                                <ActionList.LeadingVisual>
+                                    <LinkExternalIcon />
+                                </ActionList.LeadingVisual>
+                                View PR
+                            </ActionList.LinkItem>
+                            {canRunWorkflows && (
+                                <ActionList.Group>
+                                    <ActionList.GroupHeading
+                                        id={workflowNoticeId}
+                                        auxiliaryText={REVIEW_CONFIRMATION}
+                                    >
+                                        {status || 'Run App workflow'}
+                                    </ActionList.GroupHeading>
+                                    {_.map(OPTIONS, option => (
+                                        <ActionList.Item
+                                            key={option.key}
+                                            aria-describedby={workflowNoticeId}
+                                            disabled={isDispatching}
+                                            onSelect={event => {
+                                                event.preventDefault();
+                                                handleSelect(option);
+                                            }}
+                                        >
+                                            {option.label}
+                                        </ActionList.Item>
+                                    ))}
+                                </ActionList.Group>
+                            )}
+                        </ActionList>
+                    </ActionMenu.Overlay>
+                </ActionMenu>
+                <VisuallyHidden role="status">{status}</VisuallyHidden>
+            </>
+        );
+    }
 
     let summaryContent;
     if (isDispatching) {

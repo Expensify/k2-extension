@@ -6,6 +6,7 @@ import PropTypes from 'prop-types';
 function SortablePanel(props) {
     const {listeners, setNodeRef, transform, transition, isDragging} = useSortable({
         id: `panel:${props.groupKey}:${props.id}`,
+        disabled: {draggable: props.isDragDisabled},
         data: {
             type: 'panel',
             groupKey: props.groupKey,
@@ -19,7 +20,7 @@ function SortablePanel(props) {
         <div
             ref={setNodeRef}
             data-k2-sortable
-            className={`k2-sortable-panel ${props.className}${isDragging ? ' k2-placeholder' : ''}`}
+            className={`k2-sortable-panel ${props.className}${props.isDragDisabled ? ' k2-panel-drag-disabled' : ''}${isDragging ? ' k2-placeholder' : ''}`}
             // Translate only: panels differ in size and the default transform would stretch them
             style={{transform: CSS.Translate.toString(transform), transition}}
 
@@ -36,11 +37,13 @@ SortablePanel.propTypes = {
     groupKey: PropTypes.string.isRequired,
     label: PropTypes.string.isRequired,
     onDrop: PropTypes.func.isRequired,
+    isDragDisabled: PropTypes.bool,
     className: PropTypes.string,
     children: PropTypes.node,
 };
 SortablePanel.defaultProps = {
     className: '',
+    isDragDisabled: false,
     children: null,
 };
 SortablePanel.displayName = 'SortablePanel';

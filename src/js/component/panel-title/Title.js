@@ -1,6 +1,6 @@
 import React from 'react';
 import {Button, Checkbox, CounterLabel, IconButton} from '@primer/react';
-import {ChevronDownIcon, ChevronRightIcon, GrabberIcon} from '@primer/octicons-react';
+import {ChevronDownIcon, ChevronRightIcon} from '@primer/octicons-react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
 import ReactNativeOnyx from 'react-native-onyx';
@@ -45,9 +45,6 @@ const propTypes = {
 
     /** The name the collapsed state of the panel is saved under. Leave it out for a panel that cannot be collapsed. */
     collapseKey: PropTypes.string,
-
-    /** Whether the title and count act as the collapse button */
-    collapseFromHeading: PropTypes.bool,
 };
 
 const defaultProps = {
@@ -58,7 +55,6 @@ const defaultProps = {
     className: '',
     children: null,
     collapseKey: null,
-    collapseFromHeading: false,
 };
 
 class Title extends React.Component {
@@ -100,44 +96,20 @@ class Title extends React.Component {
     render() {
         const {text, count, onOpenAll, checkboxes, className, children, collapseKey} = this.props;
         const isCollapsed = !!collapseKey && this.state.isCollapsed;
-        const hasHeadingToggle = !!collapseKey && this.props.collapseFromHeading;
         const collapseLabel = `${isCollapsed ? 'Expand' : 'Collapse'} ${text}`;
         const Chevron = isCollapsed ? ChevronRightIcon : ChevronDownIcon;
         const Heading = this.props.headingTag;
-        const headingContent = (
-            <>
-                {text}
-                {count !== null && <CounterLabel className="k2-title-count">{count}</CounterLabel>}
-            </>
-        );
         return (
             <div
-                className={`panel-title ${className}${isCollapsed ? ' k2-collapsed' : ''}${hasHeadingToggle ? ' k2-heading-disclosure' : ''}`}
+                className={`panel-title ${className}${isCollapsed ? ' k2-collapsed' : ''}`}
                 role="presentation"
-                onClick={isCollapsed && !hasHeadingToggle ? () => this.toggleCollapsed() : undefined}
+                onClick={isCollapsed ? () => this.toggleCollapsed() : undefined}
             >
-                {hasHeadingToggle && (
-                    <span className="k2-column-grip" title="Drag to reorder column" aria-hidden="true">
-                        <GrabberIcon />
-                    </span>
-                )}
                 <div className="k2-title-main">
                     <Heading className="k2-title-text">
-                        {hasHeadingToggle ? (
-                            <Button
-                                block
-                                size="small"
-                                variant="invisible"
-                                alignContent="start"
-                                leadingVisual={Chevron}
-                                aria-expanded={!isCollapsed}
-                                title={collapseLabel}
-                                onClick={() => this.toggleCollapsed()}
-                            >
-                                {headingContent}
-                            </Button>
-                        ) : (
-                            headingContent
+                        {text}
+                        {count !== null && (
+                            <CounterLabel className="k2-title-count">{count}</CounterLabel>
                         )}
                     </Heading>
                     {checkboxes.length > 0 && !isCollapsed && (
@@ -172,7 +144,7 @@ class Title extends React.Component {
                         </Button>
                     )}
                 </div>
-                {collapseKey && !hasHeadingToggle && (
+                {collapseKey && (
                     <IconButton
                         size="small"
                         variant="invisible"

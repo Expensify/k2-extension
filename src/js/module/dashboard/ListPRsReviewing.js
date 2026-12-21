@@ -10,6 +10,7 @@ import IssuePropTypes from '../../component/list-item/IssuePropTypes';
 import Title from '../../component/panel-title/Title';
 import ListItemPull from '../../component/list-item/ListItemPull';
 import PullRequestTable from '../../component/list/PullRequestTable';
+import isPullRequestOnHold from '../../lib/isPullRequestOnHold';
 import * as PullRequests from '../../lib/actions/PullRequests';
 import openAllUrls from '../../lib/openAllUrls';
 import Dropdown from '../../component/dropdown/Dropdown';
@@ -162,10 +163,7 @@ class ListPRsReviewing extends React.Component {
             if (this.state.shouldHideAlreadyReviewed && pr.isReviewRequested === false) {
                 return false;
             }
-            if (
-                this.state.shouldHideOnHold &&
-                (pr.title.indexOf('[HOLD') > -1 || pr.title.indexOf('[WIP') > -1)
-            ) {
+            if (this.state.shouldHideOnHold && isPullRequestOnHold(pr.title)) {
                 return false;
             }
 

@@ -37,8 +37,8 @@ const propTypes = {
     /** If there are no issues to list in the panel, hide the panel entirely */
     hideOnEmpty: PropTypes.bool,
 
-    /** Whether the heading toggles the issue list */
-    collapseFromHeading: PropTypes.bool,
+    /** Whether the issue list can be collapsed */
+    canCollapse: PropTypes.bool,
 };
 const defaultProps = {
     filters: {
@@ -49,7 +49,7 @@ const defaultProps = {
     },
     applyFilters: false,
     hideOnEmpty: false,
-    collapseFromHeading: false,
+    canCollapse: true,
 };
 
 function getOrderedFilteredIssues({
@@ -209,8 +209,7 @@ function PanelIssues(props) {
                     text={props.title}
                     count={_.size(filteredData) || 0}
                     onOpenAll={() => openAllUrls(filteredData)}
-                    collapseKey={`issues-${props.title}`}
-                    collapseFromHeading={props.collapseFromHeading}
+                    collapseKey={props.canCollapse ? `issues-${props.title}` : null}
                 />
                 <IssueTableHead />
                 {!_.size(filteredData) ? (
