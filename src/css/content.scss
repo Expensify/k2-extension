@@ -141,7 +141,7 @@ $color-light-blue: #12a4d5;
     border-color: var(--borderColor-danger-muted, #ff8182);
 }
 
-.k2dashboard :is(.k2-main:not(.k2-table), .k2-side > .k2-sortable-panel:not(.k2-table) .no-priority) {
+.k2dashboard :is(.k2-main, .k2-unprioritized):not(.k2-table) {
     .k2-cell-status .k2-status.overdue,
     .k2-issue-tags:has(.k2-status.overdue):not(:has(.k2-status:not(.overdue), .k2-tag)) {
         display: none;
@@ -188,8 +188,15 @@ $color-light-blue: #12a4d5;
 }
 
 .k2-side-slot {
+    display: flex;
     flex: 1 1 340px;
+    flex-direction: column;
+    gap: 24px;
     min-width: 0;
+
+    &:empty {
+        display: none;
+    }
 }
 
 .k2-columns {
@@ -800,10 +807,6 @@ $color-light-blue: #12a4d5;
         color: var(--fgColor-danger, #d1242f);
     }
 
-    &.overdue .k2-issue-warning {
-        color: var(--fgColor-attention, #9a6700);
-    }
-
     .k2-item-name > [data-component='Label'] {
         margin-inline-end: 4px;
     }
@@ -822,6 +825,20 @@ $color-light-blue: #12a4d5;
 
 .k2dashboard .panel.k2-pr-table-panel {
     padding: 0;
+}
+
+.your-pull-requests > .k2-section-head {
+    .k2-title-main {
+        flex: 1 1 240px;
+    }
+
+    .k2-title-options {
+        margin-top: 4px;
+    }
+
+    .k2-title-actions {
+        flex: 0 0 auto;
+    }
 }
 
 .k2-pr-table-scroll {
@@ -881,7 +898,7 @@ $color-light-blue: #12a4d5;
 
     .k2-pr-status-cell [data-component='Label'] {
         max-width: 100%;
-        white-space: normal;
+        white-space: nowrap;
     }
 
     .k2-status {
@@ -895,11 +912,12 @@ $color-light-blue: #12a4d5;
     }
 
     .k2-pr-checks {
-        width: 140px;
+        text-align: center;
+        width: 76px;
     }
 
     .k2-pr-status {
-        width: 154px;
+        width: 184px;
     }
 
     .k2-pr-count {
@@ -1043,40 +1061,22 @@ $color-light-blue: #12a4d5;
     display: none;
 }
 
-// A table needs the full width, so the issues and the side column stack once either holds one.
-// The side panels then sit in a row, and one shown as a table takes a row of its own.
+// Showing issues as a table gives both sides the full width.
 .k2-stacked .k2-layout,
 .k2-layout:has(.k2-table) {
     align-items: stretch;
     flex-direction: column;
     flex-wrap: nowrap;
 
-    > .k2-sortable-panel {
+    > .k2-main,
+    > .k2-side-slot {
         flex: none;
-    }
-
-    .k2-side {
-        align-items: flex-start;
-        column-gap: 16px;
-        display: flex;
-        flex-wrap: wrap;
-
-        > .k2-sortable-panel {
-            flex: 1 1 340px;
-            min-width: 0;
-
-            &.k2-table,
-            &.k2-assigned-prs {
-                flex-basis: 100%;
-            }
-        }
     }
 }
 
-// A side panel is narrow, so Hide stays beside its title and the other buttons take the row below
+// Keep the collapse control beside the No Priority heading when it shows cards.
 .k2dashboard
-    .k2-side
-    .k2-sortable-panel:not(.k2-table)
+    .k2-unprioritized:not(.k2-table)
     .panel-title:not(.k2-collapsed)
     .k2-title-actions {
     flex: 0 0 100%;
@@ -1216,6 +1216,7 @@ $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
     &.failure {
         color: var(--fgColor-danger, #d1242f);
     }
+    &.skipped,
     &.unknown {
         color: var(--fgColor-muted, #59636e);
     }

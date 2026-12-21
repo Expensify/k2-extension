@@ -127,7 +127,7 @@ class ListItemIssue extends React.Component {
                     rel="noopener noreferrer"
                 >
                     {this.isOverdue ? (
-                        <AlertIcon className="k2-item-icon k2-issue-warning" aria-label="Overdue" />
+                        <AlertIcon className="k2-item-icon" aria-label="Overdue" />
                     ) : (
                         <IssueOpenedIcon className="k2-item-icon" />
                     )}

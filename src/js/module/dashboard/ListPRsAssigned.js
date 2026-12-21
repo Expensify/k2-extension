@@ -173,9 +173,11 @@ class ListPRsAssigned extends React.Component {
         };
 
         return (
-            <div className="panel k2-pr-table-panel your-pull-requests mb-3">
+            <section className="k2-section your-pull-requests">
                 <Title
                     text="Your Pull Requests"
+                    headingTag="h2"
+                    className="k2-section-head"
                     count={_.size(this.props.prs) || 0}
                     onOpenAll={() => openAllUrls(this.props.prs)}
                     collapseKey="prs-assigned"
@@ -204,50 +206,52 @@ class ListPRsAssigned extends React.Component {
                     ]}
                 />
 
-                {!this.props.prs && (
-                    <BoardState loading>Loading your pull requests…</BoardState>
-                )}
-                {this.props.prs && !shownIds.length && (
-                    <BoardState>No pull requests match this view</BoardState>
-                )}
+                <div className="panel k2-pr-table-panel">
+                    {!this.props.prs && (
+                        <BoardState loading>Loading your pull requests…</BoardState>
+                    )}
+                    {this.props.prs && !shownIds.length && (
+                        <BoardState>No pull requests match this view</BoardState>
+                    )}
 
-                {shownIds.length > 0 && (
-                    <PullRequestTable label="Your Pull Requests">
-                        {_.map(groups, group => (
-                            <tbody key={group.issue ? group.issue.url : 'unlinked'}>
-                                {shouldGroupPRsByIssue &&
-                                    renderIssueGroup(group, shouldShowOpenAllButtons)}
-                                <SortableContext
-                                    items={_.map(
-                                        group.prs,
-                                        pr => `${LIST_ID}:${group.issue ? group.issue.url : ''}:${pr.id}`,
-                                    )}
-                                    strategy={verticalListSortingStrategy}
-                                >
-                                    {_.map(group.prs, pr => (
-                                        <SortableItem
-                                            as="tr"
-                                            key={pr.id}
-                                            listId={LIST_ID}
-                                            itemId={pr.id}
-                                            instanceKey={group.issue ? group.issue.url : ''}
-                                            label={pr.title}
-                                            onReorder={reorder}
-                                        >
-                                            <ListItemPull
-                                                pr={pr}
-                                                check={checks[pr.id]}
-                                                shouldShowNumber={shouldShowPRNumbers}
-                                                isTableRow
-                                            />
-                                        </SortableItem>
-                                    ))}
-                                </SortableContext>
-                            </tbody>
-                        ))}
-                    </PullRequestTable>
-                )}
-            </div>
+                    {shownIds.length > 0 && (
+                        <PullRequestTable label="Your Pull Requests">
+                            {_.map(groups, group => (
+                                <tbody key={group.issue ? group.issue.url : 'unlinked'}>
+                                    {shouldGroupPRsByIssue &&
+                                        renderIssueGroup(group, shouldShowOpenAllButtons)}
+                                    <SortableContext
+                                        items={_.map(
+                                            group.prs,
+                                            pr => `${LIST_ID}:${group.issue ? group.issue.url : ''}:${pr.id}`,
+                                        )}
+                                        strategy={verticalListSortingStrategy}
+                                    >
+                                        {_.map(group.prs, pr => (
+                                            <SortableItem
+                                                as="tr"
+                                                key={pr.id}
+                                                listId={LIST_ID}
+                                                itemId={pr.id}
+                                                instanceKey={group.issue ? group.issue.url : ''}
+                                                label={pr.title}
+                                                onReorder={reorder}
+                                            >
+                                                <ListItemPull
+                                                    pr={pr}
+                                                    check={checks[pr.id]}
+                                                    shouldShowNumber={shouldShowPRNumbers}
+                                                    isTableRow
+                                                />
+                                            </SortableItem>
+                                        ))}
+                                    </SortableContext>
+                                </tbody>
+                            ))}
+                        </PullRequestTable>
+                    )}
+                </div>
+            </section>
         );
     }
 }

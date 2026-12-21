@@ -10,7 +10,6 @@ import ListPRsReviewing from './ListPRsReviewing';
 
 // import ListIssuesEngineering from './ListIssuesEngineering';
 import Toolbar from './Toolbar';
-import SortableGroup from '../../component/sortable-group/SortableGroup';
 import DashboardDnd from '../../component/dashboard-dnd/DashboardDnd';
 
 const propTypes = {
@@ -28,38 +27,12 @@ function ListIssues(props) {
             <Toolbar />
 
             <DashboardDnd>
-                <SortableGroup
-                    groupKey="sections"
-                    className="k2-sections"
-                    items={[
-                        {
-                            id: 'review',
-                            label: 'Review these PRs today',
-                            node: <ListPRsReviewing pollInterval={props.pollInterval * 2.5} />,
-                        },
-                        {
-                            id: 'board',
-                            label: 'Assigned issues',
-                            node: (
-                                <ListIssuesAssigned
-                                    pollInterval={props.pollInterval}
-                                    sidePanels={[
-                                        {
-                                            id: 'prs-assigned',
-                                            label: 'Your Pull Requests',
-                                            className: 'k2-assigned-prs',
-                                            node: (
-                                                <ListPRsAssigned
-                                                    pollInterval={props.pollInterval * 2.5}
-                                                />
-                                            ),
-                                        },
-                                    ]}
-                                />
-                            ),
-                        },
-                    ]}
-                />
+                <div className="k2-sections">
+                    <ListPRsReviewing pollInterval={props.pollInterval * 2.5} />
+                    <ListIssuesAssigned pollInterval={props.pollInterval}>
+                        <ListPRsAssigned pollInterval={props.pollInterval * 2.5} />
+                    </ListIssuesAssigned>
+                </div>
             </DashboardDnd>
 
             {/* Hide these for now while we focus on NewDot */}

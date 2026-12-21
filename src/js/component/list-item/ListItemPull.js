@@ -1,6 +1,14 @@
 import React from 'react';
 import {Label} from '@primer/react';
-import {GitPullRequestDraftIcon, GitPullRequestIcon} from '@primer/octicons-react';
+import {
+    CheckIcon,
+    DotFillIcon,
+    GitPullRequestDraftIcon,
+    GitPullRequestIcon,
+    QuestionIcon,
+    SkipIcon,
+    XIcon,
+} from '@primer/octicons-react';
 import moment from 'moment';
 import PropTypes from 'prop-types';
 import isPullRequestOnHold from '../../lib/isPullRequestOnHold';
@@ -12,6 +20,14 @@ const REVIEW_BADGE_VARIANTS = {
     'Changes Requested': 'danger',
     'Merge Conflicts': 'danger',
     'Needs Review': 'attention',
+};
+
+const CHECK_RESULTS = {
+    success: {icon: CheckIcon, label: 'Checks passing'},
+    failure: {icon: XIcon, label: 'Checks failing'},
+    pending: {icon: DotFillIcon, label: 'Checks pending'},
+    skipped: {icon: SkipIcon, label: 'Checks skipped'},
+    unknown: {icon: QuestionIcon, label: 'Check status unknown'},
 };
 
 const propTypes = {
@@ -108,12 +124,8 @@ function ListItemPull(props) {
         mergeability = 'Draft';
     }
 
-    let checksText = `Checks: ${checkConclusion}`;
-    if (checkConclusion === 'success') {
-        checksText = 'Checks passing';
-    } else if (checkConclusion === 'failure') {
-        checksText = 'Checks failing';
-    }
+    const checkState = Object.hasOwn(CHECK_RESULTS, checkConclusion) ? checkConclusion : 'unknown';
+    const {icon: CheckResultIcon, label: checkLabel} = CHECK_RESULTS[checkState];
 
     const isReviewed = pr.isReviewRequested === false;
     const reviewClass = isReviewed ? ' reviewed' : '';
@@ -126,7 +138,11 @@ function ListItemPull(props) {
     );
     const staleLabel = `No update in ${staleAfterDays} days`;
     const checks = checkConclusion ? (
-        <span className={`k2-status github-actions-status ${checkConclusion}`}>{checksText}</span>
+        <CheckResultIcon
+            className={`github-actions-status ${checkState}`}
+            aria-label={checkLabel}
+            title={checkLabel}
+        />
     ) : null;
     const review = (
         <span
@@ -150,11 +166,11 @@ function ListItemPull(props) {
 
         return (
             <>
+                <td className={`k2-pr-title${reviewClass}`}>{title}</td>
                 <td className="k2-pr-status-cell">
                     <Label variant={variant}>{status}</Label>
                 </td>
-                <td className={`k2-pr-title${reviewClass}`}>{title}</td>
-                <td>{checks || '—'}</td>
+                <td className="k2-pr-checks">{checks || '—'}</td>
                 <td className="k2-pr-count">{pr.comments.totalCount}</td>
                 <td className="k2-pr-count">{pr.reviews.totalCount}</td>
                 <td>

@@ -24,16 +24,12 @@ const propTypes = {
     /** All the GH issues assigned to the current user */
     issues: PropTypes.objectOf(IssuePropTypes),
 
-    /** The other panels of the side column. No Priority joins them there because it shares the filters of this list. */
-    sidePanels: PropTypes.arrayOf(
-        PropTypes.shape({
-            id: PropTypes.string.isRequired,
-            node: PropTypes.node,
-            label: PropTypes.string.isRequired,
-            className: PropTypes.string,
-            tableKey: PropTypes.string,
-        }),
-    ),
+    /** The adjacent section, shown before the unprioritized issues */
+    children: PropTypes.node,
+
+    preferences: PropTypes.shape({
+        tableViews: PropTypes.shape({issues: PropTypes.bool}),
+    }),
 
     checkboxes: PropTypes.shape({
         /** Should issues that are on HOLD be hidden? */
@@ -54,7 +50,8 @@ const propTypes = {
 };
 const defaultProps = {
     issues: null,
-    sidePanels: [],
+    children: null,
+    preferences: null,
     checkboxes: {
         shouldHideOnHold: false,
         shouldHideUnderReview: false,
@@ -506,50 +503,25 @@ class ListIssuesAssigned extends React.Component {
             );
         }
 
+        const tableClass = this.props.preferences?.tableViews?.issues ? ' k2-table' : '';
         return (
             <TagFilterContext.Provider value={this.state.tagFilter}>
-                {/* The issues and the side column can trade places */}
-                <SortableGroup
-                    groupKey="layout"
-                    className="k2-layout"
-                    items={[
-                        {
-                            id: 'issues',
-                            label: 'Assigned issues',
-                            className: 'k2-main',
-                            tableKey: 'issues',
-                            node: main,
-                        },
-                        {
-                            id: 'side',
-                            label: 'Side column',
-                            className: 'k2-side-slot',
-                            node: (
-                                <SortableGroup
-                                    groupKey="side"
-                                    className="k2-side"
-                                    items={[
-                                        ...this.props.sidePanels,
-                                        {
-                                            id: 'no-priority',
-                                            label: 'No Priority',
-                                            tableKey: 'issues',
-                                            node: (
-                                                <PanelIssues
-                                                    title="No Priority"
-                                                    extraClass="no-priority mb-3"
-                                                    wrapperClass=""
-                                                    hideOnEmpty
-                                                    data={issuesNoLabel}
-                                                />
-                                            ),
-                                        },
-                                    ]}
+                <div className="k2-layout">
+                    <div className={`k2-main${tableClass}`}>{main}</div>
+                    <div className="k2-side-slot">
+                        {this.props.children}
+                        {_.size(issuesNoLabel) > 0 && (
+                            <div className={`k2-unprioritized${tableClass}`}>
+                                <PanelIssues
+                                    title="No Priority"
+                                    extraClass="no-priority"
+                                    wrapperClass=""
+                                    data={issuesNoLabel}
                                 />
-                            ),
-                        },
-                    ]}
-                />
+                            </div>
+                        )}
+                    </div>
+                </div>
             </TagFilterContext.Provider>
         );
     }
@@ -564,5 +536,8 @@ export default withOnyx({
     },
     checkboxes: {
         key: ONYXKEYS.ISSUES.CHECKBOXES,
+    },
+    preferences: {
+        key: ONYXKEYS.PREFERENCES,
     },
 })(ListIssuesAssigned);
