@@ -38,9 +38,9 @@ const propTypes = {
 };
 
 const STATES = {
-    working: ['working…', 'In progress'],
-    ready: ['ready', 'Ready for your review'],
-    needs_input: ['needs you', 'Waiting for your answer or permission'],
+    working: ['Working', 'In progress'],
+    ready: ['Ready for review', 'Ready for your review'],
+    needs_input: ['Needs you', 'Waiting for your answer or permission'],
 };
 
 /**
@@ -82,8 +82,10 @@ function ChatChip(props) {
     const content = (
         <>
             {stateWord && <span className="k2-todo-chat-dot" />}
-            {`💬 ${chat.time || ''}`}
             {stateWord && <span className="k2-todo-chat-state">{stateWord}</span>}
+            {(chat.time || !stateWord) && (
+                <span className="k2-todo-chat-time">{chat.time || 'Chat'}</span>
+            )}
             {subagents > 0 && (
                 <span className="k2-todo-chat-subagents">{`· ${subagents} agent${subagents === 1 ? '' : 's'}`}</span>
             )}

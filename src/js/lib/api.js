@@ -777,6 +777,32 @@ function addLabel(label) {
 }
 
 /**
+ * Replaces the priority label of any issue, not only the one on the current page
+ *
+ * @param {Object} issue with url and labels
+ * @param {String[]} priorities every priority label there is
+ * @param {String|null} priority the one to keep, or null for none
+ * @returns {Promise}
+ */
+function setIssuePriority(issue, priorities, priority) {
+    const matches = issue.url.match(/github\.com\/([\w-]+)\/([\w.-]+)\/(?:issues|pull)\/(\d+)/);
+    if (!matches) {
+        return Promise.reject(new Error(`Not an issue URL: ${issue.url}`));
+    }
+    const params = {owner: matches[1], repo: matches[2], issue_number: Number(matches[3])};
+    const current = _.intersection(_.pluck(issue.labels, 'name'), priorities);
+    const removals = _.map(_.without(current, priority), name =>
+        getOctokit().rest.issues.removeLabel({...params, name}),
+    );
+    return Promise.all(removals).then(() => {
+        if (!priority || _.contains(current, priority)) {
+            return;
+        }
+        return getOctokit().rest.issues.addLabels({...params, labels: [priority]});
+    });
+}
+
+/**
  * Remove a label from a github issue
  * @param {String} label
  * @returns {Promise}
@@ -970,6 +996,7 @@ export {
     getDailyImprovements,
     getHotPickIssues,
     addLabel,
+    setIssuePriority,
     removeLabel,
     getMilestones,
     getCurrentUser,
