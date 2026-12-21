@@ -129,24 +129,7 @@ class ListItemIssue extends React.Component {
             : null;
         return (
             <div className="panel-item">
-                {bugBotChatURL ? (
-                    <span className="k2-item-actions">
-                        <a
-                            className="k2-bugbot-investigate"
-                            href={bugBotChatURL}
-                            title="Open a new Codex chat with the BugBot investigation prompt. Press Send to start it."
-                            onPointerDown={event => event.stopPropagation()}
-                        >
-                            Investigate with Codex
-                        </a>
-                        <AddToPlanButton
-                            url={this.props.issue.url}
-                            title={this.props.issue.title}
-                        />
-                    </span>
-                ) : (
-                    <AddToPlanButton url={this.props.issue.url} title={this.props.issue.title} />
-                )}
+                <AddToPlanButton url={this.props.issue.url} title={this.props.issue.title} />
                 <a
                     href={this.props.issue.url}
                     className={this.getClassName()}
@@ -210,6 +193,16 @@ class ListItemIssue extends React.Component {
                             </span>
                         ))}
                     </div>
+                )}
+                {bugBotChatURL && (
+                    <a
+                        className="k2-bugbot-investigate"
+                        href={bugBotChatURL}
+                        title="Open a new Codex chat with the BugBot investigation prompt. Press Send to start it."
+                        onPointerDown={event => event.stopPropagation()}
+                    >
+                        Investigate with Codex
+                    </a>
                 )}
             </div>
         );
