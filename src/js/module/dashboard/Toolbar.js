@@ -8,11 +8,9 @@ import ToggleOpenAll from '../ToggleOpenAll/Toggle';
 import ToggleTodo from '../ToggleTodo/Toggle';
 import * as Issues from '../../lib/actions/Issues';
 import * as PullRequests from '../../lib/actions/PullRequests';
-import Legend from './Legend';
 
 function Toolbar() {
     const [isRefreshing, setIsRefreshing] = useState(false);
-    const [isLegendShown, setIsLegendShown] = useState(false);
     const [preferences] = useOnyx(ONYXKEYS.PREFERENCES);
     const isStacked = (preferences || {}).isLayoutStacked !== false;
 
@@ -39,6 +37,13 @@ function Toolbar() {
 
     return (
         <header className="k2-toolbar">
+            <div className="k2-brand">
+                <span className="k2-brand-mark" aria-hidden="true">
+                    K2
+                </span>
+                <h1 className="k2-brand-title">Your work</h1>
+            </div>
+
             <button
                 type="button"
                 className="k2-btn"
@@ -50,11 +55,22 @@ function Toolbar() {
             </button>
 
             <Dropdown label="Menu">
+                {/* A theme is a style sheet that content.js imports. It styles the class k2-theme-<value>. */}
+                <select
+                    className="k2-chip"
+                    aria-label="Theme"
+                    value={(preferences || {}).theme || ''}
+                    onChange={event => Preferences.setTheme(event.target.value)}
+                >
+                    <option value="">Theme: Default</option>
+                    <option value="minimalist">Theme: Minimalist</option>
+                </select>
+
                 <button
                     type="button"
                     className="k2-chip"
                     aria-pressed={isStacked ? 'true' : 'false'}
-                    title="Put your pull requests and Hot Picks above or below the assigned issues, instead of beside them"
+                    title="Put your pull requests and Hot Picks in a row above or below the assigned issues, instead of beside them"
                     onClick={() => Preferences.setIsLayoutStacked(!isStacked)}
                 >
                     {isStacked ? 'Layout: Stacked' : 'Layout: Side by side'}
@@ -80,17 +96,6 @@ function Toolbar() {
                 >
                     New issue
                 </a>
-
-                <button
-                    type="button"
-                    className="k2-btn"
-                    aria-expanded={isLegendShown ? 'true' : 'false'}
-                    onClick={() => setIsLegendShown(!isLegendShown)}
-                >
-                    {isLegendShown ? 'Hide legend' : 'Show legend'}
-                </button>
-
-                {isLegendShown && <Legend />}
 
                 <button type="button" onClick={signOut} className="k2-btn k2-btn-quiet">
                     Sign out

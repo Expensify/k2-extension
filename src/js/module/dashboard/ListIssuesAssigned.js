@@ -8,6 +8,7 @@ import ONYXKEYS from '../../ONYXKEYS';
 import IssuePropTypes from '../../component/list-item/IssuePropTypes';
 import SortableGroup from '../../component/sortable-group/SortableGroup';
 import TableViewToggle from '../../component/table-toggle/TableViewToggle';
+import Dropdown from '../../component/dropdown/Dropdown';
 import FilterChip from '../../component/filter-chip/FilterChip';
 import TagFilterContext from '../../component/list-item/ItemContext';
 import * as IssueTags from '../../lib/issueTags';
@@ -19,9 +20,6 @@ const propTypes = {
 
     /** All the GH issues assigned to the current user */
     issues: PropTypes.objectOf(IssuePropTypes),
-
-    /** The PRs to review, shown between the filters and the issues */
-    reviewPanel: PropTypes.node,
 
     /** The other panels of the side column. No Priority joins them there because it shares the filters of this list. */
     sidePanels: PropTypes.arrayOf(
@@ -52,7 +50,6 @@ const propTypes = {
 };
 const defaultProps = {
     issues: null,
-    reviewPanel: null,
     sidePanels: [],
     checkboxes: {
         shouldHideOnHold: false,
@@ -350,128 +347,146 @@ class ListIssuesAssigned extends React.Component {
         );
 
         const {activeTags} = this.state.tagFilter;
+        const shownCount = _.reduce(
+            [hourlyIssues, dailyIssues, weeklyIssues, monthlyIssues, issuesNoLabel],
+            (total, list) => total + _.size(list),
+            0,
+        );
 
+        const hiddenCount = _.filter([
+            this.state.shouldHideHeldIssues,
+            this.state.shouldHideUnderReviewIssues,
+            this.state.shouldHideOwnedBySomeoneElseIssues,
+            this.state.shouldHideNotOverdueIssues,
+            this.state.shouldHideAwaitingPaymentIssues,
+        ]).length;
         let main = <div className="blankslate capped clean-background">Loading</div>;
         if (this.props.issues && !_.size(this.props.issues)) {
             main = <div className="blankslate capped clean-background">No items</div>;
         } else if (this.props.issues) {
             main = (
-                <SortableGroup
-                    groupKey="issue-columns"
-                    className="k2-columns"
-                    items={[
-                        {
-                            id: 'hourly',
-                            label: 'Hourly',
-                            node: (
-                                <PanelIssues
-                                    title="Hourly"
-                                    extraClass="k2-column hourly"
-                                    wrapperClass=""
-                                    hideOnEmpty
-                                    data={hourlyIssues}
-                                />
-                            ),
-                        },
-                        {
-                            id: 'daily',
-                            label: 'Daily',
-                            node: (
-                                <PanelIssues
-                                    title="Daily"
-                                    extraClass="k2-column daily"
-                                    wrapperClass=""
-                                    hideOnEmpty
-                                    data={dailyIssues}
-                                />
-                            ),
-                        },
-                        {
-                            id: 'weekly',
-                            label: 'Weekly',
-                            node: (
-                                <PanelIssues
-                                    title="Weekly"
-                                    extraClass="k2-column weekly"
-                                    wrapperClass=""
-                                    hideOnEmpty
-                                    data={weeklyIssues}
-                                />
-                            ),
-                        },
-                        {
-                            id: 'monthly',
-                            label: 'Monthly',
-                            node: (
-                                <PanelIssues
-                                    title="Monthly"
-                                    extraClass="k2-column monthly"
-                                    wrapperClass=""
-                                    hideOnEmpty
-                                    data={monthlyIssues}
-                                />
-                            ),
-                        },
-                    ]}
-                />
+                <section className="k2-section">
+                    <div className="panel-title k2-section-head">
+                        <div className="k2-title-main">
+                            <h2 className="k2-title-text">
+                                Assigned issues
+                                <span className="k2-title-count">{shownCount}</span>
+                            </h2>
+                        </div>
+                        <Dropdown label="Show" note={hiddenCount ? `${hiddenCount} hidden` : 'All'}>
+                            <FilterChip
+                                label="On hold"
+                                isOn={!this.state.shouldHideHeldIssues}
+                                onToggle={this.toggleHeldFilter}
+                            />
+                            <FilterChip
+                                label="Under review"
+                                isOn={!this.state.shouldHideUnderReviewIssues}
+                                onToggle={this.toggleUnderReviewFilter}
+                            />
+                            <FilterChip
+                                label="Owned by someone else"
+                                isOn={!this.state.shouldHideOwnedBySomeoneElseIssues}
+                                onToggle={this.toggleOwnedBySomeoneElseFilter}
+                            />
+                            <FilterChip
+                                label="Not overdue"
+                                isOn={!this.state.shouldHideNotOverdueIssues}
+                                onToggle={this.toggleNotOverdueFilter}
+                            />
+                            <FilterChip
+                                label="Awaiting payment"
+                                isOn={!this.state.shouldHideAwaitingPaymentIssues}
+                                onToggle={this.toggleAwaitingPaymentFilter}
+                            />
+                        </Dropdown>
+                        {activeTags.length > 0 && (
+                            <span className="k2-only-group">
+                                <span className="k2-hide-label">Only</span>
+                                {_.map(activeTags, tag => (
+                                    <FilterChip
+                                        key={tag}
+                                        label={`${tag} \u00d7`}
+                                        isOn
+                                        onToggle={() => this.toggleTag(tag)}
+                                    />
+                                ))}
+                            </span>
+                        )}
+                        <input
+                            type="search"
+                            placeholder="Filter issues by title"
+                            aria-label="Filter issues by title"
+                            className="k2-search"
+                            value={this.state.searchInputText}
+                            onChange={this.applySearchFilter}
+                        />
+                        <TableViewToggle tableKey="issues" text="assigned issues" />
+                    </div>
+                    <SortableGroup
+                        groupKey="issue-columns"
+                        className="k2-columns"
+                        items={[
+                            {
+                                id: 'hourly',
+                                label: 'Hourly',
+                                node: (
+                                    <PanelIssues
+                                        title="Hourly"
+                                        extraClass="k2-column hourly"
+                                        wrapperClass=""
+                                        hideOnEmpty
+                                        data={hourlyIssues}
+                                    />
+                                ),
+                            },
+                            {
+                                id: 'daily',
+                                label: 'Daily',
+                                node: (
+                                    <PanelIssues
+                                        title="Daily"
+                                        extraClass="k2-column daily"
+                                        wrapperClass=""
+                                        hideOnEmpty
+                                        data={dailyIssues}
+                                    />
+                                ),
+                            },
+                            {
+                                id: 'weekly',
+                                label: 'Weekly',
+                                node: (
+                                    <PanelIssues
+                                        title="Weekly"
+                                        extraClass="k2-column weekly"
+                                        wrapperClass=""
+                                        hideOnEmpty
+                                        data={weeklyIssues}
+                                    />
+                                ),
+                            },
+                            {
+                                id: 'monthly',
+                                label: 'Monthly',
+                                node: (
+                                    <PanelIssues
+                                        title="Monthly"
+                                        extraClass="k2-column monthly"
+                                        wrapperClass=""
+                                        hideOnEmpty
+                                        data={monthlyIssues}
+                                    />
+                                ),
+                            },
+                        ]}
+                    />
+                </section>
             );
         }
 
         return (
             <TagFilterContext.Provider value={this.state.tagFilter}>
-                <div className="k2-filter-bar">
-                    Hide:
-                    <FilterChip
-                        label="On Hold"
-                        isOn={this.state.shouldHideHeldIssues}
-                        onToggle={this.toggleHeldFilter}
-                    />
-                    <FilterChip
-                        label="Under Review"
-                        isOn={this.state.shouldHideUnderReviewIssues}
-                        onToggle={this.toggleUnderReviewFilter}
-                    />
-                    <FilterChip
-                        label="Owned by Someone Else"
-                        isOn={this.state.shouldHideOwnedBySomeoneElseIssues}
-                        onToggle={this.toggleOwnedBySomeoneElseFilter}
-                    />
-                    <FilterChip
-                        label="Not Overdue"
-                        isOn={this.state.shouldHideNotOverdueIssues}
-                        onToggle={this.toggleNotOverdueFilter}
-                    />
-                    <FilterChip
-                        label="Awaiting Payment"
-                        isOn={this.state.shouldHideAwaitingPaymentIssues}
-                        onToggle={this.toggleAwaitingPaymentFilter}
-                    />
-                    {activeTags.length > 0 && (
-                        <span className="k2-only-group">
-                            Only:
-                            {_.map(activeTags, tag => (
-                                <FilterChip
-                                    key={tag}
-                                    label={`${tag} \u00d7`}
-                                    isOn
-                                    onToggle={() => this.toggleTag(tag)}
-                                />
-                            ))}
-                        </span>
-                    )}
-                    <span className="k2-filter-bar-end">
-                        <TableViewToggle tableKey="issues" text="assigned issues" />
-                        <input
-                            type="search"
-                            placeholder="Filter Issues by Title"
-                            aria-label="Filter Issues by Title"
-                            className="k2-search"
-                            value={this.state.searchInputText}
-                            onChange={this.applySearchFilter}
-                        />
-                    </span>
-                </div>
-                {this.props.reviewPanel}
                 {/* The issues and the side column can trade places */}
                 <SortableGroup
                     groupKey="layout"

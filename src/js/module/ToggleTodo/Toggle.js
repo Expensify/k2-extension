@@ -16,7 +16,7 @@ const defaultProps = {
 };
 
 function Toggle(props) {
-    const isShown = !!props.preferences.showTodo;
+    const isShown = props.preferences.showTodo !== false;
     return (
         <button
             type="button"

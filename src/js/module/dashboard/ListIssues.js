@@ -25,9 +25,12 @@ function ListIssues(props) {
     const [preferences] = useOnyx(ONYXKEYS.PREFERENCES);
     // Stacked unless the user chose the side column
     const isStacked = (preferences || {}).isLayoutStacked !== false;
+    const theme = (preferences || {}).theme;
 
     return (
-        <div className={`issueList${isStacked ? ' k2-stacked' : ''}`}>
+        <div
+            className={`issueList${isStacked ? ' k2-stacked' : ''}${theme ? ` k2-theme-${theme}` : ''}`}
+        >
             <Toolbar />
 
             <DashboardDnd>
@@ -45,14 +48,16 @@ function ListIssues(props) {
                             ),
                         },
                         {
+                            id: 'review',
+                            label: 'Review these PRs today',
+                            node: <ListPRsReviewing pollInterval={props.pollInterval * 2.5} />,
+                        },
+                        {
                             id: 'board',
                             label: 'Assigned issues',
                             node: (
                                 <ListIssuesAssigned
                                     pollInterval={props.pollInterval}
-                                    reviewPanel={
-                                        <ListPRsReviewing pollInterval={props.pollInterval * 2.5} />
-                                    }
                                     sidePanels={[
                                         {
                                             id: 'prs-assigned',

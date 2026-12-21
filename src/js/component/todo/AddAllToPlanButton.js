@@ -36,7 +36,7 @@ const defaultProps = {
 };
 
 function AddAllToPlanButton(props) {
-    if (!props.preferences.showTodo || !props.entries.length) {
+    if (props.preferences.showTodo === false || !props.entries.length) {
         return null;
     }
     const isAllInPlan = _.every(props.entries, entry =>

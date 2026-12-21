@@ -122,18 +122,17 @@ class ListItemIssue extends React.Component {
 
     render() {
         this.parseIssue();
-        const {statuses, cells, tags} = IssueTags.getIssueTags(this.props.issue);
+        const {displayTitle, statuses, cells, tags} = IssueTags.getIssueTags(this.props.issue);
         return (
             <div className="panel-item">
                 <AddToPlanButton url={this.props.issue.url} title={this.props.issue.title} />
                 <a
                     href={this.props.issue.url}
                     className={this.getClassName()}
+                    title={this.props.issue.title}
                     target="_blank"
                     rel="noopener noreferrer"
                 >
-                    {this.isCurrentUserOwner && <span className="owner">★ </span>}
-                    {this.issueHasOwner && !this.isCurrentUserOwner && '☆ '}
                     {this.isHourly}
                     {this.isDaily}
                     {this.isWeekly}
@@ -141,11 +140,7 @@ class ListItemIssue extends React.Component {
                     {this.isWhatsNext}
                     {this.isNewhire}
                     {this.isWaitingForCustomer}
-                    {this.isExternal && <sup title="External">E</sup>}
-                    {this.isImprovement && <sup title="Improvement">I</sup>}
-                    {this.isTask && <sup title="Task">T</sup>}
-                    {this.isFeature && <sup title="New Feature">F</sup>}
-                    {this.props.issue.title}
+                    {displayTitle}
                 </a>
 
                 {this.props.showAttendees && (
@@ -175,7 +170,6 @@ class ListItemIssue extends React.Component {
                     </div>
                 )}
 
-                {/* Only the table view shows these */}
                 {statuses.length + tags.length > 0 && (
                     <div className="k2-issue-tags">
                         <span className="k2-cell k2-cell-status">

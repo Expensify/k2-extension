@@ -31,7 +31,7 @@ const defaultProps = {
 };
 
 function AddToPlanButton(props) {
-    if (!props.preferences.showTodo) {
+    if (props.preferences.showTodo === false) {
         return null;
     }
     const isInPlan = !!TodoList.findItemWithLink(props.items, props.url);

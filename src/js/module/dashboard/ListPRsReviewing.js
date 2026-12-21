@@ -8,6 +8,7 @@ import Title from '../../component/panel-title/Title';
 import ListItemPull from '../../component/list-item/ListItemPull';
 import * as PullRequests from '../../lib/actions/PullRequests';
 import openAllUrls from '../../lib/openAllUrls';
+import Dropdown from '../../component/dropdown/Dropdown';
 import FilterChip from '../../component/filter-chip/FilterChip';
 import {SortableContext, verticalListSortingStrategy, arrayMove} from '@dnd-kit/sortable';
 import SortableItem from '../../component/list-item/SortableItem';
@@ -202,50 +203,55 @@ class ListPRsReviewing extends React.Component {
             );
         const checks = this.props.checks || {};
 
+        const hiddenCount = _.filter([
+            this.state.shouldHideDraft,
+            this.state.shouldHideAlreadyReviewed,
+            this.state.shouldHideOnHold,
+        ]).length;
+
         return (
-            <>
-                <div className="k2-filter-bar">
-                    Hide:
-                    <FilterChip
-                        label="Draft"
-                        isOn={this.state.shouldHideDraft}
-                        onToggle={this.toggleDraftFilter}
-                    />
-                    <FilterChip
-                        label="Already reviewed"
-                        isOn={this.state.shouldHideAlreadyReviewed}
-                        onToggle={this.toggleAlreadyReviewedFilter}
-                    />
-                    <FilterChip
-                        label="On Hold"
-                        isOn={this.state.shouldHideOnHold}
-                        onToggle={this.toggleOnHoldFilter}
-                    />
-                    <span className="k2-filter-bar-end">
-                        <input
-                            type="search"
-                            placeholder="Filter PRs by Title"
-                            aria-label="Filter PRs by Title"
-                            className="k2-search"
-                            value={this.state.searchInputText}
-                            onChange={this.applySearchFilter}
+            <section className="k2-section">
+                <Title
+                    text="Review these PRs today"
+                    headingTag="h2"
+                    className="k2-section-head"
+                    count={_.size(filteredPRs)}
+                    onOpenAll={() => openAllUrls(filteredPRs)}
+                    collapseKey="prs-reviewing"
+                    planEntries={_.map(sortedPRs, pr => ({
+                        url: pr.url,
+                        title: pr.title,
+                        issueURLs: getPullRequestIssueURLs(pr),
+                    }))}
+                >
+                    <Dropdown label="Show" note={hiddenCount ? `${hiddenCount} hidden` : 'All'}>
+                        <FilterChip
+                            label="Draft"
+                            isOn={!this.state.shouldHideDraft}
+                            onToggle={this.toggleDraftFilter}
                         />
-                    </span>
-                </div>
-
-                <div className="panel daily">
-                    <Title
-                        text="Review these PRs Daily"
-                        count={_.size(filteredPRs)}
-                        onOpenAll={() => openAllUrls(filteredPRs)}
-                        collapseKey="prs-reviewing"
-                        planEntries={_.map(sortedPRs, pr => ({
-                            url: pr.url,
-                            title: pr.title,
-                            issueURLs: getPullRequestIssueURLs(pr),
-                        }))}
+                        <FilterChip
+                            label="Already reviewed"
+                            isOn={!this.state.shouldHideAlreadyReviewed}
+                            onToggle={this.toggleAlreadyReviewedFilter}
+                        />
+                        <FilterChip
+                            label="On hold"
+                            isOn={!this.state.shouldHideOnHold}
+                            onToggle={this.toggleOnHoldFilter}
+                        />
+                    </Dropdown>
+                    <input
+                        type="search"
+                        placeholder="Filter PRs by title"
+                        aria-label="Filter PRs by title"
+                        className="k2-search"
+                        value={this.state.searchInputText}
+                        onChange={this.applySearchFilter}
                     />
+                </Title>
 
+                <div className="panel k2-rows">
                     {!this.props.prs && (
                         <div className="blankslate capped clean-background">Loading</div>
                     )}
@@ -267,12 +273,12 @@ class ListPRsReviewing extends React.Component {
                                 }}
                                 onReorder={reorder}
                             >
-                                <ListItemPull pr={pr} check={checks[pr.id]} />
+                                <ListItemPull pr={pr} check={checks[pr.id]} isRow />
                             </SortableItem>
                         ))}
                     </SortableContext>
                 </div>
-            </>
+            </section>
         );
     }
 }
