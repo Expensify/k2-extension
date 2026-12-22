@@ -183,6 +183,41 @@ $color-dark-yellow: #daa520;
 .k2dashboard .panel-item {
     position: relative;
 }
+
+.k2dashboard .k2-workday-preview {
+    background: var(--bgColor-muted, #f6f8fa);
+    border-bottom: 1px solid var(--borderColor-muted, #d0d7de);
+    padding: 10px 14px;
+}
+.k2dashboard .k2-workday-preview-content {
+    margin-top: 10px;
+}
+.k2dashboard .k2-workday-preview-heading {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+.k2dashboard .k2-workday-preview-list {
+    margin: 8px 0 0;
+    padding-left: 24px;
+
+    li {
+        padding-left: 4px;
+        margin-top: 6px;
+
+        > * {
+            margin-right: 10px;
+        }
+    }
+
+    small {
+        color: var(--fgColor-muted, #656d76);
+    }
+}
+.k2dashboard .k2-workday-preview-column {
+    font-weight: 600;
+    min-width: 54px;
+}
 .k2dashboard .panel-item > .k2-add-to-plan,
 .k2dashboard .panel-item > .k2-item-actions {
     background: var(--bgColor-default, #ffffff);

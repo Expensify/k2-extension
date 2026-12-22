@@ -3,7 +3,7 @@ import _ from 'underscore';
 import PropTypes from 'prop-types';
 import {withOnyx} from 'react-native-onyx';
 import * as Issues from '../../lib/actions/Issues';
-import PanelIssues from '../../component/panel/PanelIssues';
+import PanelIssues, {getOrderedFilteredIssues} from '../../component/panel/PanelIssues';
 import ONYXKEYS from '../../ONYXKEYS';
 import IssuePropTypes from '../../component/list-item/IssuePropTypes';
 import SortableGroup from '../../component/sortable-group/SortableGroup';
@@ -13,6 +13,7 @@ import FilterChip from '../../component/filter-chip/FilterChip';
 import TagFilterContext from '../../component/list-item/ItemContext';
 import * as IssueTags from '../../lib/issueTags';
 import extractQuotedTitleTerms from '../../lib/extractQuotedTitleTerms';
+import describeWorkdayIssue from '../../lib/workdayPreview';
 
 const propTypes = {
     /** The number of milliseconds to refresh the data */
@@ -20,6 +21,10 @@ const propTypes = {
 
     /** All the GH issues assigned to the current user */
     issues: PropTypes.objectOf(IssuePropTypes),
+
+    dailyPriorities: PropTypes.objectOf(PropTypes.object),
+    weeklyPriorities: PropTypes.objectOf(PropTypes.object),
+    monthlyPriorities: PropTypes.objectOf(PropTypes.object),
 
     /** The other panels of the side column. No Priority joins them there because it shares the filters of this list. */
     sidePanels: PropTypes.arrayOf(
@@ -51,6 +56,9 @@ const propTypes = {
 const defaultProps = {
     issues: null,
     sidePanels: [],
+    dailyPriorities: {},
+    weeklyPriorities: {},
+    monthlyPriorities: {},
     checkboxes: {
         shouldHideOnHold: false,
         shouldHideUnderReview: false,
@@ -78,8 +86,12 @@ class ListIssuesAssigned extends React.Component {
             // The statuses and tags the user clicked on a card to show only matching issues.
             // Kept as one object so the context value only changes when the filter does.
             tagFilter: {activeTags: [], toggleTag: tag => this.toggleTag(tag)},
+            showWorkdayPreview: false,
+            workdayCheckedAt: null,
+            workdayError: null,
         };
         this.fetch = this.fetch.bind(this);
+        this.previewWorkday = this.previewWorkday.bind(this);
         this.toggleHeldFilter = this.toggleHeldFilter.bind(this);
         this.toggleUnderReviewFilter = this.toggleUnderReviewFilter.bind(this);
         this.toggleOwnedBySomeoneElseFilter = this.toggleOwnedBySomeoneElseFilter.bind(this);
@@ -162,6 +174,14 @@ class ListIssuesAssigned extends React.Component {
 
     fetch() {
         Issues.getAllAssigned();
+    }
+
+    previewWorkday() {
+        this.setState({showWorkdayPreview: true, workdayCheckedAt: null, workdayError: null});
+        Issues.getAllAssigned(true).then(
+            () => this.setState({workdayCheckedAt: new Date(), workdayError: null}),
+            () => this.setState({workdayError: 'Could not refresh assigned issues. Try again.'}),
+        );
     }
 
     /**
@@ -323,6 +343,43 @@ class ListIssuesAssigned extends React.Component {
     }
 
     render() {
+        const workdayColumns = [
+            {name: 'Daily', priorities: this.props.dailyPriorities},
+            {name: 'Weekly', priorities: this.props.weeklyPriorities},
+            {name: 'Monthly', priorities: this.props.monthlyPriorities},
+        ];
+        const seenWorkdayIssues = new Set();
+        const workdayRows = _.flatten(
+            _.map(workdayColumns, column => {
+                const columnIssues = _.filter(this.props.issues || {}, issue =>
+                    _.some(issue.labels, label => label.name === column.name),
+                );
+                return _.filter(
+                    _.map(
+                        getOrderedFilteredIssues({
+                            issues: columnIssues,
+                            priorities: column.priorities || {},
+                        }),
+                        issue => ({issue, column: column.name, ...describeWorkdayIssue(issue)}),
+                    ),
+                    row => {
+                        if (seenWorkdayIssues.has(row.issue.url)) {
+                            return false;
+                        }
+                        seenWorkdayIssues.add(row.issue.url);
+                        return true;
+                    },
+                );
+            }),
+        );
+        const nextWorkdayIssue = _.find(workdayRows, row => row.actionable);
+        const unprioritizedCount = _.filter(
+            this.props.issues || {},
+            issue =>
+                !_.some(issue.labels, label =>
+                    _.contains(['Hourly', 'Daily', 'Weekly', 'Monthly'], label.name),
+                ),
+        ).length;
         const hourlyIssues = this.filterIssues(
             _.pick(this.props.issues, issue => _.findWhere(issue.labels, {name: 'Hourly'})),
         );
@@ -422,6 +479,50 @@ class ListIssuesAssigned extends React.Component {
                             onChange={this.applySearchFilter}
                         />
                         <TableViewToggle tableKey="issues" text="assigned issues" />
+                    </div>
+                    <div className="k2-workday-preview">
+                        <button type="button" className="btn btn-sm" onClick={this.previewWorkday}>
+                            Preview workday
+                        </button>
+                        {this.state.showWorkdayPreview && (
+                            <div className="k2-workday-preview-content">
+                                <div className="k2-workday-preview-heading">
+                                    <strong>Workday queue</strong>
+                                    {this.state.workdayCheckedAt && (
+                                        <span>{`Checked ${this.state.workdayCheckedAt.toLocaleTimeString()}`}</span>
+                                    )}
+                                </div>
+                                {this.state.workdayError && (
+                                    <p role="alert">{this.state.workdayError}</p>
+                                )}
+                                <p>
+                                    {nextWorkdayIssue
+                                        ? `First to triage: ${nextWorkdayIssue.issue.title}`
+                                        : 'No issue is ready for triage in these columns.'}
+                                </p>
+                                {unprioritizedCount > 0 && (
+                                    <p>{`${unprioritizedCount} assigned issue${unprioritizedCount === 1 ? '' : 's'} need a priority column before joining this queue.`}</p>
+                                )}
+                                <ol className="k2-workday-preview-list">
+                                    {_.map(workdayRows, row => (
+                                        <li key={row.issue.url}>
+                                            <span className="k2-workday-preview-column">
+                                                {row.column}
+                                            </span>
+                                            <a
+                                                href={row.issue.url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                            >
+                                                {row.issue.title}
+                                            </a>
+                                            <span>{row.state}</span>
+                                            <small>{row.next}</small>
+                                        </li>
+                                    ))}
+                                </ol>
+                            </div>
+                        )}
                     </div>
                     <SortableGroup
                         groupKey="issue-columns"
@@ -544,4 +645,7 @@ export default withOnyx({
     checkboxes: {
         key: ONYXKEYS.ISSUES.CHECKBOXES,
     },
+    dailyPriorities: {key: `${ONYXKEYS.ISSUES.COLLECTION_PRIORITIES}Daily`},
+    weeklyPriorities: {key: `${ONYXKEYS.ISSUES.COLLECTION_PRIORITIES}Weekly`},
+    monthlyPriorities: {key: `${ONYXKEYS.ISSUES.COLLECTION_PRIORITIES}Monthly`},
 })(ListIssuesAssigned);
