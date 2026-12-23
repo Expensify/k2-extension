@@ -46,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 5
+VERSION = 6
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -568,6 +568,17 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path == "/api/workday/status":
             return self.reply(200, get_workday().status())
+        if url.path in ("/api/workday/history", "/api/workday/issue"):
+            query = parse_qs(url.query)
+            try:
+                offset = int((query.get("offset") or ["0"])[0])
+                if url.path == "/api/workday/history":
+                    result = get_workday().history((query.get("search") or [""])[0], offset)
+                else:
+                    result = get_workday().issue((query.get("url") or [""])[0], offset)
+                return self.reply(200, result)
+            except (TypeError, ValueError) as error:
+                return self.reply(400, {"error": str(error)})
         if url.path == "/api/chats":
             return self.reply(200, {"chats": recent_chats(), "version": VERSION})
         if url.path != "/api/events":

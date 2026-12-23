@@ -1,11 +1,13 @@
+import contextlib
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from workday import Workday
+from workday import Workday, result_from_message
 
 
 class WorkdayTest(unittest.TestCase):
@@ -54,6 +56,7 @@ class WorkdayTest(unittest.TestCase):
             f"#!{sys.executable}\n"
             "import json, sys\n"
             "assert sys.argv[1:4] == ['-a', 'never', 'exec']\n"
+            "assert '--output-schema' in sys.argv\n"
             "sys.stdin.read()\n"
             "for event in [\n"
             "    {'type': 'thread.started', 'thread_id': 'session-1'},\n"
@@ -75,8 +78,52 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(run["status"], "complete")
         self.assertEqual(run["session_id"], "session-1")
         self.assertEqual(run["summary"], "Bug confirmed")
+        self.assertEqual(run["result"]["headline"], "Bug confirmed")
         self.assertEqual((run["input_tokens"], run["cached_input_tokens"], run["output_tokens"]), (120, 20, 40))
         self.assertTrue(any("rg receipt" in event["detail"] for event in run["activity"]))
+
+    def test_history_finds_prior_issues_and_keeps_technical_activity_in_details(self):
+        for number in range(23):
+            url = f"https://github.com/Expensify/Expensify/issues/{number + 1}"
+            with self.workday._connect() as db:
+                db.execute(
+                    "INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model, summary) VALUES (?, ?, ?, 'Daily', 'complete', ?, 'test-model', ?)",
+                    (f"run-{number}", url, f"[BugBot] Issue {number + 1}", f"2026-12-23T12:00:{number:02d}+00:00", "**Verdict: Confirmed logging risk**\n\nA source check found the logger.\n\n**Next step:** Inspect the latest event."),
+                )
+            self.workday._activity(f"run-{number}", "Checking source: rg logger")
+        with self.workday._connect() as db:
+            db.execute(
+                "INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model, summary) VALUES (?, ?, ?, 'Daily', 'complete', ?, 'test-model', ?)",
+                ("repeat", "https://github.com/Expensify/Expensify/issues/1", "[BugBot] Issue 1", "2026-12-23T12:01:00+00:00", "**Verdict: Confirmed again**"),
+            )
+
+        first_page = self.workday.history()
+        second_page = self.workday.history(offset=first_page["next_offset"])
+        self.assertEqual((first_page["total"], len(first_page["issues"]), len(second_page["issues"])), (23, 20, 3))
+        self.assertNotIn("activity", first_page["issues"][0])
+        self.assertEqual(self.workday.history(search="issues/1")["total"], 11)
+        detail = self.workday.issue("https://github.com/Expensify/Expensify/issues/1")
+        self.assertEqual(detail["total"], 2)
+        self.assertEqual(detail["runs"][0]["id"], "repeat")
+        self.assertEqual(detail["runs"][1]["result"]["headline"], "Confirmed logging risk")
+        self.assertEqual(detail["runs"][1]["result"]["next_step"], "Inspect the latest event.")
+        self.assertEqual(detail["runs"][1]["activity"][0]["detail"], "Checking source: rg logger")
+
+    def test_structured_result_preserves_the_short_decision_fields(self):
+        result = result_from_message('{"outcome":"needs_user","headline":"Provider response may contain sensitive data","findings":["The logger stores the full response"],"next_step":"Inspect a sanitized sample","next_owner":"user","question":"Can you share the response shape?","evidence_links":["https://github.com/Expensify/Auth/commit/123"]}')
+        self.assertEqual(result["next_owner"], "user")
+        self.assertEqual(result["findings"], ["The logger stores the full response"])
+
+    def test_migrates_existing_run_without_losing_its_result(self):
+        legacy_dir = self.root / "legacy"
+        legacy_dir.mkdir()
+        with contextlib.closing(sqlite3.connect(legacy_dir / "workday.sqlite")) as db:
+            with db:
+                db.execute("CREATE TABLE runs (id TEXT PRIMARY KEY, issue_url TEXT, title TEXT, column_name TEXT, status TEXT, started_at TEXT, ended_at TEXT, model TEXT, session_id TEXT, input_tokens INTEGER, cached_input_tokens INTEGER, output_tokens INTEGER, summary TEXT, error TEXT)")
+                db.execute("INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model, summary) VALUES ('legacy', 'https://github.com/Expensify/Expensify/issues/720031', '[BugBot] Provider error', 'Daily', 'complete', '2026-12-23', 'gpt-6-luna', '**Verdict: Confirmed logging risk**\n\nThe warning stores the provider response.\n\n**Next step:** Inspect the latest event.')")
+        migrated = Workday(legacy_dir)
+        self.assertEqual(migrated.status()["run"]["result"]["headline"], "Confirmed logging risk")
+        self.assertEqual(migrated.history(search="720031")["total"], 1)
 
 
 if __name__ == "__main__":

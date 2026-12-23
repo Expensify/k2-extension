@@ -15,6 +15,8 @@ import TagFilterContext from '../../component/list-item/ItemContext';
 import * as IssueTags from '../../lib/issueTags';
 import extractQuotedTitleTerms from '../../lib/extractQuotedTitleTerms';
 import * as WorkdayPreview from '../../lib/workdayPreview';
+import WorkdayHistory from '../../component/workday/WorkdayHistory';
+import WorkdayResult from '../../component/workday/WorkdayResult';
 
 const propTypes = {
     /** The number of milliseconds to refresh the data */
@@ -88,6 +90,7 @@ class ListIssuesAssigned extends React.Component {
             // Kept as one object so the context value only changes when the filter does.
             tagFilter: {activeTags: [], toggleTag: tag => this.toggleTag(tag)},
             showWorkdayPreview: false,
+            showWorkdayHistory: false,
             workdayCheckedAt: null,
             workdayError: null,
             workdayNeedsPermission: false,
@@ -114,7 +117,7 @@ class ListIssuesAssigned extends React.Component {
     componentDidMount() {
         this.fetch();
         this.workdayInterval = setInterval(() => {
-            if (!this.state.showWorkdayPreview) {
+            if (!this.state.showWorkdayPreview && !this.state.showWorkdayHistory) {
                 return;
             }
             this.pollWorkday();
@@ -560,6 +563,18 @@ class ListIssuesAssigned extends React.Component {
                         <button type="button" className="btn btn-sm" onClick={this.previewWorkday}>
                             Preview workday
                         </button>
+                        <button
+                            type="button"
+                            className="btn btn-sm k2-workday-history-toggle"
+                            onClick={() => {
+                                this.setState(prevState => ({
+                                    showWorkdayHistory: !prevState.showWorkdayHistory,
+                                }));
+                                this.pollWorkday();
+                            }}
+                        >
+                            {this.state.showWorkdayHistory ? 'Hide history' : 'Workday history'}
+                        </button>
                         {this.state.showWorkdayPreview && (
                             <div className="k2-workday-preview-content">
                                 <div className="k2-workday-controls">
@@ -611,24 +626,14 @@ class ListIssuesAssigned extends React.Component {
                                 )}
                                 {workdayRun && (
                                     <div className="k2-workday-run">
-                                        <strong>{workdayRun.title}</strong>
-                                        <span>{workdayRun.status}</span>
-                                        <span>{`Requested model: ${workdayRun.model}`}</span>
-                                        <span>{`Tokens: ${workdayRun.input_tokens ?? 'pending'} input, ${workdayRun.cached_input_tokens ?? 'pending'} cached, ${workdayRun.output_tokens ?? 'pending'} output`}</span>
-                                        {workdayRun.session_id && (
-                                            <a href={`codex://threads/${workdayRun.session_id}`}>
-                                                Open Codex session
-                                            </a>
-                                        )}
-                                        {workdayRun.error && <p role="alert">{workdayRun.error}</p>}
-                                        {workdayRun.summary && <p>{workdayRun.summary}</p>}
-                                        <ol>
-                                            {_.map(workdayRun.activity, event => (
-                                                <li key={`${event.at}-${event.detail}`}>
-                                                    {`${event.at}: ${event.detail}`}
-                                                </li>
-                                            ))}
-                                        </ol>
+                                        <a
+                                            href={workdayRun.issue_url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                        >
+                                            {workdayRun.title}
+                                        </a>
+                                        <WorkdayResult run={workdayRun} />
                                     </div>
                                 )}
                                 <p>
@@ -659,6 +664,7 @@ class ListIssuesAssigned extends React.Component {
                                 </ol>
                             </div>
                         )}
+                        {this.state.showWorkdayHistory && <WorkdayHistory latestRun={workdayRun} />}
                     </div>
                     <SortableGroup
                         groupKey="issue-columns"

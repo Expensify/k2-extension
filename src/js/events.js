@@ -382,17 +382,26 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 });
                 return;
             }
+            const data = request.data || {};
             const paths = {
                 status: '/api/workday/status',
                 start: '/api/workday/start',
                 pause: '/api/workday/pause',
+                history: `/api/workday/history?search=${encodeURIComponent(data.search || '')}&offset=${encodeURIComponent(data.offset || 0)}`,
+                issue: `/api/workday/issue?url=${encodeURIComponent(data.url || '')}&offset=${encodeURIComponent(data.offset || 0)}`,
             };
             const path = paths[request.command];
             if (!path) {
                 sendResponse({success: false, error: 'Unknown Workday command'});
                 return;
             }
-            callCompanion(path, request.command === 'status' ? undefined : {queue: request.queue})
+            let body;
+            if (request.command === 'start') {
+                body = {queue: data};
+            } else if (request.command === 'pause') {
+                body = {};
+            }
+            callCompanion(path, body)
                 .then(result => sendResponse({success: true, ...result}))
                 .catch(error => sendResponse({success: false, error: error.message}));
         });

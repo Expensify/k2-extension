@@ -389,6 +389,9 @@ class ServerTest(CompanionTestCase):
 
         k2_todo.update_session(SESSION, seen=True, client="vscode", cwd="/repo")
         self.assertEqual([chat["session"] for chat in call("/api/chats", headers=header)[1]["chats"]], [SESSION])
+        self.assertEqual(call("/api/workday/status", headers=header)[1]["run"], None)
+        self.assertEqual(call("/api/workday/history?search=receipt&offset=0", headers=header)[1]["issues"], [])
+        self.assertEqual(call("/api/workday/issue?url=invalid", headers=header)[0], 400)
 
 
 if __name__ == "__main__":

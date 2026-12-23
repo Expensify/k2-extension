@@ -16,10 +16,60 @@ ISSUE_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/issues/\d+$", re.I)
 BUGBOT = re.compile(r"\[bugbot\]", re.I)
 MAX_SECONDS = 600
 MAX_COMMANDS = 30
+HISTORY_PAGE_SIZE = 20
+
+RESULT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "outcome": {"type": "string", "enum": ["confirmed", "not_confirmed", "intentional", "blocked", "needs_user"]},
+        "headline": {"type": "string"},
+        "findings": {"type": "array", "items": {"type": "string"}},
+        "next_step": {"type": "string"},
+        "next_owner": {"type": "string", "enum": ["agent", "user", "other", "none", "unknown"]},
+        "question": {"type": "string"},
+        "evidence_links": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["outcome", "headline", "findings", "next_step", "next_owner", "question", "evidence_links"],
+    "additionalProperties": False,
+}
 
 
 def timestamp():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def result_from_message(message):
+    """Normalizes a structured final answer, or extracts a useful card from an older Markdown answer."""
+    try:
+        value = json.loads(message)
+    except (TypeError, ValueError):
+        value = None
+    if isinstance(value, dict) and value.get("headline"):
+        findings = value.get("findings") if isinstance(value.get("findings"), list) else []
+        evidence_links = value.get("evidence_links") if isinstance(value.get("evidence_links"), list) else []
+        return {
+            "outcome": value.get("outcome") if value.get("outcome") in RESULT_SCHEMA["properties"]["outcome"]["enum"] else "blocked",
+            "headline": str(value["headline"])[:250],
+            "findings": [str(item)[:500] for item in findings[:3]],
+            "next_step": str(value.get("next_step") or "")[:500],
+            "next_owner": value.get("next_owner") if value.get("next_owner") in RESULT_SCHEMA["properties"]["next_owner"]["enum"] else "unknown",
+            "question": str(value.get("question") or "")[:500],
+            "evidence_links": [url for url in evidence_links[:5] if isinstance(url, str) and url.startswith("https://")],
+        }
+    message = str(message or "")
+    blocks = [block.strip() for block in message.split("\n\n") if block.strip()]
+    headline = re.sub(r"^Verdict:\s*", "", re.sub(r"\*\*", "", blocks[0] if blocks else "No result saved")).strip()[:250]
+    next_step = re.search(r"\*\*Next step:\*\*\s*(.+)", message)
+    first_finding = re.sub(r"\*\*", "", blocks[1]).strip()[:500] if len(blocks) > 1 else ""
+    return {
+        "outcome": "confirmed" if headline.lower().startswith("confirmed") else "unknown",
+        "headline": headline,
+        "findings": [first_finding] if first_finding else [],
+        "next_step": next_step.group(1)[:500] if next_step else "",
+        "next_owner": "unknown",
+        "question": "",
+        "evidence_links": re.findall(r"https://[^\s)]+", message)[:5],
+    }
 
 
 class Workday:
@@ -53,6 +103,10 @@ class Workday:
                 run_id TEXT NOT NULL, at TEXT NOT NULL, detail TEXT NOT NULL
             )""")
             db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(runs)")}
+            if "result_json" not in columns:
+                db.execute("ALTER TABLE runs ADD COLUMN result_json TEXT")
+            db.execute("CREATE INDEX IF NOT EXISTS runs_issue_url ON runs(issue_url)")
             db.execute("UPDATE runs SET status = 'interrupted', ended_at = ?, error = 'Companion restarted during this run' WHERE status = 'running'", (timestamp(),))
 
     def _activity(self, run_id, detail):
@@ -72,8 +126,38 @@ class Workday:
             run = db.execute("SELECT * FROM runs ORDER BY started_at DESC LIMIT 1").fetchone()
             if not run:
                 return {"run": None, "paused": bool(paused and paused[0] == "1")}
-            activities = db.execute("SELECT at, detail FROM activity WHERE run_id = ? ORDER BY rowid DESC LIMIT 20", (run["id"],)).fetchall()
-            return {"run": {**dict(run), "activity": [dict(row) for row in reversed(activities)]}, "paused": bool(paused and paused[0] == "1")}
+            return {"run": self._view_run(db, run, include_activity=True), "paused": bool(paused and paused[0] == "1")}
+
+    def _view_run(self, db, row, include_activity=False):
+        run = dict(row)
+        raw_result = run.pop("result_json", None)
+        run["result"] = json.loads(raw_result) if raw_result else (result_from_message(run["summary"]) if run["summary"] and run["status"] != "running" else None)
+        if include_activity:
+            activities = db.execute("SELECT at, detail FROM activity WHERE run_id = ? ORDER BY rowid DESC LIMIT 100", (run["id"],)).fetchall()
+            run["activity"] = [dict(item) for item in reversed(activities)]
+        else:
+            run.pop("summary", None)
+        return run
+
+    def history(self, search="", offset=0):
+        if not isinstance(search, str) or len(search) > 150 or not isinstance(offset, int) or offset < 0:
+            raise ValueError("Invalid history search or offset")
+        condition = "r.rowid = (SELECT MAX(prior.rowid) FROM runs prior WHERE prior.issue_url = r.issue_url) AND (instr(lower(r.title), lower(?)) > 0 OR instr(lower(r.issue_url), lower(?)) > 0)"
+        with self._connect() as db:
+            total = db.execute(f"SELECT COUNT(*) FROM runs r WHERE {condition}", (search, search)).fetchone()[0]
+            rows = db.execute(
+                f"SELECT r.* FROM runs r WHERE {condition} ORDER BY r.rowid DESC LIMIT ? OFFSET ?",
+                (search, search, HISTORY_PAGE_SIZE, offset),
+            ).fetchall()
+            return {"issues": [self._view_run(db, row) for row in rows], "total": total, "next_offset": offset + len(rows)}
+
+    def issue(self, url, offset=0):
+        if not isinstance(url, str) or not ISSUE_URL.fullmatch(url) or not isinstance(offset, int) or offset < 0:
+            raise ValueError("Invalid issue URL or offset")
+        with self._connect() as db:
+            total = db.execute("SELECT COUNT(*) FROM runs WHERE issue_url = ?", (url,)).fetchone()[0]
+            rows = db.execute("SELECT * FROM runs WHERE issue_url = ? ORDER BY rowid DESC LIMIT ? OFFSET ?", (url, HISTORY_PAGE_SIZE, offset)).fetchall()
+            return {"runs": [self._view_run(db, row, include_activity=True) for row in rows], "total": total, "next_offset": offset + len(rows)}
 
     def pause(self):
         with self._connect() as db:
@@ -133,13 +217,17 @@ class Workday:
             "This is the first K2 Workday pilot. Keep all work read-only. Do not edit files, run queries against production, "
             "post messages, create PRs, or start other agents. Use the issue context below, then gather only the evidence "
             "available through your approved tools. Report missing access clearly. Finish with a short verdict, evidence, "
-            "next step, and any question for the user.\n\n"
+            "next step, and any question for the user. Return the final answer in the output schema. Keep the headline "
+            "under 20 words and include at most three concrete findings. Set next_owner to user and fill question only "
+            "when you need a decision or missing fact from the user.\n\n"
             f"Issue title: {issue['title'][:500]}\n"
             f"Issue body from K2's latest GitHub refresh:\n{issue.get('body', '')[:12000]}"
         )
-        command = [codex, "-a", "never", "exec", "--json", "--sandbox", "read-only", "-c", "model_reasoning_effort=low", "-m", model, "-C", str(root), "-"]
         trace_dir = self.state_dir / "workday-traces"
         trace_dir.mkdir(parents=True, exist_ok=True)
+        schema_path = trace_dir / f"{run_id}.schema.json"
+        schema_path.write_text(json.dumps(RESULT_SCHEMA))
+        command = [codex, "-a", "never", "exec", "--json", "--output-schema", str(schema_path), "--sandbox", "read-only", "-c", "model_reasoning_effort=low", "-m", model, "-C", str(root), "-"]
         timed_out = False
         try:
             with (trace_dir / f"{run_id}.stderr").open("w") as stderr, (trace_dir / f"{run_id}.jsonl").open("w") as trace:
@@ -153,6 +241,7 @@ class Workday:
                 process.stdin.write(prompt)
                 process.stdin.close()
                 command_count = 0
+                last_message = None
                 try:
                     for line in process.stdout:
                         trace.write(line)
@@ -173,7 +262,7 @@ class Workday:
                                 process.kill()
                                 self._activity(run_id, "Stopped at the pilot command limit")
                         elif kind == "item.completed" and item.get("type") == "agent_message":
-                            self._update(run_id, summary=str(item.get("text", ""))[:4000])
+                            last_message = str(item.get("text", ""))[:12000]
                         elif kind == "turn.completed":
                             usage = event.get("usage") or {}
                             self._update(run_id, input_tokens=usage.get("input_tokens"), cached_input_tokens=usage.get("cached_input_tokens"), output_tokens=usage.get("output_tokens"))
@@ -191,7 +280,15 @@ class Workday:
                         process.kill()
                         process.wait()
                     self._process = None
-            self._update(run_id, status="complete" if code == 0 else "failed", ended_at=timestamp(), error=None if code == 0 else ("Stopped at the time limit" if timed_out else f"Codex exited with status {code}; see local trace"))
+            fields = {
+                "status": "complete" if code == 0 else "failed",
+                "ended_at": timestamp(),
+                "error": None if code == 0 else ("Stopped at the time limit" if timed_out else f"Codex exited with status {code}; see local trace"),
+            }
+            if code == 0 and last_message:
+                fields["summary"] = last_message
+                fields["result_json"] = json.dumps(result_from_message(last_message))
+            self._update(run_id, **fields)
             self._activity(run_id, "Investigation finished" if code == 0 else "Investigation stopped")
         except (OSError, ValueError) as error:
             self._update(run_id, status="failed", ended_at=timestamp(), error=str(error)[:500])

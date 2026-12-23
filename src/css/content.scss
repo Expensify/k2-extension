@@ -192,6 +192,9 @@ $color-dark-yellow: #daa520;
 .k2dashboard .k2-workday-preview-content {
     margin-top: 10px;
 }
+.k2dashboard .k2-workday-history-toggle {
+    margin-left: 8px;
+}
 .k2dashboard .k2-workday-controls {
     display: flex;
     flex-wrap: wrap;
@@ -213,16 +216,101 @@ $color-dark-yellow: #daa520;
     border-radius: 6px;
     background: var(--bgColor-default, #ffffff);
     overflow-wrap: anywhere;
+}
+.k2dashboard .k2-workday-result {
+    display: grid;
+    gap: 6px;
 
-    ol {
-        max-height: 200px;
-        overflow-y: auto;
-        margin: 4px 0 0;
+    p,
+    ul {
+        margin: 4px 0;
     }
 
-    p {
+    ul,
+    ol {
+        padding-left: 20px;
+    }
+
+    small {
+        color: var(--fgColor-muted, #656d76);
+    }
+
+    details summary {
+        cursor: pointer;
+    }
+
+    details pre,
+    details ol {
+        max-height: 240px;
+        overflow: auto;
         white-space: pre-wrap;
     }
+}
+.k2dashboard .k2-workday-result-status {
+    color: var(--fgColor-muted, #656d76);
+    text-transform: capitalize;
+}
+.k2dashboard .k2-workday-evidence a {
+    margin-left: 8px;
+}
+.k2dashboard .k2-workday-history {
+    background: var(--bgColor-default, #ffffff);
+    border: 1px solid var(--borderColor-muted, #d0d7de);
+    border-radius: 6px;
+    margin-top: 10px;
+    padding: 12px;
+
+    h3,
+    h4 {
+        margin: 0 0 8px;
+    }
+
+    form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    form input {
+        min-width: 220px;
+    }
+}
+.k2dashboard .k2-workday-history-list {
+    list-style: none;
+    margin: 8px 0;
+    padding: 0;
+
+    li {
+        border-top: 1px solid var(--borderColor-muted, #d0d7de);
+        padding: 8px 0;
+
+        > span {
+            color: var(--fgColor-muted, #656d76);
+            margin-left: 8px;
+        }
+
+        p {
+            margin: 4px 0;
+        }
+    }
+}
+.k2dashboard .k2-workday-history-link {
+    background: none;
+    border: 0;
+    color: var(--fgColor-accent, #0969da);
+    cursor: pointer;
+    padding: 0;
+    text-align: left;
+}
+.k2dashboard .k2-workday-history-detail {
+    border-top: 1px solid var(--borderColor-muted, #d0d7de);
+    margin-top: 10px;
+    padding-top: 10px;
+}
+.k2dashboard .k2-workday-history-run {
+    border-top: 1px solid var(--borderColor-muted, #d0d7de);
+    margin-top: 8px;
+    padding-top: 8px;
 }
 .k2dashboard .k2-workday-preview-heading {
     display: flex;

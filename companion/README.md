@@ -27,13 +27,14 @@ With it installed:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Expensify/k2-extension/main/companion/k2_todo.py -o /tmp/k2_todo.py
+curl -fsSL https://raw.githubusercontent.com/Expensify/k2-extension/main/companion/workday.py -o /tmp/workday.py
 curl -fsSL https://raw.githubusercontent.com/Expensify/k2-extension/main/companion/opencode-plugin.js -o /tmp/opencode-plugin.js
 python3 /tmp/k2_todo.py install
 ```
 
 Or run `python3 companion/k2_todo.py install` from a checkout of this repo. `install`:
 
-1. Copies the script to `~/.k2-todo/k2_todo.py`.
+1. Copies the script and Workday module to `~/.k2-todo/`.
 2. Adds hooks for it to `~/.claude/settings.json` (Claude Code in the terminal, VS Code, and the Claude app).
 3. Adds hooks for it to `~/.codex/hooks.json`, if you use Codex. Codex asks you once to review and trust new hooks;
    trust them, or Codex won't run them.
@@ -68,7 +69,7 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 ## Workday pilot
 
 The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 5 and restart it. Open
+`python3 companion/k2_todo.py install` from this checkout to install companion version 6 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
 the first ready `[BugBot]` issue in Daily, Weekly, then Monthly order. The title match is case insensitive.
 Held, under-review, and other-owned issues remain in the preview but do not start. A second click while a run
@@ -88,6 +89,12 @@ summary call.
 This pilot does not automatically dispatch the next issue. It tests one bounded investigation and recovery
 before adding continuous dispatch or more workers. If the companion restarts during a run, K2 marks it
 interrupted and does not silently start it again.
+
+Click **Workday history** to find past issues by title or number. Each issue shows its latest short result;
+open it to see every saved run, the full report, the Codex session link, and token usage. **Technical activity**
+keeps the command trace available when needed. New runs produce a structured result with a headline, up to
+three findings, evidence links, next step, and next owner. Older runs remain readable through a summary of
+their saved report. The next pilot will add a **Needs you** inbox and a way to respond in K2.
 
 ## Tests
 
