@@ -10,8 +10,15 @@ import ListItemPull from '../../component/list-item/ListItemPull';
 import * as PullRequests from '../../lib/actions/PullRequests';
 import * as Preferences from '../../lib/actions/Preferences';
 import openAllUrls from '../../lib/openAllUrls';
+import parseIssueTitle from '../../lib/issueTitle';
+import {SortableContext, verticalListSortingStrategy, arrayMove} from '@dnd-kit/sortable';
+import SortableItem from '../../component/list-item/SortableItem';
+import applySavedOrder from '../../lib/applySavedOrder';
 import getPullRequestGroups from '../../lib/getPullRequestGroups';
 import getPullRequestIssueURLs from '../../lib/getPullRequestIssueURLs';
+
+// The name the order of this list is saved under
+const LIST_ID = 'prs-assigned';
 
 const propTypes = {
     /** The number of milliseconds to refresh the data */
@@ -27,6 +34,9 @@ const propTypes = {
     preferences: PropTypes.shape({
         /** Whether the repo tag also shows the number of the PR */
         shouldShowPRNumbers: PropTypes.bool,
+
+        /** The order the user dragged the cards of each list into, as ids */
+        itemOrder: PropTypes.objectOf(PropTypes.arrayOf(PropTypes.string)),
 
         /** Whether PRs are grouped under the issues they address */
         shouldGroupPRsByIssue: PropTypes.bool,
@@ -81,11 +91,26 @@ class ListPRsAssigned extends React.Component {
         const shouldSortPRsByPriority = !!this.props.preferences.shouldSortPRsByPriority;
         const shouldShowOpenAllButtons = this.props.preferences.showOpenAllButtons !== false;
         const checks = this.props.checks || {};
-        const groups = getPullRequestGroups(
-            this.props.prs,
-            shouldGroupPRsByIssue,
-            shouldSortPRsByPriority,
+        const savedOrder = (this.props.preferences.itemOrder || {})[LIST_ID];
+
+        // Sorting by priority decides the order itself, so the order the user dragged waits until it is off
+        const groups = _.map(
+            getPullRequestGroups(this.props.prs, shouldGroupPRsByIssue, shouldSortPRsByPriority),
+            group => ({
+                ...group,
+                prs: shouldSortPRsByPriority ? group.prs : applySavedOrder(group.prs, savedOrder),
+            }),
         );
+        const shownIds = _.uniq(_.pluck(_.flatten(_.pluck(groups, 'prs'), true), 'id'));
+        const reorder = (activeId, overId) => {
+            if (shouldSortPRsByPriority) {
+                return;
+            }
+            Preferences.setItemOrder(
+                LIST_ID,
+                arrayMove(shownIds, shownIds.indexOf(activeId), shownIds.indexOf(overId)),
+            );
+        };
 
         return (
             <div className="panel your-pull-requests mb-3">
@@ -93,6 +118,8 @@ class ListPRsAssigned extends React.Component {
                     text="Your Pull Requests"
                     count={_.size(this.props.prs) || 0}
                     onOpenAll={() => openAllUrls(this.props.prs)}
+                    collapseKey="prs-assigned"
+                    tableKey="prs-assigned"
                     planEntries={_.map(_.flatten(_.pluck(groups, 'prs'), true), pr => ({
                         url: pr.url,
                         title: pr.title,
@@ -134,6 +161,7 @@ class ListPRsAssigned extends React.Component {
                     >
                         {shouldGroupPRsByIssue && (
                             <h4 className="pr-issue-group-title">
+                                <span className="pr-issue-group-label">Issue</span>
                                 {group.issue ? (
                                     <span className="pr-issue-group-issue">
                                         {/* Shown the same way as on the issue rows above */}
@@ -153,40 +181,62 @@ class ListPRsAssigned extends React.Component {
                                         )}
                                         <a
                                             href={group.issue.url}
+                                            title={group.issue.title}
                                             target="_blank"
                                             rel="noreferrer noopener"
                                         >
-                                            {group.issue.title}
+                                            {parseIssueTitle(group.issue.title).displayTitle}
                                         </a>
                                     </span>
                                 ) : (
-                                    <span>No linked issue</span>
+                                    <span className="pr-issue-group-none">No linked issue</span>
                                 )}
-                                <span className="pr-issue-group-actions">
-                                    <span className="Counter pr-issue-group-count">
-                                        {`${group.prs.length} ${group.prs.length === 1 ? 'PR' : 'PRs'}`}
+                                {group.prs.length > 1 && (
+                                    <span className="pr-issue-group-actions">
+                                        {`${group.prs.length} PRs`}
+                                        {shouldShowOpenAllButtons && (
+                                            <button
+                                                type="button"
+                                                className="btn-link"
+                                                onClick={() => openAllUrls(group.prs)}
+                                                title={`Open all ${group.prs.length} PRs in new tabs`}
+                                            >
+                                                Open all
+                                            </button>
+                                        )}
                                     </span>
-                                    {shouldShowOpenAllButtons && (
-                                        <button
-                                            type="button"
-                                            className="btn btn-sm"
-                                            onClick={() => openAllUrls(group.prs)}
-                                            title={`Open all ${group.prs.length} PRs in new tabs`}
-                                        >
-                                            Open All
-                                        </button>
-                                    )}
-                                </span>
+                                )}
                             </h4>
                         )}
-                        {_.map(group.prs, pr => (
-                            <ListItemPull
-                                key={pr.id}
-                                pr={pr}
-                                check={checks[pr.id]}
-                                shouldShowNumber={shouldShowPRNumbers}
-                            />
-                        ))}
+                        <SortableContext
+                            items={_.map(
+                                group.prs,
+                                pr => `${LIST_ID}:${group.issue ? group.issue.url : ''}:${pr.id}`,
+                            )}
+                            strategy={verticalListSortingStrategy}
+                        >
+                            {_.map(group.prs, pr => (
+                                <SortableItem
+                                    key={pr.id}
+                                    listId={LIST_ID}
+                                    itemId={pr.id}
+                                    instanceKey={group.issue ? group.issue.url : ''}
+                                    label={pr.title}
+                                    entry={{
+                                        url: pr.url,
+                                        title: pr.title,
+                                        issueURLs: getPullRequestIssueURLs(pr),
+                                    }}
+                                    onReorder={reorder}
+                                >
+                                    <ListItemPull
+                                        pr={pr}
+                                        check={checks[pr.id]}
+                                        shouldShowNumber={shouldShowPRNumbers}
+                                    />
+                                </SortableItem>
+                            ))}
+                        </SortableContext>
                     </div>
                 ))}
             </div>
