@@ -389,6 +389,9 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 pause: '/api/workday/pause',
                 history: `/api/workday/history?search=${encodeURIComponent(data.search || '')}&offset=${encodeURIComponent(data.offset || 0)}`,
                 issue: `/api/workday/issue?url=${encodeURIComponent(data.url || '')}&offset=${encodeURIComponent(data.offset || 0)}`,
+                decisions: '/api/workday/decisions',
+                'decision-demo': '/api/workday/decision/demo',
+                'decision-respond': '/api/workday/decision/respond',
             };
             const path = paths[request.command];
             if (!path) {
@@ -398,8 +401,8 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
             let body;
             if (request.command === 'start') {
                 body = {queue: data};
-            } else if (request.command === 'pause') {
-                body = {};
+            } else if (['pause', 'decision-demo', 'decision-respond'].includes(request.command)) {
+                body = data;
             }
             callCompanion(path, body)
                 .then(result => sendResponse({success: true, ...result}))

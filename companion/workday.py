@@ -2,6 +2,7 @@
 
 import datetime
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -118,6 +119,17 @@ class Workday:
             if "result_json" not in columns:
                 db.execute("ALTER TABLE runs ADD COLUMN result_json TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS runs_issue_url ON runs(issue_url)")
+            db.execute("""CREATE TABLE IF NOT EXISTS decisions (
+                id TEXT PRIMARY KEY, run_id TEXT NOT NULL, issue_url TEXT NOT NULL,
+                title TEXT NOT NULL, question TEXT NOT NULL, proposed_action TEXT NOT NULL,
+                evidence_json TEXT NOT NULL, snapshot_digest TEXT NOT NULL,
+                status TEXT NOT NULL, response_kind TEXT, guidance TEXT,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                snoozed_until TEXT, check_result TEXT
+            )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS decision_events (
+                decision_id TEXT NOT NULL, at TEXT NOT NULL, detail TEXT NOT NULL
+            )""")
             db.execute("UPDATE runs SET status = 'interrupted', ended_at = ?, error = 'Companion restarted during this run' WHERE status = 'running'", (timestamp(),))
 
     def _activity(self, run_id, detail):
@@ -169,6 +181,126 @@ class Workday:
             total = db.execute("SELECT COUNT(*) FROM runs WHERE issue_url = ?", (url,)).fetchone()[0]
             rows = db.execute("SELECT * FROM runs WHERE issue_url = ? ORDER BY rowid DESC LIMIT ? OFFSET ?", (url, HISTORY_PAGE_SIZE, offset)).fetchall()
             return {"runs": [self._view_run(db, row, include_activity=True) for row in rows], "total": total, "next_offset": offset + len(rows)}
+
+    @staticmethod
+    def _snapshot_digest(issue):
+        if (
+            not isinstance(issue, dict)
+            or not isinstance(issue.get("url"), str)
+            or not ISSUE_URL.fullmatch(issue["url"])
+            or not isinstance(issue.get("title"), str)
+            or not isinstance(issue.get("body"), str)
+            or not isinstance(issue.get("state"), str)
+            or not isinstance(issue.get("column"), str)
+            or len(issue["title"]) > 500
+            or len(issue["body"]) > 20000
+        ):
+            raise ValueError("Invalid refreshed issue snapshot")
+        relevant = [issue["url"], issue["title"], issue["body"], issue["state"], issue["column"]]
+        return hashlib.sha256(json.dumps(relevant, ensure_ascii=False).encode()).hexdigest()
+
+    @staticmethod
+    def _decision_view(db, row):
+        decision = dict(row)
+        decision["evidence_links"] = json.loads(decision.pop("evidence_json"))
+        decision.pop("snapshot_digest")
+        run = db.execute("SELECT session_id FROM runs WHERE id = ?", (decision["run_id"],)).fetchone()
+        decision["session_id"] = run["session_id"] if run else None
+        decision["events"] = [dict(event) for event in db.execute(
+            "SELECT at, detail FROM decision_events WHERE decision_id = ? ORDER BY rowid",
+            (decision["id"],),
+        )]
+        return decision
+
+    def decisions(self):
+        with self._connect() as db:
+            now = timestamp()
+            expired = db.execute(
+                "SELECT id FROM decisions WHERE status = 'snoozed' AND snoozed_until <= ?", (now,)
+            ).fetchall()
+            for item in expired:
+                db.execute(
+                    "UPDATE decisions SET status = 'pending', snoozed_until = NULL, updated_at = ?, check_result = NULL WHERE id = ?",
+                    (now, item["id"]),
+                )
+                db.execute("INSERT INTO decision_events VALUES (?, ?, ?)",
+                           (item["id"], now, "Snooze ended; input request is pending again"))
+            rows = db.execute("SELECT * FROM decisions ORDER BY rowid DESC LIMIT 30").fetchall()
+            return {"decisions": [self._decision_view(db, row) for row in rows]}
+
+    def create_demo_decision(self, run_id, issue):
+        """Creates a local input handoff attached to an existing completed run; never starts a worker."""
+        if not isinstance(run_id, str) or len(run_id) > 100:
+            raise ValueError("Invalid Workday run ID")
+        digest = self._snapshot_digest(issue)
+        if issue["state"] != "Ready for triage":
+            raise ValueError("The issue is not ready for triage; refresh the Workday queue first")
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            run = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if not run or run["status"] != "complete" or run["issue_url"] != issue["url"]:
+                raise ValueError("Choose a completed Workday run for this issue")
+            existing = db.execute(
+                "SELECT * FROM decisions WHERE run_id = ? AND status IN ('pending', 'snoozed') ORDER BY rowid DESC LIMIT 1",
+                (run_id,),
+            ).fetchone()
+            if existing:
+                return {"decision": self._decision_view(db, existing)}
+            result = self._view_run(db, run)["result"] or {}
+            decision_id = str(uuid.uuid4())
+            now = timestamp()
+            question = result.get("question") or "What guidance or sanitized details should the worker use for this next step?"
+            action = result.get("next_step") or "Review the investigation and choose the next read-only step."
+            evidence_links = result.get("evidence_links") or []
+            db.execute(
+                """INSERT INTO decisions (
+                    id, run_id, issue_url, title, question, proposed_action, evidence_json,
+                    snapshot_digest, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)""",
+                (decision_id, run_id, issue["url"], issue["title"], question[:500], action[:500],
+                 json.dumps(evidence_links[:5]), digest, now, now),
+            )
+            db.execute("INSERT INTO decision_events VALUES (?, ?, ?)",
+                       (decision_id, now, "Created simulated input request from saved Workday run"))
+            row = db.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()
+            return {"decision": self._decision_view(db, row)}
+
+    def respond_to_decision(self, decision_id, choice, guidance="", issue=None):
+        if not isinstance(decision_id, str) or len(decision_id) > 100 or choice not in ("approve", "revise", "snooze", "reopen"):
+            raise ValueError("Invalid decision response")
+        if not isinstance(guidance, str) or len(guidance) > 2000 or (choice == "revise" and not guidance.strip()):
+            raise ValueError("Revised guidance must be 1 to 2000 characters")
+        digest = self._snapshot_digest(issue) if issue is not None else None
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()
+            if not row:
+                raise ValueError("Decision not found")
+            if row["status"] in ("ready", "stale"):
+                return {"decision": self._decision_view(db, row)}
+            if choice == "reopen" and row["status"] != "snoozed":
+                raise ValueError("Only snoozed decisions can be reopened")
+            if issue is not None and issue["url"] != row["issue_url"]:
+                raise ValueError("Refreshed issue does not match this decision")
+            now = timestamp()
+            if choice == "snooze":
+                status, note, check_result = "snoozed", "Snoozed for one day", "Waiting until snooze ends or you reopen it"
+                snoozed_until = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)).isoformat(timespec="seconds")
+            elif choice == "reopen":
+                status, note, check_result, snoozed_until = "pending", "Reopened for input", None, None
+            elif digest != row["snapshot_digest"] or issue is None or issue["state"] != "Ready for triage":
+                status, note, check_result, snoozed_until = "stale", "Issue changed or is no longer ready; no work started", "Refresh the issue and make a new request", None
+            else:
+                status, note, check_result, snoozed_until = "ready", "Guidance saved after fresh issue check; no work started", "Ready for a future worker; no work started in this simulation", None
+            db.execute(
+                """UPDATE decisions SET status = ?, response_kind = ?, guidance = ?, updated_at = ?,
+                   snoozed_until = ?, check_result = ? WHERE id = ?""",
+                (status, choice, guidance.strip() if choice == "revise" else None, now,
+                 snoozed_until, check_result, decision_id),
+            )
+            db.execute("INSERT INTO decision_events VALUES (?, ?, ?)", (decision_id, now, note))
+            updated = db.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()
+            return {"decision": self._decision_view(db, updated)}
 
     def pause(self):
         with self._connect() as db:

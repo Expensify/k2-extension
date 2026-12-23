@@ -16,6 +16,7 @@ import * as IssueTags from '../../lib/issueTags';
 import extractQuotedTitleTerms from '../../lib/extractQuotedTitleTerms';
 import * as WorkdayPreview from '../../lib/workdayPreview';
 import WorkdayHistory from '../../component/workday/WorkdayHistory';
+import WorkdayNeedsYou from '../../component/workday/WorkdayNeedsYou';
 import WorkdayResult from '../../component/workday/WorkdayResult';
 
 const propTypes = {
@@ -91,6 +92,7 @@ class ListIssuesAssigned extends React.Component {
             tagFilter: {activeTags: [], toggleTag: tag => this.toggleTag(tag)},
             showWorkdayPreview: false,
             showWorkdayHistory: false,
+            showWorkdayNeedsYou: false,
             workdayCheckedAt: null,
             workdayError: null,
             workdayNeedsPermission: false,
@@ -99,6 +101,7 @@ class ListIssuesAssigned extends React.Component {
         };
         this.fetch = this.fetch.bind(this);
         this.previewWorkday = this.previewWorkday.bind(this);
+        this.getWorkdayIssueSnapshot = this.getWorkdayIssueSnapshot.bind(this);
         this.pollWorkday = this.pollWorkday.bind(this);
         this.startWorkday = this.startWorkday.bind(this);
         this.pauseWorkday = this.pauseWorkday.bind(this);
@@ -117,7 +120,11 @@ class ListIssuesAssigned extends React.Component {
     componentDidMount() {
         this.fetch();
         this.workdayInterval = setInterval(() => {
-            if (!this.state.showWorkdayPreview && !this.state.showWorkdayHistory) {
+            if (
+                !this.state.showWorkdayPreview &&
+                !this.state.showWorkdayHistory &&
+                !this.state.showWorkdayNeedsYou
+            ) {
                 return;
             }
             this.pollWorkday();
@@ -201,6 +208,7 @@ class ListIssuesAssigned extends React.Component {
         this.setState({
             showWorkdayPreview: true,
             showWorkdayHistory: false,
+            showWorkdayNeedsYou: false,
             workdayCheckedAt: null,
             workdayError: null,
         });
@@ -236,6 +244,24 @@ class ListIssuesAssigned extends React.Component {
                 }),
             ),
         );
+    }
+
+    getWorkdayIssueSnapshot(url) {
+        return Issues.getAllAssigned(true).then(issues => {
+            if (!issues) {
+                throw new Error('Could not refresh assigned issues. No decision was saved.');
+            }
+            const row = _.find(this.buildWorkdayRows(issues), item => item.issue.url === url);
+            return row
+                ? {
+                      url: row.issue.url,
+                      title: row.issue.title,
+                      body: row.issue.body || '',
+                      column: row.column,
+                      state: row.state,
+                  }
+                : null;
+        });
     }
 
     pollWorkday() {
@@ -588,6 +614,9 @@ class ListIssuesAssigned extends React.Component {
                                     showWorkdayPreview: openingHistory
                                         ? false
                                         : prevState.showWorkdayPreview,
+                                    showWorkdayNeedsYou: openingHistory
+                                        ? false
+                                        : prevState.showWorkdayNeedsYou,
                                 }));
                                 if (openingHistory) {
                                     this.pollWorkday();
@@ -595,6 +624,24 @@ class ListIssuesAssigned extends React.Component {
                             }}
                         >
                             {this.state.showWorkdayHistory ? 'Hide history' : 'Workday history'}
+                        </button>
+                        <button
+                            type="button"
+                            className="btn btn-sm k2-workday-history-toggle"
+                            aria-expanded={this.state.showWorkdayNeedsYou}
+                            onClick={() => {
+                                const openingRequests = !this.state.showWorkdayNeedsYou;
+                                this.setState({
+                                    showWorkdayNeedsYou: openingRequests,
+                                    showWorkdayPreview: false,
+                                    showWorkdayHistory: false,
+                                });
+                                if (openingRequests) {
+                                    this.pollWorkday();
+                                }
+                            }}
+                        >
+                            {this.state.showWorkdayNeedsYou ? 'Hide requests' : 'Needs you'}
                         </button>
                         {this.state.showWorkdayPreview && (
                             <div className="k2-workday-preview-content">
@@ -686,6 +733,12 @@ class ListIssuesAssigned extends React.Component {
                             </div>
                         )}
                         {this.state.showWorkdayHistory && <WorkdayHistory latestRun={workdayRun} />}
+                        {this.state.showWorkdayNeedsYou && (
+                            <WorkdayNeedsYou
+                                latestRun={workdayRun}
+                                getIssueSnapshot={this.getWorkdayIssueSnapshot}
+                            />
+                        )}
                     </div>
                     <SortableGroup
                         groupKey="issue-columns"

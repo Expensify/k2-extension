@@ -136,6 +136,69 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(migrated.status()["run"]["result"]["headline"], "Confirmed logging risk")
         self.assertEqual(migrated.history(search="720031")["total"], 1)
 
+    def test_simulated_input_handoff_survives_restart_and_rechecks_the_issue(self):
+        issue = {
+            "url": "https://github.com/Expensify/Expensify/issues/720031",
+            "title": "[BugBot] Provider response",
+            "body": "Original issue details",
+            "column": "Daily",
+            "state": "Ready for triage",
+        }
+        with self.workday._connect() as db:
+            db.execute(
+                """INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model, summary)
+                   VALUES ('saved-run', ?, ?, 'Daily', 'complete', '2026-12-23', 'test-model', ?)""",
+                (issue["url"], issue["title"], "**Verdict: Confirmed logging risk**\n\nThe logger stores the full response.\n\n**Next step:** Inspect a sanitized event."),
+            )
+        first = self.workday.create_demo_decision("saved-run", issue)["decision"]
+        self.assertEqual(first["run_id"], "saved-run")
+        self.assertEqual(first["status"], "pending")
+        self.assertEqual(self.workday.create_demo_decision("saved-run", issue)["decision"]["id"], first["id"])
+
+        snoozed = self.workday.respond_to_decision(first["id"], "snooze")["decision"]
+        self.assertEqual(snoozed["status"], "snoozed")
+        restarted = Workday(self.root / "state")
+        self.assertEqual(restarted.decisions()["decisions"][0]["status"], "snoozed")
+        reopened = restarted.respond_to_decision(first["id"], "reopen")["decision"]
+        self.assertEqual(reopened["status"], "pending")
+        ready = restarted.respond_to_decision(first["id"], "revise", "Use only sanitized event details", issue)["decision"]
+        self.assertEqual(ready["status"], "ready")
+        self.assertEqual(ready["guidance"], "Use only sanitized event details")
+        self.assertIn("no work started", ready["check_result"])
+        self.assertEqual(len(ready["events"]), 4)
+        self.assertEqual(Workday(self.root / "state").decisions()["decisions"][0]["run_id"], "saved-run")
+
+        second = restarted.create_demo_decision("saved-run", issue)["decision"]
+        changed = {**issue, "body": "The issue changed after the request"}
+        stale = restarted.respond_to_decision(second["id"], "approve", issue=changed)["decision"]
+        self.assertEqual(stale["status"], "stale")
+        self.assertIn("no work started", stale["events"][-1]["detail"])
+        self.assertEqual(restarted.create_demo_decision("saved-run", changed)["decision"]["status"], "pending")
+
+    def test_snoozed_request_returns_after_one_day(self):
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/1", "title": "[BugBot] One", "body": "Details", "column": "Daily", "state": "Ready for triage"}
+        with self.workday._connect() as db:
+            db.execute("INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model) VALUES ('run', ?, ?, 'Daily', 'complete', '2026-12-23', 'test-model')", (issue["url"], issue["title"]))
+        decision_id = self.workday.create_demo_decision("run", issue)["decision"]["id"]
+        self.workday.respond_to_decision(decision_id, "snooze")
+        with self.workday._connect() as db:
+            db.execute("UPDATE decisions SET snoozed_until = '2020-01-01' WHERE id = ?", (decision_id,))
+        resumed = self.workday.decisions()["decisions"][0]
+        self.assertEqual(resumed["status"], "pending")
+        self.assertIn("Snooze ended", resumed["events"][-1]["detail"])
+
+    def test_input_handoff_rejects_wrong_issue_and_empty_revision(self):
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/1", "title": "[BugBot] One", "body": "Details", "column": "Daily", "state": "Ready for triage"}
+        with self.workday._connect() as db:
+            db.execute("INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model) VALUES ('run', ?, ?, 'Daily', 'complete', '2026-12-23', 'test-model')", (issue["url"], issue["title"]))
+        decision = self.workday.create_demo_decision("run", issue)["decision"]
+        with self.assertRaisesRegex(ValueError, "Revised guidance"):
+            self.workday.respond_to_decision(decision["id"], "revise", "", issue)
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            self.workday.respond_to_decision(decision["id"], "approve", issue={**issue, "url": "https://github.com/Expensify/Expensify/issues/2"})
+        parked = self.workday.respond_to_decision(decision["id"], "approve", issue={**issue, "state": "On hold"})["decision"]
+        self.assertEqual(parked["status"], "stale")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -392,6 +392,18 @@ class ServerTest(CompanionTestCase):
         self.assertEqual(call("/api/workday/status", headers=header)[1]["run"], None)
         self.assertEqual(call("/api/workday/history?search=receipt&offset=0", headers=header)[1]["issues"], [])
         self.assertEqual(call("/api/workday/issue?url=invalid", headers=header)[0], 400)
+        self.assertEqual(call("/api/workday/decisions", headers=header)[1]["decisions"], [])
+        self.assertEqual(call("/api/workday/decision/demo", {"run_id": "missing", "issue": {}}, header)[0], 400)
+
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/1", "title": "[BugBot] Test", "body": "Issue details", "column": "Daily", "state": "Ready for triage"}
+        with k2_todo.get_workday()._connect() as db:
+            db.execute("INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model) VALUES ('run', ?, ?, 'Daily', 'complete', '2026-12-23', 'test-model')", (issue["url"], issue["title"]))
+        status, created = call("/api/workday/decision/demo", {"run_id": "run", "issue": issue}, header)
+        self.assertEqual(status, 200)
+        decision_id = created["decision"]["id"]
+        self.assertEqual(call("/api/workday/decisions", headers=header)[1]["decisions"][0]["id"], decision_id)
+        status, answered = call("/api/workday/decision/respond", {"id": decision_id, "choice": "approve", "issue": issue}, header)
+        self.assertEqual((status, answered["decision"]["status"]), (200, "ready"))
 
 
 if __name__ == "__main__":

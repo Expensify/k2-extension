@@ -46,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 6
+VERSION = 7
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -568,6 +568,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path == "/api/workday/status":
             return self.reply(200, get_workday().status())
+        if url.path == "/api/workday/decisions":
+            return self.reply(200, get_workday().decisions())
         if url.path in ("/api/workday/history", "/api/workday/issue"):
             query = parse_qs(url.query)
             try:
@@ -605,6 +607,21 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                 return self.reply(200, get_workday().start(body["queue"]))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path in ("/api/workday/decision/demo", "/api/workday/decision/respond"):
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if length < 1 or length > 25000:
+                    raise ValueError("Invalid decision request size")
+                body = json.loads(self.rfile.read(length))
+                if self.path.endswith("/demo"):
+                    result = get_workday().create_demo_decision(body["run_id"], body["issue"])
+                else:
+                    result = get_workday().respond_to_decision(
+                        body["id"], body["choice"], body.get("guidance", ""), body.get("issue")
+                    )
+                return self.reply(200, result)
             except (KeyError, ValueError, TypeError) as error:
                 return self.reply(400, {"error": str(error)})
         if self.path != "/api/list":
