@@ -729,8 +729,8 @@ def main():
         # K2 only names the URL by its GitHub title without a title, or when the title only links other URLs.
         # Fetching it waits on gh, so it is skipped otherwise.
         url_title = None
-        url, linked = GITHUB.match(args.url), [m.group(1, 2, 4) for m in GITHUB.finditer(args.title or "")]
-        if not args.title or (url and "http" in args.title and url.group(1, 2, 4) not in linked):
+        if not args.title or ("http" in args.title
+                              and link_key(args.url) not in [link_key(m[0]) for m in GITHUB.finditer(args.title)]):
             url_title = github_title(args.url)
         link_chat(args.url, args.title, args.session, client, os.getcwd(), args.status, url_title=url_title)
         print(f"Added {args.url} to the K2 to-do list")
