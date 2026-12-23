@@ -4,6 +4,7 @@ import ONYXKEYS from '../../ONYXKEYS';
 let useAbsoluteTimestamps;
 let autoLoadMoreComments;
 let showOpenAllButtons;
+let collapsedPanels;
 
 ReactNativeOnyx.connect({
     key: ONYXKEYS.PREFERENCES,
@@ -15,6 +16,7 @@ ReactNativeOnyx.connect({
         useAbsoluteTimestamps = !!preferences.useAbsoluteTimestamps;
         autoLoadMoreComments = preferences.autoLoadMoreComments || false;
         showOpenAllButtons = preferences.showOpenAllButtons;
+        collapsedPanels = preferences.collapsedPanels;
     },
 });
 
@@ -89,6 +91,13 @@ function setShowOpenAllButtons(value) {
 }
 
 /**
+ * @param {String} value the name of the theme, which is empty for the default one
+ */
+function setTheme(value) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {theme: value});
+}
+
+/**
  * @param {Boolean} value
  */
 function setShowTodo(value) {
@@ -117,13 +126,67 @@ function setShouldGroupPRsByIssue(value) {
 }
 
 /**
+ * @param {String} panelKey
+ * @returns {Boolean}
+ */
+function isPanelCollapsed(panelKey) {
+    return !!(collapsedPanels && collapsedPanels[panelKey]);
+}
+
+/**
+ * @param {String} panelKey
+ * @param {Boolean} isCollapsed
+ */
+function setPanelCollapsed(panelKey, isCollapsed) {
+    collapsedPanels = {...collapsedPanels, [panelKey]: isCollapsed};
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {collapsedPanels: {[panelKey]: isCollapsed}});
+}
+
+/**
+ * @param {String} groupKey
+ * @param {String[]} order the ids of the panels of that group
+ */
+function setPanelOrder(groupKey, order) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {panelOrder: {[groupKey]: order}});
+}
+
+/**
+ * @param {String} tableKey
+ * @param {Boolean} isTable
+ */
+function setTableView(tableKey, isTable) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {tableViews: {[tableKey]: isTable}});
+}
+
+/**
+ * @param {Boolean} value
+ */
+function setIsLayoutStacked(value) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {isLayoutStacked: value});
+}
+
+/**
  * @param {Boolean} value
  */
 function setShouldSortPRsByPriority(value) {
     ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {shouldSortPRsByPriority: value});
 }
 
+/**
+ * @param {String} listKey
+ * @param {String[]} order the ids of the issues or PRs of that list
+ */
+function setItemOrder(listKey, order) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {itemOrder: {[listKey]: order}});
+}
+
 export {
+    setItemOrder,
+    setIsLayoutStacked,
+    setTableView,
+    setPanelOrder,
+    isPanelCollapsed,
+    setPanelCollapsed,
     getLegacyGitHubAuth,
     clearLegacyGitHubAuth,
     getUseAbsoluteTimestamps,
@@ -134,6 +197,7 @@ export {
     setShowOpenAllButtons,
     dismissTodoGuide,
     setShowTodo,
+    setTheme,
     setShouldShowPRNumbers,
     setShouldGroupPRsByIssue,
     setShouldSortPRsByPriority,

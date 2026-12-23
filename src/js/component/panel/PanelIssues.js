@@ -1,23 +1,17 @@
-import {
-    DndContext,
-    closestCenter,
-    PointerSensor,
-    useSensor,
-    useSensors,
-    DragOverlay,
-} from '@dnd-kit/core';
 import {arrayMove, SortableContext, verticalListSortingStrategy} from '@dnd-kit/sortable';
 import React, {useMemo, useState, useEffect, useCallback, useRef} from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
 import {withOnyx, useOnyx} from 'react-native-onyx';
 import Title from '../panel-title/Title';
+import IssueTableHead from '../table-head/IssueTableHead';
 import IssuePropTypes from '../list-item/IssuePropTypes';
 import ListItemIssue from '../list-item/ListItemIssue';
+import DropZone from '../dashboard-dnd/DropZone';
 import ONYXKEYS from '../../ONYXKEYS';
 import filterPropTypes from '../../lib/filterPropTypes';
 import * as Issues from '../../lib/actions/Issues';
-import SortableIssue from '../list-item/SortableIssue';
+import SortableItem from '../list-item/SortableItem';
 import openAllUrls from '../../lib/openAllUrls';
 
 const propTypes = {
@@ -125,9 +119,11 @@ function getOrderedFilteredIssues({
     return _.chain(preparedIssues).sortBy(ownerSortIteratee).sortBy(priorityIteratee).value();
 }
 
+// The columns an issue moves between by changing its priority label
+const PRIORITY_COLUMNS = ['Hourly', 'Daily', 'Weekly', 'Monthly', 'No Priority'];
+
 function PanelIssues(props) {
     const [priorities = {}] = useOnyx(`${ONYXKEYS.ISSUES.COLLECTION_PRIORITIES}${props.title}`);
-    const [activeId, setActiveId] = useState(null);
     const prevPrioritiesRef = useRef();
 
     // Add local state for ordered issues so that it can be updated synchronously when the user drags an issue and drops it,
@@ -162,34 +158,12 @@ function PanelIssues(props) {
         [props.data, props.applyFilters, props.filters, priorities, localOrder],
     );
 
-    const sensors = useSensors(
-        useSensor(PointerSensor, {
-            activationConstraint: {
-                distance: 5,
-            },
-        }),
-    );
-
     const issueIds = _.map(filteredData, issue => issue.id.toString());
-    const activeIssue = activeId
-        ? _.find(filteredData, issue => issue.id.toString() === activeId)
-        : null;
-
     const updatePriorities = useCallback(
-        event => {
-            // In dnd-kit, `event.active` represents the item being dragged, and `event.over` represents the item currently being hovered over (the potential drop target).
-            const active = event.active;
-            const over = event.over;
-            setActiveId(null);
-
-            // Early return: If there is no item being hovered over (e.g., dropped outside a valid target), or if the dragged item is dropped back in its original position.
-            if (!over || active.id === over.id) {
-                return;
-            }
-
+        (activeId, overId) => {
             // Early return: If either the dragged or target item is not found in the list.
-            const oldIndex = issueIds.indexOf(active.id);
-            const newIndex = issueIds.indexOf(over.id);
+            const oldIndex = issueIds.indexOf(activeId);
+            const newIndex = issueIds.indexOf(overId);
             if (oldIndex === -1 || newIndex === -1) {
                 return;
             }
@@ -209,57 +183,59 @@ function PanelIssues(props) {
             }
             Issues.setPriorities(newPriorities, props.title);
         },
-        [setActiveId, issueIds, filteredData, props.title],
+        [issueIds, filteredData, props.title],
     );
+
+    const listId = `issues-${props.title}`;
+    const column = _.contains(PRIORITY_COLUMNS, props.title) ? props.title : null;
 
     if (!_.size(filteredData) && props.hideOnEmpty) {
         return null;
     }
 
     return (
-        <div className={props.wrapperClass}>
+        <DropZone
+            id={`column:${props.title}`}
+            data={{type: 'column', title: props.title}}
+            className={props.wrapperClass}
+        >
             <div className={`panel ${props.extraClass}`}>
                 <Title
                     text={props.title}
                     count={_.size(filteredData) || 0}
                     onOpenAll={() => openAllUrls(filteredData)}
+                    collapseKey={`issues-${props.title}`}
                     planEntries={_.map(filteredData, issue => ({
                         url: issue.url,
                         title: issue.title,
                     }))}
                 />
+                <IssueTableHead />
                 {!_.size(filteredData) ? (
                     <div className="blankslate capped clean-background">No items</div>
                 ) : (
-                    <DndContext
-                        sensors={sensors}
-                        collisionDetection={closestCenter}
-                        onDragStart={e => setActiveId(e.active.id)}
-                        onDragEnd={updatePriorities}
+                    <SortableContext
+                        items={_.map(issueIds, id => `${listId}::${id}`)}
+                        strategy={verticalListSortingStrategy}
                     >
-                        <SortableContext items={issueIds} strategy={verticalListSortingStrategy}>
-                            {_.map(filteredData, issue => (
-                                <SortableIssue key={issue.id} issue={issue} />
-                            ))}
-                        </SortableContext>
-                        <DragOverlay>
-                            {activeIssue ? (
-                                <div
-                                    style={{
-                                        lineHeight: 1.2,
-                                        background: '#fff',
-                                        opacity: 1,
-                                        boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
-                                    }}
-                                >
-                                    <ListItemIssue issue={activeIssue} />
-                                </div>
-                            ) : null}
-                        </DragOverlay>
-                    </DndContext>
+                        {_.map(filteredData, issue => (
+                            <SortableItem
+                                key={issue.id}
+                                listId={listId}
+                                itemId={issue.id.toString()}
+                                label={issue.title}
+                                entry={{url: issue.url, title: issue.title}}
+                                onReorder={updatePriorities}
+                                column={column}
+                                issue={issue}
+                            >
+                                <ListItemIssue issue={issue} />
+                            </SortableItem>
+                        ))}
+                    </SortableContext>
                 )}
             </div>
-        </div>
+        </DropZone>
     );
 }
 

@@ -46,6 +46,8 @@ function TodoPanel(props) {
     const [notice, setNotice] = useState('');
     const [tenAM, setTenAM] = useState({isOpen: false, phase: 'idle'});
     const [isGuideOpen, setIsGuideOpen] = useState(false);
+    const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+    const [isDoneOpen, setIsDoneOpen] = useState(false);
 
     // Rows selected by dragging across them: from the row the drag started on to the row under the pointer
     const [rowSelection, setRowSelection] = useState(null);
@@ -244,13 +246,15 @@ function TodoPanel(props) {
     // Done shows its tasks grouped by section, so its rows are in a different order than the stored list
     const doneStart = TodoList.getDoneStart(items);
     const doneGroups = TodoList.getDoneGroups(items);
-    const rows = [
-        ...items.slice(0, doneStart),
-        ..._.flatten(
-            _.map(doneGroups, group => _.flatten(group.blocks, true)),
-            true,
-        ),
-    ];
+    const doneItems = _.flatten(
+        _.map(doneGroups, group => _.flatten(group.blocks, true)),
+        true,
+    );
+
+    // A row's neighbours are the rows on screen, so the keyboard never moves into the collapsed Done list
+    const rows = [...items.slice(0, doneStart), ...(isDoneOpen ? doneItems : [])];
+    const tasks = _.filter(items, (item, index) => TodoList.isTask(items, index));
+    const doneCount = _.filter(tasks, task => task.done).length;
     const draggedIDs = TodoList.getMovingIDs(items, draggingIDs);
     const selectedIDs = rowSelection
         ? TodoList.getRangeIDs(items, rowSelection.anchorID, rowSelection.focusID)
@@ -299,11 +303,24 @@ function TodoPanel(props) {
     return (
         <div className="panel k2-todo mb-3">
             <h3 className="panel-title panel-title-with-actions">
-                <span>To do</span>
+                <span>
+                    To do
+                    {tasks.length > 0 && (
+                        <span className="k2-todo-progress">{`${doneCount} of ${tasks.length} done`}</span>
+                    )}
+                </span>
                 <span className="k2-todo-actions">
                     <button
                         type="button"
-                        className="btn btn-sm"
+                        className="btn-link k2-todo-quiet"
+                        aria-expanded={isShortcutsOpen}
+                        onClick={() => setIsShortcutsOpen(!isShortcutsOpen)}
+                    >
+                        Shortcuts
+                    </button>
+                    <button
+                        type="button"
+                        className="btn-link k2-todo-quiet"
                         aria-expanded={isGuideShown}
                         onClick={() => setIsGuideOpen(!isGuideShown)}
                     >
@@ -311,19 +328,19 @@ function TodoPanel(props) {
                     </button>
                     <button
                         type="button"
-                        className="btn btn-sm btn-primary"
+                        className={`btn btn-sm${tenAM.isOpen ? '' : ' btn-primary'}`}
                         disabled={!items.length}
                         aria-expanded={tenAM.isOpen}
                         onClick={() => setTenAM({isOpen: !tenAM.isOpen, phase: 'idle'})}
                     >
-                        Preview 10am
+                        {tenAM.isOpen ? 'Close 10am' : 'Preview 10am'}
                     </button>
                 </span>
             </h3>
 
             {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- Selecting rows by dragging is a mouse shortcut. From the keyboard, each row indents with Tab. */}
             <div className="k2-todo-body" onMouseDown={startRowSelection}>
-                {isGuideShown ? (
+                {isGuideShown && (
                     <TodoGuide
                         companionStatus={companionStatus}
                         onClose={() => {
@@ -331,44 +348,137 @@ function TodoPanel(props) {
                             Preferences.dismissTodoGuide();
                         }}
                     />
-                ) : (
-                    <p className="k2-todo-prompt">
-                        Write your plan for the day, most important first, and work through it from
-                        the top. <code># PR reviews</code> starts a section, with its tasks indented
-                        under it. Tab indents a note under a task.
-                    </p>
                 )}
 
-                {tenAM.isOpen && (
-                    <div className="k2-todo-preview">
-                        <p className="k2-todo-preview-help">
-                            This is your 10am: what you&apos;ve done so far, then what&apos;s left
-                            in order. Send it to your Chronos chat in NewDot, or copy it and send it
-                            yourself.
-                        </p>
-                        <pre>{Todo.formatPlan(true)}</pre>
-                        <div className="k2-todo-preview-actions">
-                            <button
-                                type="button"
-                                className="btn btn-sm btn-primary"
-                                disabled={tenAM.phase === 'sending' || tenAM.phase === 'sent'}
-                                onClick={send}
-                            >
-                                {tenAM.phase === 'sending' ? 'Sending…' : 'Send to Chronos'}
-                            </button>
-                            <button type="button" className="btn btn-sm" onClick={copy}>
-                                Copy
-                            </button>
-                            <button
-                                type="button"
-                                className="btn btn-sm"
-                                onClick={() => setTenAM({isOpen: false, phase: 'idle'})}
-                            >
-                                Close
-                            </button>
+                <div className="k2-todo-columns">
+                    <div className="k2-todo-main">
+                        <input
+                            className="form-control input-sm k2-todo-add"
+                            placeholder="Add a task, or start with # to make a section"
+                            aria-label="Add a task"
+                            onKeyDown={event => {
+                                if (
+                                    event.key !== 'Enter' ||
+                                    event.nativeEvent.isComposing ||
+                                    !event.target.value.trim()
+                                ) {
+                                    return;
+                                }
+                                Todo.insertItem(null, TodoList.escapeHTML(event.target.value), 0);
+                                // eslint-disable-next-line no-param-reassign -- Clearing the uncontrolled input after adding its text
+                                event.target.value = '';
+                            }}
+                            onPaste={event => {
+                                const markdown = TodoList.getPastedMarkdown(
+                                    event.clipboardData.getData('text/html'),
+                                    event.clipboardData.getData('text/plain'),
+                                );
+                                if (!markdown) {
+                                    return;
+                                }
+                                event.preventDefault();
+                                document.execCommand('insertText', false, markdown);
+                            }}
+                        />
+
+                        <ul
+                            ref={listRef}
+                            className={`k2-todo-items${selectedIDs.length ? ' selecting-rows' : ''}`}
+                        >
+                            {_.map(items.slice(0, doneStart), renderItem)}
+                        </ul>
+
+                        {items.length === 0 && (
+                            <p className="k2-todo-empty">
+                                Nothing planned yet. Add a task above, or drag an issue or PR here.
+                            </p>
+                        )}
+
+                        {doneItems.length > 0 && (
+                            <>
+                                <button
+                                    type="button"
+                                    className="btn-link k2-todo-done-heading"
+                                    aria-expanded={isDoneOpen}
+                                    onClick={() => setIsDoneOpen(!isDoneOpen)}
+                                >
+                                    {`${isDoneOpen ? 'Hide' : 'Show'} done ${doneCount}`}
+                                </button>
+                                {isDoneOpen && <ul className="k2-todo-items">{doneRows}</ul>}
+                            </>
+                        )}
+
+                        {isShortcutsOpen && (
+                            <ul className="k2-todo-shortcuts">
+                                <li>
+                                    <kbd>Enter</kbd> new task below
+                                </li>
+                                <li>
+                                    <kbd>Shift+Enter</kbd> at the start of a task: new task above
+                                </li>
+                                <li>
+                                    <kbd>Tab</kbd> / <kbd>Shift+Tab</kbd> indent a note, or bring it
+                                    back
+                                </li>
+                                <li>
+                                    <kbd>⋮⋮</kbd> drag to reorder, or to move into a section
+                                </li>
+                                <li>Drag across tasks to select several, then Tab or drag them</li>
+                                <li>
+                                    <kbd>{isMac() ? '⌥-click' : 'Alt+click'}</kbd> a link to edit it
+                                </li>
+                            </ul>
+                        )}
+
+                        {(notice ||
+                            (companionStatus &&
+                                companionStatus !== Todo.COMPANION_STATUS.ONLINE)) && (
+                            <div className="k2-todo-footer">
+                                {notice ? (
+                                    <span className="k2-todo-notice">{notice}</span>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        className="btn-link"
+                                        onClick={() => setIsGuideOpen(true)}
+                                    >
+                                        {companionStatus === Todo.COMPANION_STATUS.OUTDATED
+                                            ? 'Update the AI chat companion'
+                                            : 'Link your AI chats to this list'}
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    {tenAM.isOpen && (
+                        <aside className="k2-todo-preview">
+                            <h4>
+                                Your 10am <span>as Chronos will get it</span>
+                            </h4>
+                            <div
+                                className="k2-todo-preview-plan"
+                                // The same HTML that Send to Chronos posts, built from the tasks' own saved HTML
+                                // eslint-disable-next-line react/no-danger
+                                dangerouslySetInnerHTML={{__html: Todo.formatPlan(false)}}
+                            />
+                            <p className="k2-todo-preview-help">Notes stay out of it.</p>
+                            <div className="k2-todo-preview-actions">
+                                <button type="button" className="btn btn-sm" onClick={copy}>
+                                    Copy
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn btn-sm btn-primary"
+                                    disabled={tenAM.phase === 'sending' || tenAM.phase === 'sent'}
+                                    onClick={send}
+                                >
+                                    {tenAM.phase === 'sending' ? 'Sending…' : 'Send to Chronos'}
+                                </button>
+                            </div>
                             {tenAM.phase === 'sent' && (
-                                <span className="k2-todo-preview-status">
-                                    Sent to Chronos.{' '}
+                                <span className="k2-todo-preview-status sent">
+                                    Sent to your Chronos chat.{' '}
                                     <a href={tenAM.url} target="_blank" rel="noreferrer noopener">
                                         View in NewDot
                                     </a>
@@ -397,80 +507,7 @@ function TodoPanel(props) {
                                     Couldn&apos;t send it: {tenAM.error} You can copy it instead.
                                 </span>
                             )}
-                        </div>
-                    </div>
-                )}
-
-                <input
-                    className="form-control input-sm k2-todo-add"
-                    placeholder="Add a task, or # and a section name…"
-                    aria-label="Add a task"
-                    onKeyDown={event => {
-                        if (
-                            event.key !== 'Enter' ||
-                            event.nativeEvent.isComposing ||
-                            !event.target.value.trim()
-                        ) {
-                            return;
-                        }
-                        Todo.insertItem(null, TodoList.escapeHTML(event.target.value), 0);
-                        // eslint-disable-next-line no-param-reassign -- Clearing the uncontrolled input after adding its text
-                        event.target.value = '';
-                    }}
-                    onPaste={event => {
-                        const markdown = TodoList.getPastedMarkdown(
-                            event.clipboardData.getData('text/html'),
-                            event.clipboardData.getData('text/plain'),
-                        );
-                        if (!markdown) {
-                            return;
-                        }
-                        event.preventDefault();
-                        document.execCommand('insertText', false, markdown);
-                    }}
-                />
-
-                <ul
-                    ref={listRef}
-                    className={`k2-todo-items${selectedIDs.length ? ' selecting-rows' : ''}`}
-                >
-                    {_.map(items.slice(0, doneStart), renderItem)}
-                </ul>
-
-                {doneRows.length > 0 && (
-                    <>
-                        <h4 className="k2-todo-done-heading">Done</h4>
-                        <ul className="k2-todo-items">{doneRows}</ul>
-                    </>
-                )}
-
-                <div className="k2-todo-footer">
-                    {notice ? (
-                        <span className="k2-todo-notice">{notice}</span>
-                    ) : (
-                        <>
-                            <span>
-                                Enter: new task · Shift+Enter at the start of a task: new task above
-                                · Tab / Shift+Tab: indent · drag ⋮⋮ to reorder · drag across tasks
-                                to select several, then Tab to indent them or drag to move them ·
-                                {isMac() ? '⌥-click' : 'Alt+click'} a link to edit it
-                            </span>
-                            {companionStatus &&
-                                companionStatus !== Todo.COMPANION_STATUS.ONLINE && (
-                                    <span>
-                                        {' · '}
-                                        <button
-                                            type="button"
-                                            className="btn-link"
-                                            onClick={() => setIsGuideOpen(true)}
-                                        >
-                                            {companionStatus === Todo.COMPANION_STATUS.OUTDATED
-                                                ? 'Update the AI chat companion'
-                                                : 'Link your AI chats to this list'}
-                                        </button>
-                                    </span>
-                                )}
-                        </>
+                        </aside>
                     )}
                 </div>
             </div>
