@@ -194,7 +194,16 @@ class ListIssuesAssigned extends React.Component {
     }
 
     previewWorkday() {
-        this.setState({showWorkdayPreview: true, workdayCheckedAt: null, workdayError: null});
+        if (this.state.showWorkdayPreview) {
+            this.setState({showWorkdayPreview: false});
+            return;
+        }
+        this.setState({
+            showWorkdayPreview: true,
+            showWorkdayHistory: false,
+            workdayCheckedAt: null,
+            workdayError: null,
+        });
         this.pollWorkday();
         Issues.getAllAssigned(true).then(
             issues => {
@@ -560,17 +569,29 @@ class ListIssuesAssigned extends React.Component {
                         <TableViewToggle tableKey="issues" text="assigned issues" />
                     </div>
                     <div className="k2-workday-preview">
-                        <button type="button" className="btn btn-sm" onClick={this.previewWorkday}>
-                            Preview workday
+                        <button
+                            type="button"
+                            className="btn btn-sm"
+                            aria-expanded={this.state.showWorkdayPreview}
+                            onClick={this.previewWorkday}
+                        >
+                            {this.state.showWorkdayPreview ? 'Hide preview' : 'Preview workday'}
                         </button>
                         <button
                             type="button"
                             className="btn btn-sm k2-workday-history-toggle"
+                            aria-expanded={this.state.showWorkdayHistory}
                             onClick={() => {
+                                const openingHistory = !this.state.showWorkdayHistory;
                                 this.setState(prevState => ({
                                     showWorkdayHistory: !prevState.showWorkdayHistory,
+                                    showWorkdayPreview: openingHistory
+                                        ? false
+                                        : prevState.showWorkdayPreview,
                                 }));
-                                this.pollWorkday();
+                                if (openingHistory) {
+                                    this.pollWorkday();
+                                }
                             }}
                         >
                             {this.state.showWorkdayHistory ? 'Hide history' : 'Workday history'}
@@ -624,7 +645,7 @@ class ListIssuesAssigned extends React.Component {
                                         Allow local companion
                                     </button>
                                 )}
-                                {workdayRun && (
+                                {workdayRun && workdayRun.status === 'running' && (
                                     <div className="k2-workday-run">
                                         <a
                                             href={workdayRun.issue_url}
