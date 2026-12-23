@@ -61,8 +61,10 @@ function TodoGuide(props) {
                     app or a terminal), and OpenCode chats show on your tasks. A chat links itself
                     to the first GitHub issue, PR, or Slack message you send it, or click{' '}
                     <strong>Link chat</strong> on a task to pick one of your recent chats. Its chip
-                    shows whether the chat is working, ready, or waiting on you, and clicking it
-                    takes you back to the chat. A chat stays working while its subagents run.
+                    shows whether the chat is working, ready, looping, or waiting on you, and
+                    clicking it takes you back to the chat. A chat stays working while its subagents
+                    run, and looping while it&apos;s scheduled to check on something again, as with
+                    /loop.
                     {props.companionStatus === Todo.COMPANION_STATUS.ONLINE ? (
                         <p className="k2-todo-guide-ok">The companion is running.</p>
                     ) : (

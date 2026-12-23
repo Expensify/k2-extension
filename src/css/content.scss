@@ -2574,6 +2574,10 @@ body:not(.k2-page-active) .k2-dashboard-host {
             background: #34c759;
         }
 
+        &.looping .k2-todo-chat-dot {
+            background: #af52de;
+        }
+
         &.needs_input .k2-todo-chat-dot {
             background: #ff3b30;
         }
