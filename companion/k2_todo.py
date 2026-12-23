@@ -37,6 +37,11 @@ from urllib.parse import parse_qs, urlparse
 STATE_DIR = Path(os.environ.get("K2_TODO_DIR", Path.home() / ".k2-todo"))
 PORT = int(os.environ.get("K2_TODO_PORT", "4767"))
 MAX_EVENTS = 1000
+
+# The longest a request for events stays open. Chrome stops K2's background script when a response takes 30 seconds.
+MAX_WAIT_SECONDS = 25
+# How long add and reorder wait for K2 to apply a change
+APPLY_TIMEOUT_SECONDS = float(os.environ.get("K2_TODO_APPLY_TIMEOUT", "10"))
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
 CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 
@@ -44,7 +49,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 5
+VERSION = 6
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -95,9 +100,38 @@ def append_event(event):
     return event
 
 
-def read_events(after):
-    events = read_lines()
-    return [event for event in events if event["seq"] > after], (events[-1]["seq"] if events else 0)
+def read_events(after, wait=0):
+    """The events after `after` and the latest event number. With `wait`, holds on for up to that many seconds until
+    there is something new, so K2 hears of it right away."""
+    deadline = time.monotonic() + wait
+    seen = None
+    while True:
+        try:
+            stat = (STATE_DIR / "events.jsonl").stat()
+            version = (stat.st_mtime_ns, stat.st_size)
+        except FileNotFoundError:
+            version = ()
+        # The log is only read again once it changes
+        if version != seen:
+            seen = version
+            with locked():
+                events = read_lines()
+            newer = [event for event in events if event["seq"] > after]
+            latest = events[-1]["seq"] if events else 0
+        # A latest number below `after` means the log was started over, which K2 needs to hear about too
+        if newer or latest < after or time.monotonic() >= deadline:
+            return newer, latest
+        time.sleep(0.1)
+
+
+def wait_for_k2(seq):
+    """Waits until K2 has shared a list that includes event number `seq`, and says whether it did."""
+    deadline = time.monotonic() + APPLY_TIMEOUT_SECONDS
+    while load_json(STATE_DIR / "list.json", {}).get("applied", 0) < seq:
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+    return True
 
 
 def load_json(path, default):
@@ -265,7 +299,7 @@ def link_chat(url, title, session, client, cwd, status=None, status_at=None, ite
             event.update({"status": status, "statusAt": status_at or now_iso()})
         saved = update_session(session, linked=True, seen=True, task=title, status=status, client=client, cwd=cwd)
         event.update(chat_fields(saved))
-    append_event(event)
+    return append_event(event)
 
 
 def chat_fields(state):
@@ -560,10 +594,12 @@ class Handler(BaseHTTPRequestHandler):
         if url.path != "/api/events":
             return self.reply(404, {"error": "not found"})
         try:
-            after = int((parse_qs(url.query).get("after") or ["0"])[0] or 0)
+            query = parse_qs(url.query)
+            after = int((query.get("after") or ["0"])[0] or 0)
+            wait = min(float((query.get("wait") or ["0"])[0]), MAX_WAIT_SECONDS)
         except ValueError:
-            return self.reply(400, {"error": "after must be a number"})
-        events, latest = read_events(after)
+            return self.reply(400, {"error": "after and wait must be numbers"})
+        events, latest = read_events(after, wait)
         return self.reply(200, {"events": events, "latest": latest, "version": VERSION})
 
     def do_POST(self):
@@ -582,7 +618,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("items must be a list")
         except (KeyError, ValueError, TypeError) as error:
             return self.reply(400, {"error": str(error)})
-        write_json(STATE_DIR / "list.json", {"items": items, "at": now_iso()})
+        with locked():
+            # The number of the last event the list includes. K2 leaves it out after the user's own edits.
+            applied = body.get("applied") or load_json(STATE_DIR / "list.json", {}).get("applied", 0)
+            write_json(STATE_DIR / "list.json", {"items": items, "at": now_iso(), "applied": applied})
         return self.reply(200, {"ok": True})
 
     def log_message(self, *args):
@@ -633,8 +672,7 @@ def reorder(layout):
     if problems:
         raise SystemExit("\n".join(problems) + "\nRun show for the current list and its IDs.")
     ensure_server()
-    append_event({"type": "reorder", "items": entries})
-    return len(entries)
+    return len(entries), append_event({"type": "reorder", "items": entries})["seq"]
 
 
 OPENCODE_PLUGIN = Path(__file__).with_name("opencode-plugin.js")
@@ -726,12 +764,20 @@ def main():
     elif args.command == "add":
         client = CLAUDE_CLIENTS.get(os.environ.get("CLAUDE_CODE_ENTRYPOINT", ""), "claude")
         ensure_server()
-        link_chat(args.url, args.title or github_title(args.url), args.session, client, os.getcwd(), args.status)
-        print(f"Added {args.url} to the K2 to-do list")
+        event = link_chat(args.url, args.title or github_title(args.url), args.session, client, os.getcwd(),
+                          args.status)
+        if wait_for_k2(event["seq"]):
+            print(f"Added {args.url} to the K2 to-do list")
+        else:
+            print(f"Queued {args.url}. K2 hasn't applied it yet, so open the K2 dashboard on GitHub.")
     elif args.command == "show":
         show()
     elif args.command == "reorder":
-        print(f"Asked K2 to lay out {reorder(sys.stdin.read())} items")
+        count, seq = reorder(sys.stdin.read())
+        if wait_for_k2(seq):
+            print(f"Laid out {count} items on the K2 to-do list")
+        else:
+            print(f"Queued the layout of {count} items. K2 hasn't applied it yet, so open the K2 dashboard on GitHub.")
     elif args.command == "serve":
         serve(args.port)
     else:
