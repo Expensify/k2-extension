@@ -161,8 +161,10 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(restarted.decisions()["decisions"][0]["status"], "snoozed")
         reopened = restarted.respond_to_decision(first["id"], "reopen")["decision"]
         self.assertEqual(reopened["status"], "pending")
-        ready = restarted.respond_to_decision(first["id"], "revise", "Use only sanitized event details", issue)["decision"]
+        ready = restarted.respond_to_decision(first["id"], "revise", "Use only sanitized event details", issue, "agent")["decision"]
         self.assertEqual(ready["status"], "ready")
+        self.assertEqual(ready["next_owner"], "unknown")
+        self.assertEqual(ready["chosen_owner"], "agent")
         self.assertEqual(ready["guidance"], "Use only sanitized event details")
         self.assertIn("no work started", ready["check_result"])
         self.assertEqual(len(ready["events"]), 4)
@@ -170,7 +172,7 @@ class WorkdayTest(unittest.TestCase):
 
         second = restarted.create_demo_decision("saved-run", issue)["decision"]
         changed = {**issue, "body": "The issue changed after the request"}
-        stale = restarted.respond_to_decision(second["id"], "approve", issue=changed)["decision"]
+        stale = restarted.respond_to_decision(second["id"], "approve_agent", issue=changed, actor="agent")["decision"]
         self.assertEqual(stale["status"], "stale")
         self.assertIn("no work started", stale["events"][-1]["detail"])
         self.assertEqual(restarted.create_demo_decision("saved-run", changed)["decision"]["status"], "pending")
@@ -192,12 +194,51 @@ class WorkdayTest(unittest.TestCase):
         with self.workday._connect() as db:
             db.execute("INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model) VALUES ('run', ?, ?, 'Daily', 'complete', '2026-12-23', 'test-model')", (issue["url"], issue["title"]))
         decision = self.workday.create_demo_decision("run", issue)["decision"]
-        with self.assertRaisesRegex(ValueError, "Revised guidance"):
-            self.workday.respond_to_decision(decision["id"], "revise", "", issue)
+        with self.assertRaisesRegex(ValueError, "Guidance or clarification question"):
+            self.workday.respond_to_decision(decision["id"], "revise", "", issue, "agent")
         with self.assertRaisesRegex(ValueError, "does not match"):
-            self.workday.respond_to_decision(decision["id"], "approve", issue={**issue, "url": "https://github.com/Expensify/Expensify/issues/2"})
-        parked = self.workday.respond_to_decision(decision["id"], "approve", issue={**issue, "state": "On hold"})["decision"]
+            self.workday.respond_to_decision(decision["id"], "approve_agent", issue={**issue, "url": "https://github.com/Expensify/Expensify/issues/2"}, actor="agent")
+        parked = self.workday.respond_to_decision(decision["id"], "approve_agent", issue={**issue, "state": "On hold"}, actor="agent")["decision"]
         self.assertEqual(parked["status"], "stale")
+
+    def test_user_can_take_next_step_or_request_clarification(self):
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/1", "title": "[BugBot] One", "body": "Details", "column": "Daily", "state": "Ready for triage"}
+        result = '{"outcome":"needs_user","headline":"Need event details","findings":[],"next_step":"Provide sanitized event details","next_owner":"user","question":"Can you provide the event shape?","evidence_links":[]}'
+        with self.workday._connect() as db:
+            db.execute("INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model, summary) VALUES ('run', ?, ?, 'Daily', 'complete', '2026-12-23', 'test-model', ?)", (issue["url"], issue["title"], result))
+        first = self.workday.create_demo_decision("run", issue)["decision"]
+        self.assertEqual(first["next_owner"], "user")
+        question = self.workday.respond_to_decision(first["id"], "ask_clarification", "Which event should I find?", issue, "user")["decision"]
+        self.assertEqual(question["status"], "clarification_requested")
+        self.assertEqual(question["chosen_owner"], "user")
+        self.assertEqual(question["guidance"], "Which event should I find?")
+        self.assertIn("no worker started", question["check_result"])
+        second = self.workday.create_demo_decision("run", issue)["decision"]
+        self.assertEqual(self.workday.respond_to_decision(second["id"], "user_take", issue=issue, actor="user")["decision"]["status"], "waiting_user")
+        with self.assertRaisesRegex(ValueError, "Choose the agent"):
+            self.workday.respond_to_decision(second["id"], "approve_agent", issue=issue, actor="user")
+
+    def test_migrates_existing_input_request_without_losing_the_response(self):
+        legacy_dir = self.root / "legacy-decisions"
+        legacy_dir.mkdir()
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/1", "title": "[BugBot] One", "body": "Details", "column": "Daily", "state": "Ready for triage"}
+        with contextlib.closing(sqlite3.connect(legacy_dir / "workday.sqlite")) as db:
+            with db:
+                db.execute("""CREATE TABLE decisions (
+                    id TEXT PRIMARY KEY, run_id TEXT NOT NULL, issue_url TEXT NOT NULL,
+                    title TEXT NOT NULL, question TEXT NOT NULL, proposed_action TEXT NOT NULL,
+                    evidence_json TEXT NOT NULL, snapshot_digest TEXT NOT NULL,
+                    status TEXT NOT NULL, response_kind TEXT, guidance TEXT,
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                    snoozed_until TEXT, check_result TEXT
+                )""")
+                db.execute("INSERT INTO decisions VALUES ('old', 'run', ?, ?, 'What next?', 'Check event', '[]', ?, 'pending', NULL, NULL, '2026-12-23', '2026-12-23', NULL, NULL)", (issue["url"], issue["title"], Workday._snapshot_digest(issue)))
+        migrated = Workday(legacy_dir)
+        decision = migrated.decisions()["decisions"][0]
+        self.assertEqual(decision["next_owner"], "unknown")
+        self.assertEqual(decision["status"], "pending")
+        responded = migrated.respond_to_decision("old", "approve_agent", issue=issue, actor="agent")["decision"]
+        self.assertEqual((responded["status"], responded["chosen_owner"]), ("ready", "agent"))
 
 
 if __name__ == "__main__":

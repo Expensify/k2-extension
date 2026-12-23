@@ -124,12 +124,18 @@ class Workday:
                 title TEXT NOT NULL, question TEXT NOT NULL, proposed_action TEXT NOT NULL,
                 evidence_json TEXT NOT NULL, snapshot_digest TEXT NOT NULL,
                 status TEXT NOT NULL, response_kind TEXT, guidance TEXT,
+                next_owner TEXT NOT NULL DEFAULT 'unknown', chosen_owner TEXT,
                 created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
                 snoozed_until TEXT, check_result TEXT
             )""")
             db.execute("""CREATE TABLE IF NOT EXISTS decision_events (
                 decision_id TEXT NOT NULL, at TEXT NOT NULL, detail TEXT NOT NULL
             )""")
+            decision_columns = {row[1] for row in db.execute("PRAGMA table_info(decisions)")}
+            if "next_owner" not in decision_columns:
+                db.execute("ALTER TABLE decisions ADD COLUMN next_owner TEXT NOT NULL DEFAULT 'unknown'")
+            if "chosen_owner" not in decision_columns:
+                db.execute("ALTER TABLE decisions ADD COLUMN chosen_owner TEXT")
             db.execute("UPDATE runs SET status = 'interrupted', ended_at = ?, error = 'Companion restarted during this run' WHERE status = 'running'", (timestamp(),))
 
     def _activity(self, run_id, detail):
@@ -255,28 +261,37 @@ class Workday:
             db.execute(
                 """INSERT INTO decisions (
                     id, run_id, issue_url, title, question, proposed_action, evidence_json,
-                    snapshot_digest, status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)""",
+                    snapshot_digest, status, next_owner, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)""",
                 (decision_id, run_id, issue["url"], issue["title"], question[:500], action[:500],
-                 json.dumps(evidence_links[:5]), digest, now, now),
+                 json.dumps(evidence_links[:5]), digest, result.get("next_owner") or "unknown", now, now),
             )
             db.execute("INSERT INTO decision_events VALUES (?, ?, ?)",
                        (decision_id, now, "Created simulated input request from saved Workday run"))
             row = db.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()
             return {"decision": self._decision_view(db, row)}
 
-    def respond_to_decision(self, decision_id, choice, guidance="", issue=None):
-        if not isinstance(decision_id, str) or len(decision_id) > 100 or choice not in ("approve", "revise", "snooze", "reopen"):
+    def respond_to_decision(self, decision_id, choice, guidance="", issue=None, actor=None):
+        choices = ("approve", "approve_agent", "revise", "user_take", "ask_clarification", "snooze", "reopen")
+        if not isinstance(decision_id, str) or len(decision_id) > 100 or choice not in choices:
             raise ValueError("Invalid decision response")
-        if not isinstance(guidance, str) or len(guidance) > 2000 or (choice == "revise" and not guidance.strip()):
-            raise ValueError("Revised guidance must be 1 to 2000 characters")
+        if not isinstance(guidance, str) or len(guidance) > 2000 or (choice in ("revise", "ask_clarification") and not guidance.strip()):
+            raise ValueError("Guidance or clarification question must be 1 to 2000 characters")
+        if choice == "approve":
+            actor = "agent"  # Compatibility with decisions saved before actor selection was added.
+        if choice in ("snooze", "reopen"):
+            actor = None
+        if choice in ("approve_agent", "revise") and actor != "agent":
+            raise ValueError("Choose the agent as the next actor")
+        if choice in ("user_take", "ask_clarification") and actor != "user":
+            raise ValueError("Choose yourself as the next actor")
         digest = self._snapshot_digest(issue) if issue is not None else None
         with self._lock, self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()
             if not row:
                 raise ValueError("Decision not found")
-            if row["status"] in ("ready", "stale"):
+            if row["status"] in ("ready", "waiting_user", "clarification_requested", "stale"):
                 return {"decision": self._decision_view(db, row)}
             if choice == "reopen" and row["status"] != "snoozed":
                 raise ValueError("Only snoozed decisions can be reopened")
@@ -290,13 +305,17 @@ class Workday:
                 status, note, check_result, snoozed_until = "pending", "Reopened for input", None, None
             elif digest != row["snapshot_digest"] or issue is None or issue["state"] != "Ready for triage":
                 status, note, check_result, snoozed_until = "stale", "Issue changed or is no longer ready; no work started", "Refresh the issue and make a new request", None
+            elif choice == "user_take":
+                status, note, check_result, snoozed_until = "waiting_user", "You took the next step; no worker started", "Waiting for you to complete the next step", None
+            elif choice == "ask_clarification":
+                status, note, check_result, snoozed_until = "clarification_requested", "Clarification question saved; no worker started", "Question saved for a future agent response; no worker started", None
             else:
                 status, note, check_result, snoozed_until = "ready", "Guidance saved after fresh issue check; no work started", "Ready for a future worker; no work started in this simulation", None
             db.execute(
-                """UPDATE decisions SET status = ?, response_kind = ?, guidance = ?, updated_at = ?,
-                   snoozed_until = ?, check_result = ? WHERE id = ?""",
-                (status, choice, guidance.strip() if choice == "revise" else None, now,
-                 snoozed_until, check_result, decision_id),
+                """UPDATE decisions SET status = ?, response_kind = ?, chosen_owner = ?, guidance = ?,
+                   updated_at = ?, snoozed_until = ?, check_result = ? WHERE id = ?""",
+                (status, choice, actor, guidance.strip() if choice in ("revise", "ask_clarification") else None,
+                 now, snoozed_until, check_result, decision_id),
             )
             db.execute("INSERT INTO decision_events VALUES (?, ?, ?)", (decision_id, now, note))
             updated = db.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()

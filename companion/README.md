@@ -69,7 +69,7 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 ## Workday pilot
 
 The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 7 and restart it. Open
+`python3 companion/k2_todo.py install` from this checkout to install companion version 8 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
 the first ready `[BugBot]` issue in Daily, Weekly, then Monthly order. The title match is case insensitive.
 Held, under-review, and other-owned issues remain in the preview but do not start. A second click while a run
@@ -97,8 +97,10 @@ three findings, evidence links, next step, and next owner. Older runs remain rea
 their saved report.
 
 Click **Needs you** to try the local input handoff simulation. **Create test request from latest run** attaches
-a question, proposed next step, and evidence to the latest completed investigation. You can approve the step,
-send revised guidance, or snooze the request for one day. Snoozed requests return when the time expires or when
+a question, proposed next step, evidence, and proposed next actor to the latest completed investigation. When
+the saved result does not identify the next actor, choose whether the agent or you should handle it. For agent
+work, approve the work or send revised guidance. For a step you handle, record that you will do it or save a
+clarification question. You can snooze the request for one day. Snoozed requests return when the time expires or when
 you click **Reopen now**. The request and its activity survive a K2 reload and companion restart. Before saving
 an approval or revision, K2 refreshes the issue; a changed issue or a new hold marks the request stale. The
 simulation does not resume Codex, execute queries, or send messages. A later milestone will use these saved

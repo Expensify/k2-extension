@@ -19,6 +19,7 @@ class WorkdayNeedsYou extends React.Component {
         this.state = {
             decisions: [],
             guidance: {},
+            actors: {},
             busy: false,
             error: null,
             needsPermission: false,
@@ -78,14 +79,29 @@ class WorkdayNeedsYou extends React.Component {
             .finally(() => this.setState({busy: false}));
     }
 
+    nextActor(decision) {
+        return (
+            this.state.actors[decision.id] ||
+            (['agent', 'user'].includes(decision.next_owner) ? decision.next_owner : '')
+        );
+    }
+
     respond(decision, choice) {
         const guidance = this.state.guidance[decision.id] || '';
-        if (choice === 'revise' && !guidance.trim()) {
-            this.setState({error: 'Enter revised guidance before sending it.'});
+        const actor = this.nextActor(decision);
+        if (['revise', 'ask_clarification'].includes(choice) && !guidance.trim()) {
+            this.setState({
+                error:
+                    choice === 'revise'
+                        ? 'Enter revised guidance before sending it.'
+                        : 'Enter a clarification question before saving it.',
+            });
             return;
         }
         this.setState({busy: true, error: null});
-        const snapshot = ['approve', 'revise'].includes(choice)
+        const snapshot = ['approve_agent', 'revise', 'user_take', 'ask_clarification'].includes(
+            choice,
+        )
             ? this.props.getIssueSnapshot(decision.issue_url)
             : Promise.resolve(null);
         snapshot
@@ -93,7 +109,8 @@ class WorkdayNeedsYou extends React.Component {
                 Todo.workdayRequest('decision-respond', {
                     id: decision.id,
                     choice,
-                    guidance: choice === 'revise' ? guidance : '',
+                    actor,
+                    guidance: ['revise', 'ask_clarification'].includes(choice) ? guidance : '',
                     issue,
                 }),
             )
@@ -110,6 +127,10 @@ class WorkdayNeedsYou extends React.Component {
     renderDecision(decision) {
         const pending = decision.status === 'pending';
         const snoozed = decision.status === 'snoozed';
+        const actor = this.nextActor(decision);
+        const proposedActor =
+            {agent: 'Agent', user: 'You', other: 'Someone else'}[decision.next_owner] ||
+            'Not identified in this run';
         return (
             <li key={decision.id} className="k2-workday-decision">
                 <div>
@@ -123,6 +144,9 @@ class WorkdayNeedsYou extends React.Component {
                 </p>
                 <p>
                     <strong>Proposed next step:</strong> {decision.proposed_action}
+                </p>
+                <p>
+                    <strong>Proposed next actor:</strong> {proposedActor}
                 </p>
                 {!!decision.evidence_links.length && (
                     <p>
@@ -146,9 +170,22 @@ class WorkdayNeedsYou extends React.Component {
                     </a>
                 )}
                 {decision.check_result && <p>{decision.check_result}</p>}
+                {decision.chosen_owner && (
+                    <p>
+                        <strong>You chose:</strong>{' '}
+                        {decision.chosen_owner === 'agent'
+                            ? 'Agent works next'
+                            : 'You handle the next step'}
+                    </p>
+                )}
                 {decision.guidance && (
                     <p>
-                        <strong>Your guidance:</strong> {decision.guidance}
+                        <strong>
+                            {decision.response_kind === 'ask_clarification'
+                                ? 'Your clarification question:'
+                                : 'Your revised guidance:'}
+                        </strong>{' '}
+                        {decision.guidance}
                     </p>
                 )}
                 {snoozed && (
@@ -156,43 +193,95 @@ class WorkdayNeedsYou extends React.Component {
                 )}
                 {pending && (
                     <div className="k2-workday-decision-input">
-                        <label htmlFor={`k2-guidance-${decision.id}`}>
-                            Revised guidance (required to send)
-                        </label>
-                        <textarea
-                            id={`k2-guidance-${decision.id}`}
-                            aria-label={`Revised guidance for ${decision.title}`}
-                            placeholder="What should change about the proposed next step?"
-                            value={this.state.guidance[decision.id] || ''}
+                        <label htmlFor={`k2-actor-${decision.id}`}>Who should act next?</label>
+                        <select
+                            id={`k2-actor-${decision.id}`}
+                            value={actor}
                             onChange={event => {
                                 const value = event.target.value;
                                 this.setState(prevState => ({
-                                    guidance: {...prevState.guidance, [decision.id]: value},
-                                    error:
-                                        prevState.error ===
-                                        'Enter revised guidance before sending it.'
-                                            ? null
-                                            : prevState.error,
+                                    actors: {...prevState.actors, [decision.id]: value},
+                                    guidance: {...prevState.guidance, [decision.id]: ''},
+                                    error: null,
                                 }));
                             }}
-                        />
+                        >
+                            <option value="">Choose who acts next</option>
+                            <option value="agent">Agent works next</option>
+                            <option value="user">I handle the next step</option>
+                        </select>
+                        {actor && (
+                            <div>
+                                <label htmlFor={`k2-guidance-${decision.id}`}>
+                                    {actor === 'agent'
+                                        ? 'Revised guidance (required to send a revision)'
+                                        : 'Clarification question (required to request an answer)'}
+                                </label>
+                                <textarea
+                                    id={`k2-guidance-${decision.id}`}
+                                    aria-label={`${actor === 'agent' ? 'Revised guidance' : 'Clarification question'} for ${decision.title}`}
+                                    placeholder={
+                                        actor === 'agent'
+                                            ? 'What should change about the proposed next step?'
+                                            : 'What do you need explained before you do this?'
+                                    }
+                                    value={this.state.guidance[decision.id] || ''}
+                                    onChange={event => {
+                                        const value = event.target.value;
+                                        this.setState(prevState => ({
+                                            guidance: {...prevState.guidance, [decision.id]: value},
+                                            error: [
+                                                'Enter revised guidance before sending it.',
+                                                'Enter a clarification question before saving it.',
+                                            ].includes(prevState.error)
+                                                ? null
+                                                : prevState.error,
+                                        }));
+                                    }}
+                                />
+                            </div>
+                        )}
                         <div>
-                            <button
-                                type="button"
-                                className="btn btn-sm"
-                                disabled={this.state.busy}
-                                onClick={() => this.respond(decision, 'approve')}
-                            >
-                                Approve next step
-                            </button>
-                            <button
-                                type="button"
-                                className="btn btn-sm"
-                                disabled={this.state.busy}
-                                onClick={() => this.respond(decision, 'revise')}
-                            >
-                                Send revised guidance
-                            </button>
+                            {actor === 'agent' && (
+                                <>
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        disabled={this.state.busy}
+                                        onClick={() => this.respond(decision, 'approve_agent')}
+                                    >
+                                        Approve agent work
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        disabled={this.state.busy}
+                                        onClick={() => this.respond(decision, 'revise')}
+                                    >
+                                        Send revised guidance
+                                    </button>
+                                </>
+                            )}
+                            {actor === 'user' && (
+                                <>
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        disabled={this.state.busy}
+                                        onClick={() => this.respond(decision, 'user_take')}
+                                    >
+                                        I’ll handle it
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        disabled={this.state.busy}
+                                        onClick={() => this.respond(decision, 'ask_clarification')}
+                                    >
+                                        Save clarification request
+                                    </button>
+                                </>
+                            )}
                             <button
                                 type="button"
                                 className="btn btn-sm"

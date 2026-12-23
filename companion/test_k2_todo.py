@@ -402,7 +402,7 @@ class ServerTest(CompanionTestCase):
         self.assertEqual(status, 200)
         decision_id = created["decision"]["id"]
         self.assertEqual(call("/api/workday/decisions", headers=header)[1]["decisions"][0]["id"], decision_id)
-        status, answered = call("/api/workday/decision/respond", {"id": decision_id, "choice": "approve", "issue": issue}, header)
+        status, answered = call("/api/workday/decision/respond", {"id": decision_id, "choice": "approve_agent", "actor": "agent", "issue": issue}, header)
         self.assertEqual((status, answered["decision"]["status"]), (200, "ready"))
 
 

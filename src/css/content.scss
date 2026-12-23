@@ -353,6 +353,10 @@ $color-dark-yellow: #daa520;
         min-height: 70px;
         width: min(100%, 600px);
     }
+
+    select {
+        margin: 8px;
+    }
 }
 .k2dashboard .k2-workday-decision-status {
     color: var(--fgColor-muted, #656d76);
