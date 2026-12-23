@@ -22,7 +22,8 @@ const GITHUB_URL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(pull|issues)\
 const SLACK_URL = /^https:\/\/[\w.-]+\.slack\.com\/archives\/([A-Z0-9]+)\/p(\d{16})/i;
 
 // A Markdown link like [App#123](https://github.com/...), or a bare URL
-const LINK_TEXT = /\[((?:\\.|[^\]\\])+)\]\((https?:\/\/[^\s()<>"]+)\)|https?:\/\/[^\s<>"]+/g;
+const LINK_TEXT =
+    /\[((?:\\.|[^\]\\])+)\]\(((?:https?:\/\/|vscode:|mailto:)[^\s()<>"]+)\)|https?:\/\/[^\s<>"]+/g;
 const SAFE_HREF = /^(https?:|vscode:|mailto:)/i;
 const INLINE_TAGS = {
     B: 'b',
@@ -441,6 +442,32 @@ function isCaretAtStart(element, range) {
 }
 
 /**
+ * Writes a node's text as Markdown, with its links like [App#123](https://github.com/...) and a bare URL as is
+ *
+ * @param {Node} node
+ * @param {Object} [marks] The Markdown to wrap each formatting tag's text in, like {B: '**'}; other tags are dropped
+ * @returns {String}
+ */
+function writeMarkdown(node, marks = {}) {
+    return _.map(node.childNodes, child => {
+        if (child.nodeType === 3) {
+            return child.textContent;
+        }
+        const inner = writeMarkdown(child, marks);
+        const href = child.nodeName === 'A' && child.getAttribute('href');
+        if (href) {
+            const url = href.replace(
+                /[\s()]/g,
+                character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+            );
+            return inner === href ? url : `[${inner.replace(/[[\]\\]/g, '\\$&')}](${url})`;
+        }
+        const mark = marks[child.nodeName] || '';
+        return `${mark}${inner}${mark}`;
+    }).join('');
+}
+
+/**
  * Writes the selected part of a task as Markdown, with its links like [App#123](https://github.com/...), so
  * copying a link pastes as a Markdown link
  *
@@ -459,26 +486,7 @@ function getSelectionMarkdown(range) {
         linkCopy.append(...container.childNodes);
         container.appendChild(linkCopy);
     }
-    if (!container.querySelector('a[href]')) {
-        return null;
-    }
-    const walk = node =>
-        _.map(node.childNodes, child => {
-            if (child.nodeType === 3) {
-                return child.textContent;
-            }
-            const inner = walk(child);
-            const href = child.nodeName === 'A' && child.getAttribute('href');
-            if (!href) {
-                return inner;
-            }
-            const url = href.replace(
-                /[\s()]/g,
-                character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
-            );
-            return inner === href ? url : `[${inner.replace(/[[\]\\]/g, '\\$&')}](${url})`;
-        }).join('');
-    return walk(container);
+    return container.querySelector('a[href]') ? writeMarkdown(container) : null;
 }
 
 /**
@@ -493,27 +501,11 @@ function getRowsMarkdown(items, ids) {
     const indexes = _.filter(_.range(items.length), index => _.contains(ids, items[index].id));
     const minIndent = _.min(_.map(indexes, index => items[index].indent));
     const marks = {B: '**', STRONG: '**', I: '_', EM: '_', S: '~~', DEL: '~~', CODE: '`'};
-    const walk = node =>
-        _.map(node.childNodes, child => {
-            if (child.nodeType === 3) {
-                return child.textContent;
-            }
-            const inner = walk(child);
-            const href = child.nodeName === 'A' && child.getAttribute('href');
-            if (href) {
-                const url = href.replace(
-                    /[\s()]/g,
-                    character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
-                );
-                return inner === href ? url : `[${inner.replace(/[[\]\\]/g, '\\$&')}](${url})`;
-            }
-            const mark = marks[child.nodeName] || '';
-            return `${mark}${inner}${mark}`;
-        }).join('');
     const lines = _.map(indexes, index => {
         const item = items[index];
-        const text = walk(
+        const text = writeMarkdown(
             new DOMParser().parseFromString(`<body>${item.html}</body>`, 'text/html').body,
+            marks,
         ).trim();
         if (isHeading(item)) {
             return text;
@@ -540,14 +532,17 @@ function getRowsMarkdown(items, ids) {
  * Keeps text, safe links, and bold/italic/strikethrough/code from pasted or stored HTML, on one line
  *
  * @param {String} fragment
+ * @param {Boolean} [keepsURLs] Leave URLs in the text as typed instead of making them links
  * @returns {String}
  */
-function sanitizeHTML(fragment) {
+function sanitizeHTML(fragment, keepsURLs = false) {
     const body = new DOMParser().parseFromString(`<body>${fragment}</body>`, 'text/html').body;
     const walk = (node, isInLink) =>
         _.map(node.childNodes, child => {
             if (child.nodeType === 3) {
-                return isInLink ? escapeHTML(child.textContent) : linkify(child.textContent);
+                return isInLink || keepsURLs
+                    ? escapeHTML(child.textContent)
+                    : linkify(child.textContent);
             }
             if (child.nodeType !== 1 || child.nodeName === 'SCRIPT' || child.nodeName === 'STYLE') {
                 return '';
@@ -557,13 +552,60 @@ function sanitizeHTML(fragment) {
             }
             const href = child.getAttribute('href') || '';
             if (child.nodeName === 'A' && !isInLink && SAFE_HREF.test(href)) {
-                return `<a href="${escapeHTML(href)}">${walk(child, true)}</a>`;
+                // Spaces at a link's ends, like the line breaks around its text in a page's HTML, go outside it so they
+                // aren't underlined
+                const [, before, text, after] = walk(child, true).match(/^(\s*)([\s\S]*?)(\s*)$/);
+                return `${before}<a href="${escapeHTML(href)}">${text}</a>${after}`;
             }
             const tag = INLINE_TAGS[child.nodeName];
             const inner = walk(child, isInLink);
             return tag && inner ? `<${tag}>${inner}</${tag}>` : inner;
         }).join('');
     return walk(body, false).replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Writes the links of a paste from a web page, which pastes as only its text in a plain text box, as Markdown links
+ * in that text. The text keeps the page's line breaks, which its HTML may only lay out with CSS.
+ *
+ * @param {String} html The clipboard's HTML
+ * @param {String} text The clipboard's text
+ * @returns {String|null} null when the HTML has no link, so the browser pastes the text as usual
+ */
+function getPastedMarkdown(html, text) {
+    const {body} = new DOMParser().parseFromString(
+        `<body>${sanitizeHTML(html, true)}</body>`,
+        'text/html',
+    );
+    const links = body.querySelectorAll('a[href]');
+    if (!links.length) {
+        return null;
+    }
+    const plainText = text.replace(/\s+/g, ' ');
+    let markdown = '';
+    let position = 0;
+    _.each(links, link => {
+        if (!link.textContent) {
+            return;
+        }
+
+        // The link's text may also appear before it, so the copies the HTML has before the link are skipped
+        const before = body.ownerDocument.createRange();
+        before.setStart(body, 0);
+        before.setEndBefore(link);
+        let index = plainText.indexOf(link.textContent);
+        _.times(before.toString().split(link.textContent).length - 1, () => {
+            index = plainText.indexOf(link.textContent, index + link.textContent.length);
+        });
+        if (index < position) {
+            return;
+        }
+        const container = document.createElement('div');
+        container.appendChild(link.cloneNode(true));
+        markdown += plainText.slice(position, index) + writeMarkdown(container);
+        position = index + link.textContent.length;
+    });
+    return (markdown + plainText.slice(position)).trim();
 }
 
 /**
@@ -1200,6 +1242,7 @@ export {
     getRowsMarkdown,
     getMovingIDs,
     getSectionName,
+    getPastedMarkdown,
     getSelectionMarkdown,
     indentItems,
     insertItem,

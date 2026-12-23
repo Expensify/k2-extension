@@ -368,6 +368,17 @@ function TodoPanel(props) {
                                 // eslint-disable-next-line no-param-reassign -- Clearing the uncontrolled input after adding its text
                                 event.target.value = '';
                             }}
+                            onPaste={event => {
+                                const markdown = TodoList.getPastedMarkdown(
+                                    event.clipboardData.getData('text/html'),
+                                    event.clipboardData.getData('text/plain'),
+                                );
+                                if (!markdown) {
+                                    return;
+                                }
+                                event.preventDefault();
+                                document.execCommand('insertText', false, markdown);
+                            }}
                         />
 
                         <ul
