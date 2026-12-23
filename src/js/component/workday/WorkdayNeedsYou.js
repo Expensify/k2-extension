@@ -156,14 +156,23 @@ class WorkdayNeedsYou extends React.Component {
                 )}
                 {pending && (
                     <div className="k2-workday-decision-input">
+                        <label htmlFor={`k2-guidance-${decision.id}`}>
+                            Revised guidance (required to send)
+                        </label>
                         <textarea
+                            id={`k2-guidance-${decision.id}`}
                             aria-label={`Revised guidance for ${decision.title}`}
-                            placeholder="Optional revised guidance"
+                            placeholder="What should change about the proposed next step?"
                             value={this.state.guidance[decision.id] || ''}
                             onChange={event => {
                                 const value = event.target.value;
                                 this.setState(prevState => ({
                                     guidance: {...prevState.guidance, [decision.id]: value},
+                                    error:
+                                        prevState.error ===
+                                        'Enter revised guidance before sending it.'
+                                            ? null
+                                            : prevState.error,
                                 }));
                             }}
                         />
