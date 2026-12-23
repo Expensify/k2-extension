@@ -114,6 +114,17 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(result["next_owner"], "user")
         self.assertEqual(result["findings"], ["The logger stores the full response"])
 
+    def test_legacy_result_is_compact_plain_text_with_evidence_preserved(self):
+        result = result_from_message(
+            "**Verdict: Confirmed logging risk**\n\n"
+            "The [cited Auth commit](https://github.com/Expensify/Auth/commit/123) adds the `Provider error response` warning. "
+            "It also stores the full response in log fields.\n\n"
+            "**Next step:** Check the latest event through an approved source. Then assess the logging change."
+        )
+        self.assertEqual(result["findings"], ["The cited Auth commit adds the Provider error response warning."])
+        self.assertEqual(result["next_step"], "Check the latest event through an approved source.")
+        self.assertEqual(result["evidence_links"], ["https://github.com/Expensify/Auth/commit/123"])
+
     def test_migrates_existing_run_without_losing_its_result(self):
         legacy_dir = self.root / "legacy"
         legacy_dir.mkdir()

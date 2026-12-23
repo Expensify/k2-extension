@@ -38,6 +38,17 @@ def timestamp():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
+def compact_legacy_text(value):
+    """Turns the first sentence of an older Markdown report into plain card text."""
+    plain = re.sub(r"\[([^\]]+)\]\(https://[^)]+\)", r"\1", value)
+    plain = re.sub(r"[`*_]", "", plain)
+    plain = re.sub(r"\s+", " ", plain).strip()
+    sentence = re.split(r"(?<=[.!?])\s+", plain, maxsplit=1)[0]
+    if len(sentence) <= 240:
+        return sentence
+    return sentence[:237].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+
+
 def result_from_message(message):
     """Normalizes a structured final answer, or extracts a useful card from an older Markdown answer."""
     try:
@@ -58,14 +69,14 @@ def result_from_message(message):
         }
     message = str(message or "")
     blocks = [block.strip() for block in message.split("\n\n") if block.strip()]
-    headline = re.sub(r"^Verdict:\s*", "", re.sub(r"\*\*", "", blocks[0] if blocks else "No result saved")).strip()[:250]
+    headline = re.sub(r"^Verdict:\s*", "", compact_legacy_text(blocks[0] if blocks else "No result saved"), flags=re.I)[:250]
     next_step = re.search(r"\*\*Next step:\*\*\s*(.+)", message)
-    first_finding = re.sub(r"\*\*", "", blocks[1]).strip()[:500] if len(blocks) > 1 else ""
+    first_finding = compact_legacy_text(blocks[1]) if len(blocks) > 1 else ""
     return {
         "outcome": "confirmed" if headline.lower().startswith("confirmed") else "unknown",
         "headline": headline,
         "findings": [first_finding] if first_finding else [],
-        "next_step": next_step.group(1)[:500] if next_step else "",
+        "next_step": compact_legacy_text(next_step.group(1)) if next_step else "",
         "next_owner": "unknown",
         "question": "",
         "evidence_links": re.findall(r"https://[^\s)]+", message)[:5],
