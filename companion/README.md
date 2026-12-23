@@ -69,7 +69,7 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 ## Workday pilot
 
 The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 8 and restart it. Open
+`python3 companion/k2_todo.py install` from this checkout to install companion version 9 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
 the first ready `[BugBot]` issue in Daily, Weekly, then Monthly order. The title match is case insensitive.
 Held, under-review, and other-owned issues remain in the preview but do not start. A second click while a run
@@ -105,6 +105,11 @@ you click **Reopen now**. The request and its activity survive a K2 reload and c
 an approval or revision, K2 refreshes the issue; a changed issue or a new hold marks the request stale. The
 simulation does not resume Codex, execute queries, or send messages. A later milestone will use these saved
 decisions to resume a worker after rechecking the issue and the requested action.
+
+The **Needs you (#)** button shows the number of requests that currently need your action even while the inbox
+is closed. It refreshes every 30 seconds. Pending requests, stale requests, and steps you said you would handle
+count toward it. Snoozed requests do not count until they wake. Use **Mark your step done** or **Dismiss stale
+request** to close those items when they no longer need you.
 
 ## Tests
 

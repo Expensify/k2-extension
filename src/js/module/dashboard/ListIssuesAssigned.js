@@ -93,15 +93,18 @@ class ListIssuesAssigned extends React.Component {
             showWorkdayPreview: false,
             showWorkdayHistory: false,
             showWorkdayNeedsYou: false,
+            needsYouCount: null,
             workdayCheckedAt: null,
             workdayError: null,
             workdayNeedsPermission: false,
             workdayStatus: null,
             workdayBusy: false,
         };
+        this.needsYouRequestID = 0;
         this.fetch = this.fetch.bind(this);
         this.previewWorkday = this.previewWorkday.bind(this);
         this.getWorkdayIssueSnapshot = this.getWorkdayIssueSnapshot.bind(this);
+        this.pollNeedsYouCount = this.pollNeedsYouCount.bind(this);
         this.pollWorkday = this.pollWorkday.bind(this);
         this.startWorkday = this.startWorkday.bind(this);
         this.pauseWorkday = this.pauseWorkday.bind(this);
@@ -119,6 +122,8 @@ class ListIssuesAssigned extends React.Component {
 
     componentDidMount() {
         this.fetch();
+        this.pollNeedsYouCount();
+        this.needsYouInterval = setInterval(this.pollNeedsYouCount, 30000);
         this.workdayInterval = setInterval(() => {
             if (
                 !this.state.showWorkdayPreview &&
@@ -140,6 +145,7 @@ class ListIssuesAssigned extends React.Component {
             clearInterval(this.interval);
         }
         clearInterval(this.workdayInterval);
+        clearInterval(this.needsYouInterval);
 
         // Cancel any pending debounced search
         this.applyDebouncedSearchFilter.cancel();
@@ -261,6 +267,21 @@ class ListIssuesAssigned extends React.Component {
                       state: row.state,
                   }
                 : null;
+        });
+    }
+
+    pollNeedsYouCount() {
+        const requestID = ++this.needsYouRequestID;
+        Todo.workdayRequest('decisions').then(response => {
+            if (requestID !== this.needsYouRequestID) {
+                return;
+            }
+            this.setState({
+                needsYouCount:
+                    response.success && Number.isInteger(response.attention_count)
+                        ? response.attention_count
+                        : null,
+            });
         });
     }
 
@@ -638,10 +659,11 @@ class ListIssuesAssigned extends React.Component {
                                 });
                                 if (openingRequests) {
                                     this.pollWorkday();
+                                    this.pollNeedsYouCount();
                                 }
                             }}
                         >
-                            {this.state.showWorkdayNeedsYou ? 'Hide requests' : 'Needs you'}
+                            {`${this.state.showWorkdayNeedsYou ? 'Hide requests' : 'Needs you'} (${this.state.needsYouCount === null ? '?' : this.state.needsYouCount})`}
                         </button>
                         {this.state.showWorkdayPreview && (
                             <div className="k2-workday-preview-content">
@@ -737,6 +759,10 @@ class ListIssuesAssigned extends React.Component {
                             <WorkdayNeedsYou
                                 latestRun={workdayRun}
                                 getIssueSnapshot={this.getWorkdayIssueSnapshot}
+                                onCountChange={count => {
+                                    this.needsYouRequestID += 1;
+                                    this.setState({needsYouCount: count});
+                                }}
                             />
                         )}
                     </div>

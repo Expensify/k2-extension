@@ -10,6 +10,7 @@ const propTypes = {
         status: PropTypes.string,
     }),
     getIssueSnapshot: PropTypes.func.isRequired,
+    onCountChange: PropTypes.func.isRequired,
 };
 const defaultProps = {latestRun: null};
 
@@ -18,6 +19,7 @@ class WorkdayNeedsYou extends React.Component {
         super(props);
         this.state = {
             decisions: [],
+            attentionCount: null,
             guidance: {},
             actors: {},
             busy: false,
@@ -46,9 +48,15 @@ class WorkdayNeedsYou extends React.Component {
             }
             this.setState({
                 decisions: response.decisions,
+                attentionCount: Number.isInteger(response.attention_count)
+                    ? response.attention_count
+                    : null,
                 error: null,
                 needsPermission: false,
             });
+            this.props.onCountChange(
+                Number.isInteger(response.attention_count) ? response.attention_count : null,
+            );
         });
     }
 
@@ -303,6 +311,18 @@ class WorkdayNeedsYou extends React.Component {
                         Reopen now
                     </button>
                 )}
+                {['waiting_user', 'stale'].includes(decision.status) && (
+                    <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={this.state.busy}
+                        onClick={() => this.respond(decision, 'complete')}
+                    >
+                        {decision.status === 'stale'
+                            ? 'Dismiss stale request'
+                            : 'Mark your step done'}
+                    </button>
+                )}
                 <details>
                     <summary>Decision activity</summary>
                     <ol>
@@ -318,13 +338,9 @@ class WorkdayNeedsYou extends React.Component {
     }
 
     render() {
-        const pendingCount = _.filter(
-            this.state.decisions,
-            item => item.status === 'pending',
-        ).length;
         return (
             <section className="k2-workday-needs-you">
-                <h3>{`Needs you (${pendingCount})`}</h3>
+                <h3>{`Needs you (${this.state.attentionCount === null ? '?' : this.state.attentionCount})`}</h3>
                 <p>
                     Local simulation: these choices are saved with the original investigation. They
                     do not run Codex, send messages, or execute a query.

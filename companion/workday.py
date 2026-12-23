@@ -232,7 +232,10 @@ class Workday:
                 db.execute("INSERT INTO decision_events VALUES (?, ?, ?)",
                            (item["id"], now, "Snooze ended; input request is pending again"))
             rows = db.execute("SELECT * FROM decisions ORDER BY rowid DESC LIMIT 30").fetchall()
-            return {"decisions": [self._decision_view(db, row) for row in rows]}
+            attention_count = db.execute(
+                "SELECT COUNT(*) FROM decisions WHERE status IN ('pending', 'stale', 'waiting_user')"
+            ).fetchone()[0]
+            return {"decisions": [self._decision_view(db, row) for row in rows], "attention_count": attention_count}
 
     def create_demo_decision(self, run_id, issue):
         """Creates a local input handoff attached to an existing completed run; never starts a worker."""
@@ -272,14 +275,14 @@ class Workday:
             return {"decision": self._decision_view(db, row)}
 
     def respond_to_decision(self, decision_id, choice, guidance="", issue=None, actor=None):
-        choices = ("approve", "approve_agent", "revise", "user_take", "ask_clarification", "snooze", "reopen")
+        choices = ("approve", "approve_agent", "revise", "user_take", "ask_clarification", "snooze", "reopen", "complete")
         if not isinstance(decision_id, str) or len(decision_id) > 100 or choice not in choices:
             raise ValueError("Invalid decision response")
         if not isinstance(guidance, str) or len(guidance) > 2000 or (choice in ("revise", "ask_clarification") and not guidance.strip()):
             raise ValueError("Guidance or clarification question must be 1 to 2000 characters")
         if choice in ("approve", "revise") and actor is None:
             actor = "agent"  # Compatibility with the extension before actor selection was added.
-        if choice in ("snooze", "reopen"):
+        if choice in ("snooze", "reopen", "complete"):
             actor = None
         if choice in ("approve_agent", "revise") and actor != "agent":
             raise ValueError("Choose the agent as the next actor")
@@ -291,7 +294,19 @@ class Workday:
             row = db.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()
             if not row:
                 raise ValueError("Decision not found")
-            if row["status"] in ("ready", "waiting_user", "clarification_requested", "stale"):
+            if choice == "complete":
+                if row["status"] not in ("waiting_user", "stale"):
+                    raise ValueError("Only a user task or stale request can be closed")
+                now = timestamp()
+                db.execute(
+                    "UPDATE decisions SET status = 'closed', updated_at = ?, check_result = 'Closed by you' WHERE id = ?",
+                    (now, decision_id),
+                )
+                db.execute("INSERT INTO decision_events VALUES (?, ?, ?)",
+                           (decision_id, now, "Closed by you; no worker started"))
+                updated = db.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()
+                return {"decision": self._decision_view(db, updated)}
+            if row["status"] in ("ready", "waiting_user", "clarification_requested", "stale", "closed"):
                 return {"decision": self._decision_view(db, row)}
             if choice == "reopen" and row["status"] != "snoozed":
                 raise ValueError("Only snoozed decisions can be reopened")

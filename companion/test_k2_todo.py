@@ -401,9 +401,11 @@ class ServerTest(CompanionTestCase):
         status, created = call("/api/workday/decision/demo", {"run_id": "run", "issue": issue}, header)
         self.assertEqual(status, 200)
         decision_id = created["decision"]["id"]
-        self.assertEqual(call("/api/workday/decisions", headers=header)[1]["decisions"][0]["id"], decision_id)
+        inbox = call("/api/workday/decisions", headers=header)[1]
+        self.assertEqual((inbox["decisions"][0]["id"], inbox["attention_count"]), (decision_id, 1))
         status, answered = call("/api/workday/decision/respond", {"id": decision_id, "choice": "approve_agent", "actor": "agent", "issue": issue}, header)
         self.assertEqual((status, answered["decision"]["status"]), (200, "ready"))
+        self.assertEqual(call("/api/workday/decisions", headers=header)[1]["attention_count"], 0)
 
 
 if __name__ == "__main__":

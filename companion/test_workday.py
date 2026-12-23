@@ -153,14 +153,17 @@ class WorkdayTest(unittest.TestCase):
         first = self.workday.create_demo_decision("saved-run", issue)["decision"]
         self.assertEqual(first["run_id"], "saved-run")
         self.assertEqual(first["status"], "pending")
+        self.assertEqual(self.workday.decisions()["attention_count"], 1)
         self.assertEqual(self.workday.create_demo_decision("saved-run", issue)["decision"]["id"], first["id"])
 
         snoozed = self.workday.respond_to_decision(first["id"], "snooze")["decision"]
         self.assertEqual(snoozed["status"], "snoozed")
+        self.assertEqual(self.workday.decisions()["attention_count"], 0)
         restarted = Workday(self.root / "state")
         self.assertEqual(restarted.decisions()["decisions"][0]["status"], "snoozed")
         reopened = restarted.respond_to_decision(first["id"], "reopen")["decision"]
         self.assertEqual(reopened["status"], "pending")
+        self.assertEqual(restarted.decisions()["attention_count"], 1)
         ready = restarted.respond_to_decision(first["id"], "revise", "Use only sanitized event details", issue, "agent")["decision"]
         self.assertEqual(ready["status"], "ready")
         self.assertEqual(ready["next_owner"], "unknown")
@@ -168,14 +171,19 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(ready["guidance"], "Use only sanitized event details")
         self.assertIn("no work started", ready["check_result"])
         self.assertEqual(len(ready["events"]), 4)
+        self.assertEqual(restarted.decisions()["attention_count"], 0)
         self.assertEqual(Workday(self.root / "state").decisions()["decisions"][0]["run_id"], "saved-run")
 
         second = restarted.create_demo_decision("saved-run", issue)["decision"]
         changed = {**issue, "body": "The issue changed after the request"}
         stale = restarted.respond_to_decision(second["id"], "approve_agent", issue=changed, actor="agent")["decision"]
         self.assertEqual(stale["status"], "stale")
+        self.assertEqual(restarted.decisions()["attention_count"], 1)
         self.assertIn("no work started", stale["events"][-1]["detail"])
         self.assertEqual(restarted.create_demo_decision("saved-run", changed)["decision"]["status"], "pending")
+        self.assertEqual(restarted.decisions()["attention_count"], 2)
+        restarted.respond_to_decision(second["id"], "complete")
+        self.assertEqual(restarted.decisions()["attention_count"], 1)
 
     def test_snoozed_request_returns_after_one_day(self):
         issue = {"url": "https://github.com/Expensify/Expensify/issues/1", "title": "[BugBot] One", "body": "Details", "column": "Daily", "state": "Ready for triage"}
@@ -187,6 +195,7 @@ class WorkdayTest(unittest.TestCase):
             db.execute("UPDATE decisions SET snoozed_until = '2020-01-01' WHERE id = ?", (decision_id,))
         resumed = self.workday.decisions()["decisions"][0]
         self.assertEqual(resumed["status"], "pending")
+        self.assertEqual(self.workday.decisions()["attention_count"], 1)
         self.assertIn("Snooze ended", resumed["events"][-1]["detail"])
 
     def test_input_handoff_rejects_wrong_issue_and_empty_revision(self):
@@ -215,6 +224,9 @@ class WorkdayTest(unittest.TestCase):
         self.assertIn("no worker started", question["check_result"])
         second = self.workday.create_demo_decision("run", issue)["decision"]
         self.assertEqual(self.workday.respond_to_decision(second["id"], "user_take", issue=issue, actor="user")["decision"]["status"], "waiting_user")
+        self.assertEqual(self.workday.decisions()["attention_count"], 1)
+        self.workday.respond_to_decision(second["id"], "complete")
+        self.assertEqual(self.workday.decisions()["attention_count"], 0)
         with self.assertRaisesRegex(ValueError, "Choose the agent"):
             self.workday.respond_to_decision(second["id"], "approve_agent", issue=issue, actor="user")
         legacy_tab = self.workday.create_demo_decision("run", issue)["decision"]
@@ -244,6 +256,20 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(decision["status"], "pending")
         responded = migrated.respond_to_decision("old", "approve_agent", issue=issue, actor="agent")["decision"]
         self.assertEqual((responded["status"], responded["chosen_owner"]), ("ready", "agent"))
+
+    def test_attention_count_includes_requests_beyond_the_display_page(self):
+        with self.workday._connect() as db:
+            for number in range(31):
+                db.execute(
+                    """INSERT INTO decisions (
+                        id, run_id, issue_url, title, question, proposed_action, evidence_json,
+                        snapshot_digest, status, created_at, updated_at
+                    ) VALUES (?, 'run', ?, 'Issue', 'Question', 'Action', '[]', 'digest', 'pending', '2026-12-23', '2026-12-23')""",
+                    (str(number), f"https://github.com/Expensify/Expensify/issues/{number + 1}"),
+                )
+        summary = self.workday.decisions()
+        self.assertEqual(len(summary["decisions"]), 30)
+        self.assertEqual(summary["attention_count"], 31)
 
 
 if __name__ == "__main__":
