@@ -143,7 +143,10 @@ class Workday:
         timed_out = False
         try:
             with (trace_dir / f"{run_id}.stderr").open("w") as stderr, (trace_dir / f"{run_id}.jsonl").open("w") as trace:
-                process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, text=True)
+                process = subprocess.Popen(
+                    command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, text=True,
+                    env={**os.environ, "K2_WORKDAY_RUN": run_id, "K2_WORKDAY_TITLE": issue["title"][:500]},
+                )
                 self._process = process
                 timer = threading.Timer(MAX_SECONDS, process.kill)
                 timer.start()

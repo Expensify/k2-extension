@@ -82,6 +82,8 @@ the current investigation finish. The dashboard shows recent activity, the Codex
 input, cached input, and output tokens. These are usage counts, not actual charges. If Codex does not report
 usage, the dashboard shows it as pending. The local run history is in `~/.k2-todo/workday.sqlite`; raw Codex
 events are in `~/.k2-todo/workday-traces`.
+Workday launched chats use a fixed status line, so linking them does not make the companion's usual Claude
+summary call.
 
 This pilot does not automatically dispatch the next issue. It tests one bounded investigation and recovery
 before adding continuous dispatch or more workers. If the companion restarts during a run, K2 marks it

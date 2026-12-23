@@ -440,6 +440,12 @@ def handle_prompt(session, client, cwd, prompt, in_background=True, transcript=N
     update_session(session, id=session, seen=True, client=client, cwd=cwd,
                    firstPrompt=state.get("firstPrompt") or clean_prompt(prompt)[:200] or None,
                    **({"transcript": transcript} if transcript else {}))
+    if client == "codex" and os.environ.get("K2_WORKDAY_RUN") and url:
+        ensure_server()
+        link_chat(url, os.environ.get("K2_WORKDAY_TITLE") or None, session, client, cwd,
+                  "investigating BugBot issue", prompt_at)
+        set_state(session, "working", prompt_at)
+        return
     if not url and not linked and not tasks:
         return
 

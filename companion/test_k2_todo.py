@@ -64,6 +64,17 @@ class FirstWorkLinkTest(unittest.TestCase):
         self.assertEqual(k2_todo.first_work_link(prompt.rsplit("\n", 1)[0]), "https://github.com/Expensify/App/pull/1#top")
 
 
+class WorkdayHookTest(CompanionTestCase):
+    def test_links_workday_chat_without_a_summary_model_call(self):
+        url = "https://github.com/Expensify/Expensify/issues/718218"
+        with mock.patch.dict(os.environ, {"K2_WORKDAY_RUN": "run-1", "K2_WORKDAY_TITLE": "[BugBot] Receipt"}):
+            with mock.patch.object(k2_todo, "summarize_prompt") as summarize:
+                k2_todo.handle_prompt(SESSION, "codex", "/repo", f"Investigate {url}", in_background=False)
+        summarize.assert_not_called()
+        self.assertEqual(self.events()[0]["url"], url)
+        self.assertEqual(self.events()[0]["title"], "[BugBot] Receipt")
+
+
 class EventLogTest(CompanionTestCase):
     def test_events_are_numbered_and_old_ones_pruned(self):
         with mock.patch.object(k2_todo, "MAX_EVENTS", 2):
