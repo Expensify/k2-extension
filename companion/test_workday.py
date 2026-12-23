@@ -79,6 +79,7 @@ class WorkdayTest(unittest.TestCase):
 
     def test_checkout_is_inferred_from_one_repo_or_explicitly_selected(self):
         parent = self.root / "repos"
+        (parent / ".git").mkdir(parents=True)
         for name in ("Auth", "App"):
             (parent / name / ".git").mkdir(parents=True)
         issue = {"body": "See https://github.com/Expensify/Auth/commit/abc"}

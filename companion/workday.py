@@ -463,7 +463,8 @@ class Workday:
         root = root.resolve()
         if repository is not None and (not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", repository)):
             raise ValueError("Repository must be a local checkout name, such as App or Auth")
-        if (root / ".git").exists():
+        child_repositories = [path for path in root.iterdir() if path.is_dir() and (path / ".git").exists()]
+        if (root / ".git").exists() and not child_repositories:
             if repository and repository.lower() != root.name.lower():
                 raise ValueError(f"Workday root is already the {root.name} checkout")
             return root
