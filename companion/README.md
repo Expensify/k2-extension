@@ -51,6 +51,9 @@ optional, so K2 updates don't need everyone's approval.
 
 - `python3 ~/.k2-todo/k2_todo.py add <url> --title "<task>" --session <chat ID> --status "<what the chat is doing>"`
   adds a link from a script or an agent, optionally linking a chat.
+- `add` and `reorder` return once K2 has applied the change, so `show` is current right after. A K2 dashboard tab
+  has to be open, but it can be in the background. If none applies the change within 10 seconds, the command says
+  it's queued.
 - `python3 ~/.k2-todo/k2_todo.py show` prints the list as K2 last shared it, with each item's ID, so an agent can
   read your plan.
 - `python3 ~/.k2-todo/k2_todo.py reorder < layout.txt` lays out the whole list, so an agent can rank and

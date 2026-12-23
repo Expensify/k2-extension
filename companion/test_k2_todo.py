@@ -398,6 +398,21 @@ class ServerTest(CompanionTestCase):
         self.assertEqual(call("/api/list", {"items": items}, header)[0], 200)
         self.assertEqual(k2_todo.chat_context(SESSION), ("Task", None))
 
+        # A waiting request answers as soon as another process adds an event
+        threading.Timer(0.3, k2_todo.append_event, [{"type": "state", "session": SESSION, "state": "working"}]).start()
+        body = call("/api/events?after=1&wait=5", headers=header)[1]
+        self.assertEqual((body["latest"], [event["seq"] for event in body["events"]]), (2, [2]))
+        # A log that was started over is reported right away, and a quiet one once the wait is over
+        self.assertEqual(call("/api/events?after=9&wait=5", headers=header)[1]["latest"], 2)
+        self.assertEqual(call("/api/events?after=2&wait=0.2", headers=header)[1]["events"], [])
+
+        # Commands wait for the list that includes their event, which a later edit of the user's doesn't undo
+        with mock.patch.object(k2_todo, "APPLY_TIMEOUT_SECONDS", 0.2):
+            self.assertFalse(k2_todo.wait_for_k2(2))
+            self.assertEqual(call("/api/list", {"items": items, "applied": 2}, header)[0], 200)
+            self.assertEqual(call("/api/list", {"items": items}, header)[0], 200)
+            self.assertTrue(k2_todo.wait_for_k2(2))
+
         k2_todo.update_session(SESSION, seen=True, client="vscode", cwd="/repo")
         self.assertEqual([chat["session"] for chat in call("/api/chats", headers=header)[1]["chats"]], [SESSION])
 

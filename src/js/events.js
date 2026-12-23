@@ -350,7 +350,9 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 sendResponse({isOnline: false, needsPermission: true});
                 return;
             }
-            callCompanion(`/api/events?after=${request.after === null ? '' : request.after}`)
+            callCompanion(
+                `/api/events?after=${request.after === null ? '' : request.after}&wait=${request.wait || 0}`,
+            )
                 .then(result => sendResponse({isOnline: true, ...result}))
                 .catch(() => sendResponse({isOnline: false}));
         });
@@ -358,7 +360,7 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
 
     if (request.action === 'todo-companion-list') {
-        callCompanion('/api/list', {items: request.items})
+        callCompanion('/api/list', {items: request.items, applied: request.applied})
             .then(() => sendResponse({isOnline: true}))
             .catch(() => sendResponse({isOnline: false}));
         return true;
