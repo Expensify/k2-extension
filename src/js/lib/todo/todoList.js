@@ -532,14 +532,17 @@ function getRowsMarkdown(items, ids) {
  * Keeps text, safe links, and bold/italic/strikethrough/code from pasted or stored HTML, on one line
  *
  * @param {String} fragment
+ * @param {Boolean} [keepsURLs] Leave URLs in the text as typed instead of making them links
  * @returns {String}
  */
-function sanitizeHTML(fragment) {
+function sanitizeHTML(fragment, keepsURLs = false) {
     const body = new DOMParser().parseFromString(`<body>${fragment}</body>`, 'text/html').body;
     const walk = (node, isInLink) =>
         _.map(node.childNodes, child => {
             if (child.nodeType === 3) {
-                return isInLink ? escapeHTML(child.textContent) : linkify(child.textContent);
+                return isInLink || keepsURLs
+                    ? escapeHTML(child.textContent)
+                    : linkify(child.textContent);
             }
             if (child.nodeType !== 1 || child.nodeName === 'SCRIPT' || child.nodeName === 'STYLE') {
                 return '';
@@ -571,7 +574,7 @@ function sanitizeHTML(fragment) {
  */
 function getPastedMarkdown(html, text) {
     const {body} = new DOMParser().parseFromString(
-        `<body>${sanitizeHTML(html)}</body>`,
+        `<body>${sanitizeHTML(html, true)}</body>`,
         'text/html',
     );
     const links = body.querySelectorAll('a[href]');

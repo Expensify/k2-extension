@@ -706,6 +706,15 @@ describe('getPastedMarkdown', () => {
             ),
             'Run the test, then read the [test](https://example.com/doc) doc',
         );
+
+        // A bare URL before the link isn't read by its short name
+        assert.strictEqual(
+            TodoList.getPastedMarkdown(
+                'https://github.com/Expensify/App/pull/5 then <a href="https://example.com/doc">#5</a>',
+                'https://github.com/Expensify/App/pull/5 then #5',
+            ),
+            'https://github.com/Expensify/App/pull/5 then [#5](https://example.com/doc)',
+        );
     });
 
     test('a row selected across lines the page lays out with CSS, with an image link and an email link', () => {
