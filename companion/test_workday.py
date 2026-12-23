@@ -1,4 +1,5 @@
 import contextlib
+import json
 import os
 import sqlite3
 import sys
@@ -81,6 +82,58 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(run["result"]["headline"], "Bug confirmed")
         self.assertEqual((run["input_tokens"], run["cached_input_tokens"], run["output_tokens"]), (120, 20, 40))
         self.assertTrue(any("rg receipt" in event["detail"] for event in run["activity"]))
+
+    def test_completed_worker_question_creates_one_durable_input_request(self):
+        result = {
+            "outcome": "needs_user",
+            "headline": "Need a sanitized event sample",
+            "findings": ["The latest event is not available through read-only tools."],
+            "next_step": "Review a sanitized event sample",
+            "next_owner": "user",
+            "question": "Can you provide the event's command, HTTP status, and response shape?",
+            "evidence_links": ["https://github.com/Expensify/Auth/commit/123"],
+        }
+        events = [
+            {"type": "thread.started", "thread_id": "worker-session"},
+            {"type": "item.completed", "item": {"type": "agent_message", "text": json.dumps(result)}},
+            {"type": "turn.completed", "usage": {"input_tokens": 100, "cached_input_tokens": 20, "output_tokens": 30}},
+        ]
+        fake_codex = self.root / "fake-codex-question"
+        fake_codex.write_text(
+            f"#!{sys.executable}\nimport json, sys\nsys.stdin.read()\n"
+            f"for event in {events!r}: print(json.dumps(event))\n"
+        )
+        fake_codex.chmod(0o755)
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/3", "title": "[BugBot] Receipt", "body": "Reproduction steps", "column": "Daily", "state": "Ready for triage"}
+        with self.workday._connect() as db:
+            db.execute(
+                "INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model) VALUES ('worker-run', ?, ?, 'Daily', 'running', '2026-12-23', 'test-model')",
+                (issue["url"], issue["title"]),
+            )
+        self.workday._run("worker-run", issue, str(fake_codex), self.root, "test-model")
+        self.assertEqual(self.workday.status()["run"]["status"], "complete")
+        inbox = self.workday.decisions()
+        self.assertEqual(inbox["attention_count"], 1)
+        decision = inbox["decisions"][0]
+        self.assertEqual((decision["run_id"], decision["source"], decision["next_owner"]), ("worker-run", "worker", "user"))
+        self.assertEqual(decision["question"], result["question"])
+        self.assertEqual(decision["proposed_action"], result["next_step"])
+        self.assertEqual(decision["session_id"], "worker-session")
+        self.assertEqual(decision["evidence_links"], result["evidence_links"])
+
+        restarted = Workday(self.root / "state")
+        self.assertEqual(restarted.decisions()["decisions"][0]["id"], decision["id"])
+        restarted._finish_run("worker-run", {"status": "complete"}, issue, result)
+        self.assertEqual((restarted.decisions()["attention_count"], len(restarted.decisions()["decisions"])), (1, 1))
+
+    def test_worker_result_without_a_user_question_does_not_create_a_request(self):
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/3", "title": "[BugBot] Receipt", "body": "Details", "column": "Daily", "state": "Ready for triage"}
+        with self.workday._connect() as db:
+            db.execute("INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model) VALUES ('run', ?, ?, 'Daily', 'running', '2026-12-23', 'test-model')", (issue["url"], issue["title"]))
+        self.workday._finish_run("run", {"status": "complete"}, issue, {"next_owner": "user", "question": ""})
+        self.assertEqual(self.workday.decisions()["attention_count"], 0)
+        self.workday._finish_run("run", {"status": "failed"}, issue, {"next_owner": "user", "question": "Can you help?"})
+        self.assertEqual(self.workday.decisions()["attention_count"], 0)
 
     def test_history_finds_prior_issues_and_keeps_technical_activity_in_details(self):
         for number in range(23):
@@ -253,6 +306,7 @@ class WorkdayTest(unittest.TestCase):
         migrated = Workday(legacy_dir)
         decision = migrated.decisions()["decisions"][0]
         self.assertEqual(decision["next_owner"], "unknown")
+        self.assertEqual(decision["source"], "demo")
         self.assertEqual(decision["status"], "pending")
         responded = migrated.respond_to_decision("old", "approve_agent", issue=issue, actor="agent")["decision"]
         self.assertEqual((responded["status"], responded["chosen_owner"]), ("ready", "agent"))

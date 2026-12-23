@@ -46,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 9
+VERSION = 10
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -612,7 +612,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ("/api/workday/decision/demo", "/api/workday/decision/respond"):
             try:
                 length = int(self.headers.get("Content-Length", 0))
-                if length < 1 or length > 25000:
+                if length < 1 or length > 250000:
                     raise ValueError("Invalid decision request size")
                 body = json.loads(self.rfile.read(length))
                 if self.path.endswith("/demo"):

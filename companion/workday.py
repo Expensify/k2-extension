@@ -125,6 +125,7 @@ class Workday:
                 evidence_json TEXT NOT NULL, snapshot_digest TEXT NOT NULL,
                 status TEXT NOT NULL, response_kind TEXT, guidance TEXT,
                 next_owner TEXT NOT NULL DEFAULT 'unknown', chosen_owner TEXT,
+                source TEXT NOT NULL DEFAULT 'demo',
                 created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
                 snoozed_until TEXT, check_result TEXT
             )""")
@@ -136,6 +137,9 @@ class Workday:
                 db.execute("ALTER TABLE decisions ADD COLUMN next_owner TEXT NOT NULL DEFAULT 'unknown'")
             if "chosen_owner" not in decision_columns:
                 db.execute("ALTER TABLE decisions ADD COLUMN chosen_owner TEXT")
+            if "source" not in decision_columns:
+                db.execute("ALTER TABLE decisions ADD COLUMN source TEXT NOT NULL DEFAULT 'demo'")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS worker_decision_for_run ON decisions(run_id) WHERE source = 'worker'")
             db.execute("UPDATE runs SET status = 'interrupted', ended_at = ?, error = 'Companion restarted during this run' WHERE status = 'running'", (timestamp(),))
 
     def _activity(self, run_id, detail):
@@ -199,7 +203,7 @@ class Workday:
             or not isinstance(issue.get("state"), str)
             or not isinstance(issue.get("column"), str)
             or len(issue["title"]) > 500
-            or len(issue["body"]) > 20000
+            or len(issue["body"]) > 200000
         ):
             raise ValueError("Invalid refreshed issue snapshot")
         relevant = [issue["url"], issue["title"], issue["body"], issue["state"], issue["column"]]
@@ -273,6 +277,35 @@ class Workday:
                        (decision_id, now, "Created simulated input request from saved Workday run"))
             row = db.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()
             return {"decision": self._decision_view(db, row)}
+
+    def _finish_run(self, run_id, fields, issue, result=None):
+        """Commits the final run state and its input request together."""
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                "UPDATE runs SET " + ", ".join(f"{key} = ?" for key in fields) + " WHERE id = ?",
+                (*fields.values(), run_id),
+            )
+            if fields.get("status") != "complete" or not result or result.get("next_owner") != "user" or not result.get("question", "").strip():
+                return
+            digest = self._snapshot_digest(issue)
+            now = timestamp()
+            decision_id = str(uuid.uuid4())
+            cursor = db.execute(
+                """INSERT OR IGNORE INTO decisions (
+                    id, run_id, issue_url, title, question, proposed_action, evidence_json,
+                    snapshot_digest, status, next_owner, source, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'user', 'worker', ?, ?)""",
+                (decision_id, run_id, issue["url"], issue["title"][:500], result["question"][:500],
+                 (result.get("next_step") or "Review the investigation and answer the worker's question.")[:500],
+                 json.dumps(result.get("evidence_links", [])[:5]),
+                 digest, now, now),
+            )
+            if cursor.rowcount:
+                db.execute("INSERT INTO decision_events VALUES (?, ?, ?)",
+                           (decision_id, now, "Worker requested your input after the investigation"))
+                db.execute("INSERT INTO activity VALUES (?, ?, ?)",
+                           (run_id, now, "Waiting for your input in K2 Needs you"))
 
     def respond_to_decision(self, decision_id, choice, guidance="", issue=None, actor=None):
         choices = ("approve", "approve_agent", "revise", "user_take", "ask_clarification", "snooze", "reopen", "complete")
@@ -366,6 +399,8 @@ class Workday:
                 issue = next((item for item in queue if self._eligible(item) and item["url"] not in prior), None)
                 if not issue:
                     raise ValueError("No untried, ready BugBot issue in the queue")
+                issue = {**issue, "body": issue.get("body") if isinstance(issue.get("body"), str) else ""}
+                self._snapshot_digest(issue)
                 run_id = str(uuid.uuid4())
                 db.execute(
                     "INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model) VALUES (?, ?, ?, ?, 'running', ?, ?)",
@@ -464,8 +499,11 @@ class Workday:
             }
             if code == 0 and last_message:
                 fields["summary"] = last_message
-                fields["result_json"] = json.dumps(result_from_message(last_message))
-            self._update(run_id, **fields)
+                result = result_from_message(last_message)
+                fields["result_json"] = json.dumps(result)
+            else:
+                result = None
+            self._finish_run(run_id, fields, issue, result if code == 0 else None)
             self._activity(run_id, "Investigation finished" if code == 0 else "Investigation stopped")
         except (OSError, ValueError) as error:
             self._update(run_id, status="failed", ended_at=timestamp(), error=str(error)[:500])

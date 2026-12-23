@@ -146,6 +146,9 @@ class WorkdayNeedsYou extends React.Component {
                         {decision.title}
                     </a>
                     <span className="k2-workday-decision-status">{decision.status}</span>
+                    <span className="k2-workday-decision-status">
+                        {decision.source === 'worker' ? 'Worker request' : 'Test request'}
+                    </span>
                 </div>
                 <p>
                     <strong>Question:</strong> {decision.question}
@@ -342,8 +345,9 @@ class WorkdayNeedsYou extends React.Component {
             <section className="k2-workday-needs-you">
                 <h3>{`Needs you (${this.state.attentionCount === null ? '?' : this.state.attentionCount})`}</h3>
                 <p>
-                    Local simulation: these choices are saved with the original investigation. They
-                    do not run Codex, send messages, or execute a query.
+                    Worker questions appear here automatically. You can also create a test request
+                    from a saved run. Responses are saved, but this pilot does not resume Codex,
+                    send messages, or execute a query.
                 </p>
                 <div className="k2-workday-needs-you-controls">
                     <button

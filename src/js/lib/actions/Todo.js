@@ -11,7 +11,7 @@ import * as TodoList from '../todo/todoList';
 const PRIORITY_MAX_AGE_MS = 15 * 60 * 1000;
 
 // The oldest companion that has everything this version of K2 uses, such as the reorder command agents run
-const REQUIRED_COMPANION_VERSION = 9;
+const REQUIRED_COMPANION_VERSION = 10;
 
 /**
  * How the AI chat companion is doing: online, outdated (running, but needs updating), offline (not running), or
