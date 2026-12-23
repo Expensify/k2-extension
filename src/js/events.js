@@ -254,11 +254,12 @@ function callCompanion(path, body) {
         method: body ? 'POST' : 'GET',
         headers: {'X-K2-Todo': '1', 'Content-Type': 'application/json'},
         body: body ? JSON.stringify(body) : undefined,
-    }).then(response => {
+    }).then(async response => {
+        const result = await response.json();
         if (!response.ok) {
-            throw new Error(`Companion responded ${response.status}`);
+            throw new Error(result.error || `Companion responded ${response.status}`);
         }
-        return response.json();
+        return result;
     });
 }
 
@@ -368,6 +369,32 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
         callCompanion('/api/chats')
             .then(sendResponse)
             .catch(() => sendResponse(null));
+        return true;
+    }
+
+    if (request.action === 'workday-companion') {
+        hasPermission('companion').then(isAllowed => {
+            if (!isAllowed) {
+                sendResponse({
+                    success: false,
+                    error: 'Allow the local companion in To do Help first.',
+                });
+                return;
+            }
+            const paths = {
+                status: '/api/workday/status',
+                start: '/api/workday/start',
+                pause: '/api/workday/pause',
+            };
+            const path = paths[request.command];
+            if (!path) {
+                sendResponse({success: false, error: 'Unknown Workday command'});
+                return;
+            }
+            callCompanion(path, request.command === 'status' ? undefined : {queue: request.queue})
+                .then(result => sendResponse({success: true, ...result}))
+                .catch(error => sendResponse({success: false, error: error.message}));
+        });
         return true;
     }
 

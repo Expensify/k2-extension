@@ -3,6 +3,7 @@ import _ from 'underscore';
 import PropTypes from 'prop-types';
 import {withOnyx} from 'react-native-onyx';
 import * as Issues from '../../lib/actions/Issues';
+import * as Todo from '../../lib/actions/Todo';
 import PanelIssues, {getOrderedFilteredIssues} from '../../component/panel/PanelIssues';
 import ONYXKEYS from '../../ONYXKEYS';
 import IssuePropTypes from '../../component/list-item/IssuePropTypes';
@@ -13,7 +14,7 @@ import FilterChip from '../../component/filter-chip/FilterChip';
 import TagFilterContext from '../../component/list-item/ItemContext';
 import * as IssueTags from '../../lib/issueTags';
 import extractQuotedTitleTerms from '../../lib/extractQuotedTitleTerms';
-import describeWorkdayIssue from '../../lib/workdayPreview';
+import * as WorkdayPreview from '../../lib/workdayPreview';
 
 const propTypes = {
     /** The number of milliseconds to refresh the data */
@@ -89,9 +90,14 @@ class ListIssuesAssigned extends React.Component {
             showWorkdayPreview: false,
             workdayCheckedAt: null,
             workdayError: null,
+            workdayStatus: null,
+            workdayBusy: false,
         };
         this.fetch = this.fetch.bind(this);
         this.previewWorkday = this.previewWorkday.bind(this);
+        this.pollWorkday = this.pollWorkday.bind(this);
+        this.startWorkday = this.startWorkday.bind(this);
+        this.pauseWorkday = this.pauseWorkday.bind(this);
         this.toggleHeldFilter = this.toggleHeldFilter.bind(this);
         this.toggleUnderReviewFilter = this.toggleUnderReviewFilter.bind(this);
         this.toggleOwnedBySomeoneElseFilter = this.toggleOwnedBySomeoneElseFilter.bind(this);
@@ -106,16 +112,23 @@ class ListIssuesAssigned extends React.Component {
 
     componentDidMount() {
         this.fetch();
-
-        if (this.props.pollInterval && !this.interval) {
-            this.interval = setInterval(this.fetch, this.props.pollInterval);
+        this.workdayInterval = setInterval(() => {
+            if (!this.state.showWorkdayPreview) {
+                return;
+            }
+            this.pollWorkday();
+        }, 5000);
+        if (!this.props.pollInterval || this.interval) {
+            return;
         }
+        this.interval = setInterval(this.fetch, this.props.pollInterval);
     }
 
     componentWillUnmount() {
         if (this.interval) {
             clearInterval(this.interval);
         }
+        clearInterval(this.workdayInterval);
 
         // Cancel any pending debounced search
         this.applyDebouncedSearchFilter.cancel();
@@ -178,10 +191,88 @@ class ListIssuesAssigned extends React.Component {
 
     previewWorkday() {
         this.setState({showWorkdayPreview: true, workdayCheckedAt: null, workdayError: null});
+        this.pollWorkday();
         Issues.getAllAssigned(true).then(
-            () => this.setState({workdayCheckedAt: new Date(), workdayError: null}),
+            issues => {
+                if (!issues) {
+                    this.setState({workdayError: 'Could not refresh assigned issues. Try again.'});
+                    return;
+                }
+                this.setState({workdayCheckedAt: new Date(), workdayError: null});
+            },
             () => this.setState({workdayError: 'Could not refresh assigned issues. Try again.'}),
         );
+    }
+
+    buildWorkdayRows(issues) {
+        return WorkdayPreview.getWorkdayRows(
+            _.map(
+                [
+                    {name: 'Daily', priorities: this.props.dailyPriorities},
+                    {name: 'Weekly', priorities: this.props.weeklyPriorities},
+                    {name: 'Monthly', priorities: this.props.monthlyPriorities},
+                ],
+                column => ({
+                    name: column.name,
+                    issues: getOrderedFilteredIssues({
+                        issues: _.filter(issues || {}, issue =>
+                            _.some(issue.labels, label => label.name === column.name),
+                        ),
+                        priorities: column.priorities || {},
+                    }),
+                }),
+            ),
+        );
+    }
+
+    pollWorkday() {
+        Todo.workdayRequest('status').then(response => {
+            if (response.success) {
+                this.setState({workdayStatus: response, workdayError: null});
+            } else {
+                this.setState({workdayError: response.error});
+            }
+        });
+    }
+
+    startWorkday() {
+        this.setState({workdayBusy: true, workdayError: null});
+        Issues.getAllAssigned(true)
+            .then(issues => {
+                if (!issues) {
+                    throw new Error('Could not refresh assigned issues. No worker started.');
+                }
+                const rows = this.buildWorkdayRows(issues);
+                this.setState({workdayCheckedAt: new Date()});
+                return Todo.workdayRequest(
+                    'start',
+                    _.map(rows, row => ({
+                        url: row.issue.url,
+                        title: row.issue.title,
+                        body: row.issue.body,
+                        column: row.column,
+                        state: row.state,
+                    })),
+                );
+            })
+            .then(response => {
+                if (!response.success) {
+                    throw new Error(response.error);
+                }
+                this.setState({workdayStatus: response});
+            })
+            .catch(error => this.setState({workdayError: error.message}))
+            .finally(() => this.setState({workdayBusy: false}));
+    }
+
+    pauseWorkday() {
+        Todo.workdayRequest('pause').then(response => {
+            if (response.success) {
+                this.setState({workdayStatus: response});
+            } else {
+                this.setState({workdayError: response.error});
+            }
+        });
     }
 
     /**
@@ -343,35 +434,7 @@ class ListIssuesAssigned extends React.Component {
     }
 
     render() {
-        const workdayColumns = [
-            {name: 'Daily', priorities: this.props.dailyPriorities},
-            {name: 'Weekly', priorities: this.props.weeklyPriorities},
-            {name: 'Monthly', priorities: this.props.monthlyPriorities},
-        ];
-        const seenWorkdayIssues = new Set();
-        const workdayRows = _.flatten(
-            _.map(workdayColumns, column => {
-                const columnIssues = _.filter(this.props.issues || {}, issue =>
-                    _.some(issue.labels, label => label.name === column.name),
-                );
-                return _.filter(
-                    _.map(
-                        getOrderedFilteredIssues({
-                            issues: columnIssues,
-                            priorities: column.priorities || {},
-                        }),
-                        issue => ({issue, column: column.name, ...describeWorkdayIssue(issue)}),
-                    ),
-                    row => {
-                        if (seenWorkdayIssues.has(row.issue.url)) {
-                            return false;
-                        }
-                        seenWorkdayIssues.add(row.issue.url);
-                        return true;
-                    },
-                );
-            }),
-        );
+        const workdayRows = this.buildWorkdayRows(this.props.issues);
         const nextWorkdayIssue = _.find(workdayRows, row => row.actionable);
         const unprioritizedCount = _.filter(
             this.props.issues || {},
@@ -404,6 +467,7 @@ class ListIssuesAssigned extends React.Component {
         );
 
         const {activeTags} = this.state.tagFilter;
+        const workdayRun = this.state.workdayStatus && this.state.workdayStatus.run;
         const shownCount = _.reduce(
             [hourlyIssues, dailyIssues, weeklyIssues, monthlyIssues, issuesNoLabel],
             (total, list) => total + _.size(list),
@@ -486,6 +550,35 @@ class ListIssuesAssigned extends React.Component {
                         </button>
                         {this.state.showWorkdayPreview && (
                             <div className="k2-workday-preview-content">
+                                <div className="k2-workday-controls">
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        disabled={
+                                            this.state.workdayBusy ||
+                                            (workdayRun && workdayRun.status === 'running')
+                                        }
+                                        onClick={this.startWorkday}
+                                    >
+                                        Start workday
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        onClick={this.pauseWorkday}
+                                    >
+                                        Pause
+                                    </button>
+                                    <small>
+                                        One read-only BugBot investigation per start, capped at 10
+                                        minutes or 30 commands. Pause stops new starts; the active
+                                        investigation finishes.
+                                    </small>
+                                    {this.state.workdayStatus &&
+                                        this.state.workdayStatus.paused && (
+                                            <span>Paused after the current issue</span>
+                                        )}
+                                </div>
                                 <div className="k2-workday-preview-heading">
                                     <strong>Workday queue</strong>
                                     {this.state.workdayCheckedAt && (
@@ -494,6 +587,28 @@ class ListIssuesAssigned extends React.Component {
                                 </div>
                                 {this.state.workdayError && (
                                     <p role="alert">{this.state.workdayError}</p>
+                                )}
+                                {workdayRun && (
+                                    <div className="k2-workday-run">
+                                        <strong>{workdayRun.title}</strong>
+                                        <span>{workdayRun.status}</span>
+                                        <span>{`Requested model: ${workdayRun.model}`}</span>
+                                        <span>{`Tokens: ${workdayRun.input_tokens ?? 'pending'} input, ${workdayRun.cached_input_tokens ?? 'pending'} cached, ${workdayRun.output_tokens ?? 'pending'} output`}</span>
+                                        {workdayRun.session_id && (
+                                            <a href={`codex://threads/${workdayRun.session_id}`}>
+                                                Open Codex session
+                                            </a>
+                                        )}
+                                        {workdayRun.error && <p role="alert">{workdayRun.error}</p>}
+                                        {workdayRun.summary && <p>{workdayRun.summary}</p>}
+                                        <ol>
+                                            {_.map(workdayRun.activity, event => (
+                                                <li key={`${event.at}-${event.detail}`}>
+                                                    {`${event.at}: ${event.detail}`}
+                                                </li>
+                                            ))}
+                                        </ol>
+                                    </div>
                                 )}
                                 <p>
                                     {nextWorkdayIssue

@@ -34,6 +34,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from workday import Workday
+
 STATE_DIR = Path(os.environ.get("K2_TODO_DIR", Path.home() / ".k2-todo"))
 PORT = int(os.environ.get("K2_TODO_PORT", "4767"))
 MAX_EVENTS = 1000
@@ -44,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 4
+VERSION = 5
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -57,6 +59,14 @@ MAX_SUBAGENT_HOURS = 3
 GITHUB = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+)/(pull|issues)/(\d+)[^\s<>\"')\]]*", re.I)
 HEADING = re.compile(r"#{1,6}\s")
 SLACK = re.compile(r"https://[\w.-]+\.slack\.com/archives/([A-Z0-9]+)/p(\d{16})[^\s<>\"')\]]*", re.I)
+WORKDAY = None
+
+
+def get_workday():
+    global WORKDAY
+    if WORKDAY is None or WORKDAY.state_dir != STATE_DIR:
+        WORKDAY = Workday(STATE_DIR)
+    return WORKDAY
 
 
 def now_iso():
@@ -550,6 +560,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.reply(403, {"error": "forbidden"})
         url = urlparse(self.path)
+        if url.path == "/api/workday/status":
+            return self.reply(200, get_workday().status())
         if url.path == "/api/chats":
             return self.reply(200, {"chats": recent_chats(), "version": VERSION})
         if url.path != "/api/events":
@@ -565,9 +577,19 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.reply(403, {"error": "forbidden"})
         if self.path == "/api/shutdown":
+            if WORKDAY is not None:
+                WORKDAY.shutdown()
             self.reply(200, {"ok": True})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return None
+        if self.path == "/api/workday/pause":
+            return self.reply(200, get_workday().pause())
+        if self.path == "/api/workday/start":
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                return self.reply(200, get_workday().start(body["queue"]))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
         if self.path != "/api/list":
             return self.reply(404, {"error": "not found"})
         try:
@@ -633,6 +655,7 @@ def reorder(layout):
 
 
 OPENCODE_PLUGIN = Path(__file__).with_name("opencode-plugin.js")
+WORKDAY_MODULE = Path(__file__).with_name("workday.py")
 
 
 def install():
@@ -641,6 +664,8 @@ def install():
     script = STATE_DIR / "k2_todo.py"
     if Path(__file__).resolve() != script.resolve():
         shutil.copy(Path(__file__), script)
+    if WORKDAY_MODULE.resolve() != (STATE_DIR / "workday.py").resolve():
+        shutil.copy(WORKDAY_MODULE, STATE_DIR / "workday.py")
     claude_events = {
         "UserPromptSubmit": None, "Stop": None, "StopFailure": None, "SessionEnd": None, "Notification": None,
         "PreToolUse": "AskUserQuestion", "PostToolUse": "AskUserQuestion", "SubagentStart": None, "SubagentStop": None,

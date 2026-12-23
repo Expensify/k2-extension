@@ -65,6 +65,28 @@ optional, so K2 updates don't need everyone's approval.
 
 Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 
+## Workday pilot
+
+The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
+`python3 companion/k2_todo.py install` from this checkout to install companion version 5 and restart it. Open
+**Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
+the first ready `[BugBot]` issue in Daily, Weekly, then Monthly order. The title match is case insensitive.
+Held, under-review, and other-owned issues remain in the preview but do not start. A second click while a run
+is active returns the same run. An issue already started today is not started again after a restart.
+
+The worker runs the official Codex CLI with the `$investigate-bugbot-issue` skill in read-only mode. The default
+requested model is `gpt-6-luna` at low reasoning effort. Set `K2_WORKDAY_MODEL` when starting the companion to
+select another model, and `K2_WORKDAY_ROOT` to select the checkout Codex should inspect. The default root is
+`~/Expensidev`. One run is capped at 10 minutes or 30 started commands. **Pause** prevents new starts; it lets
+the current investigation finish. The dashboard shows recent activity, the Codex session link, and reported
+input, cached input, and output tokens. These are usage counts, not actual charges. If Codex does not report
+usage, the dashboard shows it as pending. The local run history is in `~/.k2-todo/workday.sqlite`; raw Codex
+events are in `~/.k2-todo/workday-traces`.
+
+This pilot does not automatically dispatch the next issue. It tests one bounded investigation and recovery
+before adding continuous dispatch or more workers. If the companion restarts during a run, K2 marks it
+interrupted and does not silently start it again.
+
 ## Tests
 
 ```bash

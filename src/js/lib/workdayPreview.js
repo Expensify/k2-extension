@@ -26,4 +26,27 @@ function describeIssue(issue) {
     };
 }
 
+function getWorkdayRows(columns) {
+    const seen = new Set();
+    return _.flatten(
+        _.map(columns, column =>
+            _.filter(
+                _.map(column.issues, issue => ({
+                    issue,
+                    column: column.name,
+                    ...describeIssue(issue),
+                })),
+                row => {
+                    if (seen.has(row.issue.url)) {
+                        return false;
+                    }
+                    seen.add(row.issue.url);
+                    return true;
+                },
+            ),
+        ),
+    );
+}
+
 export default describeIssue;
+export {getWorkdayRows};
