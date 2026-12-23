@@ -407,7 +407,7 @@ function getGitHubShortName(url) {
 }
 
 /**
- * Escapes text and turns Markdown links and bare URLs in it into links, naming bare GitHub links like App#123
+ * Escapes text and turns Markdown links and bare URLs in it into links
  *
  * @param {String} text
  * @returns {String}
@@ -417,7 +417,7 @@ function linkify(text) {
     let position = 0;
     _.each([...text.matchAll(LINK_TEXT)], match => {
         const url = match[2] || match[0].replace(/[.,;:!?)\]]+$/, '');
-        const name = match[1] ? match[1].replace(/\\(.)/g, '$1') : getGitHubShortName(url) || url;
+        const name = match[1] ? match[1].replace(/\\(.)/g, '$1') : url;
         html += escapeHTML(text.slice(position, match.index));
         html += `<a href="${escapeHTML(url)}">${escapeHTML(name)}</a>`;
         position = match.index + (match[2] ? match[0].length : url.length);
@@ -941,7 +941,7 @@ function addAllToPlan(items, entries) {
         if (findItemWithLink(next, url)) {
             return;
         }
-        const html = `<a href="${escapeHTML(url)}">${escapeHTML(getGitHubShortName(url) || url)}</a> ${escapeHTML(title)}`;
+        const html = `<a href="${escapeHTML(url)}">${escapeHTML(title || url)}</a>`;
         const toDo = next.slice(0, getDoneStart(next));
         const issue = _.find(_.map(issueURLs, issueURL => findItemWithLink(toDo, issueURL)));
         if (issue) {
@@ -975,12 +975,14 @@ function addAllToPlan(items, entries) {
  * @param {String} [link.url]
  * @param {String} [link.itemID] The task to link the chat on, in place of a URL
  * @param {String} [link.title]
+ * @param {String} [link.urlTitle] The URL's own title, such as its GitHub title, to link it by without a
+ *     title, or after a title that only links other URLs
  * @param {Object} [link.chat]
  * @param {String} [link.status]
  * @param {String} [link.statusAt]
  * @returns {Object[]}
  */
-function addLink(items, {url, itemID, title, chat, status, statusAt}) {
+function addLink(items, {url, itemID, title, urlTitle, chat, status, statusAt}) {
     const next = cloneItems(items);
     if (!itemID && !/^https?:/i.test(url)) {
         return next;
@@ -1004,11 +1006,17 @@ function addLink(items, {url, itemID, title, chat, status, statusAt}) {
         return next;
     }
 
-    const parent = createItem(
-        `<a href="${escapeHTML(url)}">${escapeHTML(title || getGitHubShortName(url) || url)}</a>`,
-        0,
-        chat && !status ? [chat] : [],
-    );
+    // A title can link its task in Markdown, like "Unhold [Fix the export](url)". The task is found again by its
+    // link, so a title that only links other URLs gets a link to the URL at its end.
+    const titleHTML = title ? linkify(title) : '';
+    const urlHTML = `<a href="${escapeHTML(url)}">${escapeHTML(urlTitle || url)}</a>`;
+    let html = title ? `<a href="${escapeHTML(url)}">${escapeHTML(title)}</a>` : urlHTML;
+    if (findItemWithLink([{html: titleHTML}], url)) {
+        html = titleHTML;
+    } else if (titleHTML.includes('<a ')) {
+        html = `${titleHTML} (${urlHTML})`;
+    }
+    const parent = createItem(html, 0, chat && !status ? [chat] : []);
     next.unshift(parent);
     return chat && status
         ? setChatStatus(next, chat.session, status, statusAt, parent.id, chat)
