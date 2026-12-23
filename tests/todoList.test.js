@@ -744,8 +744,13 @@ describe('AI chat links', () => {
             title: 'Check https://github.com/Expensify/App/pull/3 on prod',
             urlTitle: 'unused',
         });
+        items = TodoList.addLink(items, {
+            url: 'https://github.com/Expensify/App/pull/4',
+            urlTitle: 'Revert https://github.com/Expensify/App/pull/5',
+        });
 
         assert.deepStrictEqual(_.pluck(items, 'html'), [
+            '<a href="https://github.com/Expensify/App/pull/4">Revert https://github.com/Expensify/App/pull/5</a>',
             'Check <a href="https://github.com/Expensify/App/pull/3">https://github.com/Expensify/App/pull/3</a> on prod',
             `Review <a href="${auth}">Add the job</a> (<a href="https://github.com/Expensify/App/pull/2">https://github.com/Expensify/App/pull/2</a>)`,
             `Review <a href="${auth}">Add the job</a> (<a href="https://github.com/Expensify/App/pull/1">Use the &lt;new&gt; job</a>)`,
@@ -758,7 +763,7 @@ describe('AI chat links', () => {
             url: 'https://github.com/Expensify/App/pull/1',
             title: 'unused',
         });
-        assert.strictEqual(items.length, 4);
+        assert.strictEqual(items.length, 5);
     });
 
     test('a chat matched to a task without a link', () => {

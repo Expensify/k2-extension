@@ -975,8 +975,8 @@ function addAllToPlan(items, entries) {
  * @param {String} [link.url]
  * @param {String} [link.itemID] The task to link the chat on, in place of a URL
  * @param {String} [link.title]
- * @param {String} [link.urlTitle] The URL's own title, such as its GitHub title, to link it by after a title
- *     that only links other URLs
+ * @param {String} [link.urlTitle] The URL's own title, such as its GitHub title, to link it by without a
+ *     title, or after a title that only links other URLs
  * @param {Object} [link.chat]
  * @param {String} [link.status]
  * @param {String} [link.statusAt]
@@ -1010,7 +1010,7 @@ function addLink(items, {url, itemID, title, urlTitle, chat, status, statusAt}) 
     // link, so a title that only links other URLs gets a link to the URL at its end.
     const titleHTML = title ? linkify(title) : '';
     const urlHTML = `<a href="${escapeHTML(url)}">${escapeHTML(urlTitle || url)}</a>`;
-    let html = `<a href="${escapeHTML(url)}">${escapeHTML(title || url)}</a>`;
+    let html = title ? `<a href="${escapeHTML(url)}">${escapeHTML(title)}</a>` : urlHTML;
     if (findItemWithLink([{html: titleHTML}], url)) {
         html = titleHTML;
     } else if (titleHTML.includes('<a ')) {

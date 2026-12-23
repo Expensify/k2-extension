@@ -256,8 +256,8 @@ def update_session(session, **fields):
 
 def link_chat(url, title, session, client, cwd, status=None, status_at=None, item_id=None, url_title=None):
     """Adds the link to the top of the K2 list, with the chat linked on it when there is a session. With item_id,
-    links the chat on that task instead, and title is the task's text. url_title names the URL after a title that
-    only links other URLs."""
+    links the chat on that task instead, and title is the task's text. url_title is the URL's own title, which K2
+    shows as plain text without a title, and after a title that only links other URLs."""
     now = datetime.datetime.now()
     event = {"type": "link", "itemID": item_id} if item_id else {"type": "link", "url": url, "title": title}
     if url_title:
@@ -266,7 +266,7 @@ def link_chat(url, title, session, client, cwd, status=None, status_at=None, ite
         event.update({"session": session, "client": client, "cwd": cwd, "time": f"{now:%H:%M}"})
         if status:
             event.update({"status": status, "statusAt": status_at or now_iso()})
-        saved = update_session(session, linked=True, seen=True, task=title, status=status, client=client, cwd=cwd)
+        saved = update_session(session, linked=True, seen=True, task=title or url_title, status=status, client=client, cwd=cwd)
         event.update(chat_fields(saved))
     append_event(event)
 
@@ -452,7 +452,9 @@ def handle_prompt(session, client, cwd, prompt, in_background=True, transcript=N
         if url or task_id:
             ensure_server()
             if url:
-                link_chat(url, github_title(url) or title, session, client, cwd, status, prompt_at)
+                url_title = github_title(url)
+                link_chat(url, None if url_title else title, session, client, cwd, status, prompt_at,
+                          url_title=url_title)
             else:
                 link_chat(None, dict(tasks)[task_id], session, client, cwd, status, prompt_at, item_id=task_id)
             # A short turn may already have ended, and then this older time leaves "ready" alone.
@@ -724,9 +726,13 @@ def main():
     elif args.command == "add":
         client = CLAUDE_CLIENTS.get(os.environ.get("CLAUDE_CODE_ENTRYPOINT", ""), "claude")
         ensure_server()
-        url_title = github_title(args.url)
-        link_chat(args.url, args.title or url_title, args.session, client, os.getcwd(), args.status,
-                  url_title=url_title)
+        # K2 only names the URL by its GitHub title without a title, or when the title only links other URLs.
+        # Fetching it waits on gh, so it is skipped otherwise.
+        url_title = None
+        url, linked = GITHUB.match(args.url), [m.group(1, 2, 4) for m in GITHUB.finditer(args.title or "")]
+        if not args.title or (url and "http" in args.title and url.group(1, 2, 4) not in linked):
+            url_title = github_title(args.url)
+        link_chat(args.url, args.title, args.session, client, os.getcwd(), args.status, url_title=url_title)
         print(f"Added {args.url} to the K2 to-do list")
     elif args.command == "show":
         show()
