@@ -99,6 +99,13 @@ class ListIssuesAssigned extends React.Component {
             workdayNeedsPermission: false,
             workdayStatus: null,
             workdayBusy: false,
+            workdayBudget: null,
+            workdayBudgetError: null,
+            workdayBudgetBusy: false,
+            workdayBudgetDirty: false,
+            workdayDailyInput: '',
+            workdayReservationInput: '',
+            workdayRepository: '',
         };
         this.needsYouRequestID = 0;
         this.fetch = this.fetch.bind(this);
@@ -106,6 +113,8 @@ class ListIssuesAssigned extends React.Component {
         this.getWorkdayIssueSnapshot = this.getWorkdayIssueSnapshot.bind(this);
         this.pollNeedsYouCount = this.pollNeedsYouCount.bind(this);
         this.pollWorkday = this.pollWorkday.bind(this);
+        this.pollWorkdayBudget = this.pollWorkdayBudget.bind(this);
+        this.saveWorkdayBudget = this.saveWorkdayBudget.bind(this);
         this.startWorkday = this.startWorkday.bind(this);
         this.pauseWorkday = this.pauseWorkday.bind(this);
         this.toggleHeldFilter = this.toggleHeldFilter.bind(this);
@@ -133,6 +142,9 @@ class ListIssuesAssigned extends React.Component {
                 return;
             }
             this.pollWorkday();
+            if (this.state.showWorkdayPreview) {
+                this.pollWorkdayBudget();
+            }
         }, 5000);
         if (!this.props.pollInterval || this.interval) {
             return;
@@ -219,6 +231,7 @@ class ListIssuesAssigned extends React.Component {
             workdayError: null,
         });
         this.pollWorkday();
+        this.pollWorkdayBudget();
         Issues.getAllAssigned(true).then(
             issues => {
                 if (!issues) {
@@ -302,6 +315,47 @@ class ListIssuesAssigned extends React.Component {
         });
     }
 
+    pollWorkdayBudget() {
+        Todo.workdayRequest('budget').then(response => {
+            if (!response.success) {
+                this.setState({workdayBudgetError: response.error});
+                return;
+            }
+            this.setState(prevState => ({
+                workdayBudget: response,
+                workdayBudgetError: null,
+                workdayDailyInput: prevState.workdayBudgetDirty
+                    ? prevState.workdayDailyInput
+                    : String(response.daily_limit),
+                workdayReservationInput: prevState.workdayBudgetDirty
+                    ? prevState.workdayReservationInput
+                    : String(response.run_reservation),
+            }));
+        });
+    }
+
+    saveWorkdayBudget(event) {
+        event.preventDefault();
+        this.setState({workdayBudgetBusy: true, workdayBudgetError: null});
+        Todo.workdayRequest('save-budget', {
+            daily_limit: Number(this.state.workdayDailyInput),
+            run_reservation: Number(this.state.workdayReservationInput),
+        })
+            .then(response => {
+                if (!response.success) {
+                    throw new Error(response.error);
+                }
+                this.setState({
+                    workdayBudget: response,
+                    workdayBudgetDirty: false,
+                    workdayDailyInput: String(response.daily_limit),
+                    workdayReservationInput: String(response.run_reservation),
+                });
+            })
+            .catch(error => this.setState({workdayBudgetError: error.message}))
+            .finally(() => this.setState({workdayBudgetBusy: false}));
+    }
+
     startWorkday() {
         this.setState({workdayBusy: true, workdayError: null});
         Issues.getAllAssigned(true)
@@ -311,16 +365,16 @@ class ListIssuesAssigned extends React.Component {
                 }
                 const rows = this.buildWorkdayRows(issues);
                 this.setState({workdayCheckedAt: new Date()});
-                return Todo.workdayRequest(
-                    'start',
-                    _.map(rows, row => ({
+                return Todo.workdayRequest('start', {
+                    repository: this.state.workdayRepository.trim() || null,
+                    queue: _.map(rows, row => ({
                         url: row.issue.url,
                         title: row.issue.title,
                         body: row.issue.body,
                         column: row.column,
                         state: row.state,
                     })),
-                );
+                });
             })
             .then(response => {
                 if (!response.success) {
@@ -328,6 +382,7 @@ class ListIssuesAssigned extends React.Component {
                     throw new Error(response.error);
                 }
                 this.setState({workdayStatus: response, workdayNeedsPermission: false});
+                this.pollWorkdayBudget();
             })
             .catch(error => this.setState({workdayError: error.message}))
             .finally(() => this.setState({workdayBusy: false}));
@@ -507,6 +562,10 @@ class ListIssuesAssigned extends React.Component {
     render() {
         const workdayRows = this.buildWorkdayRows(this.props.issues);
         const nextWorkdayIssue = _.find(workdayRows, row => row.actionable);
+        const nextBugbotIssue = _.find(
+            workdayRows,
+            row => row.actionable && /\[bugbot\]/i.test(row.issue.title),
+        );
         const unprioritizedCount = _.filter(
             this.props.issues || {},
             issue =>
@@ -667,12 +726,115 @@ class ListIssuesAssigned extends React.Component {
                         </button>
                         {this.state.showWorkdayPreview && (
                             <div className="k2-workday-preview-content">
+                                <div className="k2-workday-budget">
+                                    <strong>Workday token allowance</strong>
+                                    {this.state.workdayBudget && (
+                                        <span>{` ${this.state.workdayBudget.counted_tokens.toLocaleString()} / ${this.state.workdayBudget.daily_limit.toLocaleString()} counted today; ${this.state.workdayBudget.remaining_tokens.toLocaleString()} remaining`}</span>
+                                    )}
+                                    <form onSubmit={this.saveWorkdayBudget}>
+                                        <label>
+                                            Daily allowance
+                                            <input
+                                                type="number"
+                                                min="100000"
+                                                max="20000000"
+                                                step="1000"
+                                                value={this.state.workdayDailyInput}
+                                                onChange={event =>
+                                                    this.setState({
+                                                        workdayDailyInput: event.target.value,
+                                                        workdayBudgetDirty: true,
+                                                    })
+                                                }
+                                            />
+                                        </label>
+                                        <label>
+                                            Reserve per start
+                                            <input
+                                                type="number"
+                                                min="50000"
+                                                step="1000"
+                                                value={this.state.workdayReservationInput}
+                                                onChange={event =>
+                                                    this.setState({
+                                                        workdayReservationInput: event.target.value,
+                                                        workdayBudgetDirty: true,
+                                                    })
+                                                }
+                                            />
+                                        </label>
+                                        <button
+                                            type="submit"
+                                            className="btn btn-sm"
+                                            disabled={
+                                                this.state.workdayBudgetBusy ||
+                                                !this.state.workdayBudgetDirty
+                                            }
+                                        >
+                                            Save allowance
+                                        </button>
+                                    </form>
+                                    {this.state.workdayBudgetError && (
+                                        <p role="alert">{this.state.workdayBudgetError}</p>
+                                    )}
+                                    <small>
+                                        Tokens are counted from Codex usage reports. A reservation
+                                        blocks new starts when the daily allowance is full; an
+                                        active run can exceed its reservation.
+                                    </small>
+                                    {this.state.workdayBudget &&
+                                        this.state.workdayBudget.issues.length > 0 && (
+                                            <details>
+                                                <summary>Usage by issue today</summary>
+                                                <ul>
+                                                    {_.map(
+                                                        this.state.workdayBudget.issues,
+                                                        issue => (
+                                                            <li key={issue.issue_url}>
+                                                                <a
+                                                                    href={issue.issue_url}
+                                                                    target="_blank"
+                                                                    rel="noopener noreferrer"
+                                                                >
+                                                                    {issue.title}
+                                                                </a>
+                                                                {` — ${issue.reported_tokens.toLocaleString()} reported, ${issue.counted_tokens.toLocaleString()} counted`}
+                                                            </li>
+                                                        ),
+                                                    )}
+                                                </ul>
+                                            </details>
+                                        )}
+                                </div>
+                                <div className="k2-workday-checkout">
+                                    <label htmlFor="k2-workday-repository">
+                                        Checkout for next BugBot investigation
+                                    </label>
+                                    <input
+                                        id="k2-workday-repository"
+                                        type="text"
+                                        placeholder="App or Auth"
+                                        value={this.state.workdayRepository}
+                                        onChange={event =>
+                                            this.setState({workdayRepository: event.target.value})
+                                        }
+                                    />
+                                    <small>
+                                        Leave blank to infer one repository from the issue body.
+                                        Enter a local checkout name if the issue has no clear link.
+                                    </small>
+                                    {nextBugbotIssue && (
+                                        <small>{`Next eligible BugBot: ${nextBugbotIssue.issue.title}`}</small>
+                                    )}
+                                </div>
                                 <div className="k2-workday-controls">
                                     <button
                                         type="button"
                                         className="btn btn-sm"
                                         disabled={
                                             this.state.workdayBusy ||
+                                            !this.state.workdayBudget ||
+                                            !this.state.workdayBudget.can_start ||
                                             (workdayRun && workdayRun.status === 'running')
                                         }
                                         onClick={this.startWorkday}

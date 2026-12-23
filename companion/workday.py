@@ -18,6 +18,9 @@ BUGBOT = re.compile(r"\[bugbot\]", re.I)
 MAX_SECONDS = 600
 MAX_COMMANDS = 30
 HISTORY_PAGE_SIZE = 20
+DEFAULT_DAILY_TOKENS = 1_000_000
+DEFAULT_RUN_RESERVATION = 500_000
+MAX_DAILY_TOKENS = 20_000_000
 
 RESULT_SCHEMA = {
     "type": "object",
@@ -37,6 +40,11 @@ RESULT_SCHEMA = {
 
 def timestamp():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def local_day_start():
+    local_now = datetime.datetime.now().astimezone()
+    return local_now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
 def compact_legacy_text(value):
@@ -118,6 +126,10 @@ class Workday:
             columns = {row[1] for row in db.execute("PRAGMA table_info(runs)")}
             if "result_json" not in columns:
                 db.execute("ALTER TABLE runs ADD COLUMN result_json TEXT")
+            if "reserved_tokens" not in columns:
+                db.execute("ALTER TABLE runs ADD COLUMN reserved_tokens INTEGER")
+            if "checkout_name" not in columns:
+                db.execute("ALTER TABLE runs ADD COLUMN checkout_name TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS runs_issue_url ON runs(issue_url)")
             db.execute("""CREATE TABLE IF NOT EXISTS decisions (
                 id TEXT PRIMARY KEY, run_id TEXT NOT NULL, issue_url TEXT NOT NULL,
@@ -156,10 +168,78 @@ class Workday:
     def status(self):
         with self._connect() as db:
             paused = db.execute("SELECT value FROM settings WHERE key = 'paused'").fetchone()
-            run = db.execute("SELECT * FROM runs ORDER BY started_at DESC LIMIT 1").fetchone()
+            run = db.execute("SELECT * FROM runs ORDER BY rowid DESC LIMIT 1").fetchone()
             if not run:
                 return {"run": None, "paused": bool(paused and paused[0] == "1")}
             return {"run": self._view_run(db, run, include_activity=True), "paused": bool(paused and paused[0] == "1")}
+
+    @staticmethod
+    def _budget(db):
+        settings = {row["key"]: row["value"] for row in db.execute(
+            "SELECT key, value FROM settings WHERE key IN ('daily_token_limit', 'run_token_reservation')"
+        )}
+        daily_limit = int(settings.get("daily_token_limit", DEFAULT_DAILY_TOKENS))
+        run_reservation = int(settings.get("run_token_reservation", DEFAULT_RUN_RESERVATION))
+        rows = db.execute(
+            """SELECT id, issue_url, title, model, status, started_at, input_tokens,
+                      cached_input_tokens, output_tokens, reserved_tokens, checkout_name
+               FROM runs WHERE started_at >= ? ORDER BY rowid DESC""",
+            (local_day_start(),),
+        ).fetchall()
+        runs = []
+        counted_tokens = 0
+        reported_tokens = 0
+        incomplete_runs = 0
+        issues = {}
+        for row in rows:
+            run = dict(row)
+            reported = (run["input_tokens"] or 0) + (run["output_tokens"] or 0)
+            incomplete = run["input_tokens"] is None or run["output_tokens"] is None
+            reservation = run["reserved_tokens"] or run_reservation
+            counted = max(reported, reservation) if incomplete or run["status"] == "running" else reported
+            run["reported_tokens"] = reported
+            run["counted_tokens"] = counted
+            run["usage_complete"] = not incomplete
+            counted_tokens += counted
+            reported_tokens += reported
+            incomplete_runs += int(incomplete)
+            runs.append(run)
+            issue = issues.setdefault(run["issue_url"], {
+                "issue_url": run["issue_url"], "title": run["title"], "reported_tokens": 0,
+                "counted_tokens": 0, "runs": 0,
+            })
+            issue["reported_tokens"] += reported
+            issue["counted_tokens"] += counted
+            issue["runs"] += 1
+        return {
+            "daily_limit": daily_limit,
+            "run_reservation": run_reservation,
+            "reported_tokens": reported_tokens,
+            "counted_tokens": counted_tokens,
+            "remaining_tokens": max(0, daily_limit - counted_tokens),
+            "can_start": counted_tokens + run_reservation <= daily_limit,
+            "over_limit": counted_tokens > daily_limit,
+            "incomplete_runs": incomplete_runs,
+            "issues": list(issues.values()),
+            "runs": runs,
+        }
+
+    def budget(self):
+        with self._connect() as db:
+            return self._budget(db)
+
+    def set_budget(self, daily_limit, run_reservation):
+        if (
+            type(daily_limit) is not int or type(run_reservation) is not int
+            or not 100_000 <= daily_limit <= MAX_DAILY_TOKENS
+            or not 50_000 <= run_reservation <= daily_limit
+        ):
+            raise ValueError("Daily allowance must be 100,000–20,000,000 tokens; reservation must be 50,000–daily allowance")
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('daily_token_limit', ?)", (str(daily_limit),))
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('run_token_reservation', ?)", (str(run_reservation),))
+            return self._budget(db)
 
     def _view_run(self, db, row, include_activity=False):
         run = dict(row)
@@ -378,7 +458,30 @@ class Workday:
         if self._process and self._process.poll() is None:
             self._process.kill()
 
-    def start(self, queue):
+    @staticmethod
+    def _select_checkout(root, issue, repository=None):
+        root = root.resolve()
+        if repository is not None and (not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", repository)):
+            raise ValueError("Repository must be a local checkout name, such as App or Auth")
+        if (root / ".git").exists():
+            if repository and repository.lower() != root.name.lower():
+                raise ValueError(f"Workday root is already the {root.name} checkout")
+            return root
+        references = set(re.findall(
+            r"https://github\.com/Expensify/([A-Za-z0-9._-]+)/(?:commit|pull|issues|blob|tree)/",
+            issue.get("body", ""), re.I,
+        ))
+        names = [repository] if repository else list(references)
+        candidates = []
+        for name in names:
+            candidate = (root / name).resolve()
+            if candidate.parent == root and candidate.is_dir() and (candidate / ".git").exists():
+                candidates.append(candidate)
+        if len(candidates) != 1:
+            raise ValueError("Choose one local repository for this BugBot issue before starting Workday")
+        return candidates[0]
+
+    def start(self, queue, repository=None):
         if not isinstance(queue, list) or len(queue) > 500:
             raise ValueError("queue must be a list of at most 500 issues")
         codex = shutil.which("codex")
@@ -394,21 +497,26 @@ class Workday:
                 active = db.execute("SELECT id FROM runs WHERE status = 'running' LIMIT 1").fetchone()
                 if active:
                     return self.status()
-                today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
-                prior = {row[0] for row in db.execute("SELECT issue_url FROM runs WHERE started_at >= ?", (today,))}
+                prior = {row[0] for row in db.execute("SELECT issue_url FROM runs WHERE started_at >= ?", (local_day_start(),))}
                 issue = next((item for item in queue if self._eligible(item) and item["url"] not in prior), None)
                 if not issue:
                     raise ValueError("No untried, ready BugBot issue in the queue")
                 issue = {**issue, "body": issue.get("body") if isinstance(issue.get("body"), str) else ""}
                 self._snapshot_digest(issue)
+                checkout = self._select_checkout(root, issue, repository)
+                budget = self._budget(db)
+                if not budget["can_start"]:
+                    raise ValueError("Daily Workday token allowance has no room for another run reservation")
                 run_id = str(uuid.uuid4())
                 db.execute(
-                    "INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model) VALUES (?, ?, ?, ?, 'running', ?, ?)",
-                    (run_id, issue["url"], issue["title"][:500], issue["column"], timestamp(), model),
+                    """INSERT INTO runs (id, issue_url, title, column_name, status, started_at,
+                       model, reserved_tokens, checkout_name) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?)""",
+                    (run_id, issue["url"], issue["title"][:500], issue["column"], timestamp(), model,
+                     budget["run_reservation"], checkout.name),
                 )
                 db.execute("INSERT OR REPLACE INTO settings VALUES ('paused', '0')")
             self._activity(run_id, "Started one read-only BugBot investigation")
-            threading.Thread(target=self._run, args=(run_id, issue, codex, root, model), daemon=True).start()
+            threading.Thread(target=self._run, args=(run_id, issue, codex, checkout, model), daemon=True).start()
         return self.status()
 
     @staticmethod
@@ -427,7 +535,9 @@ class Workday:
         prompt = (
             f"$investigate-bugbot-issue Investigate {issue['url']}.\n"
             "This is the first K2 Workday pilot. Keep all work read-only. Do not edit files, run queries against production, "
-            "post messages, create PRs, or start other agents. Use the issue context below, then gather only the evidence "
+            "post messages, create PRs, or start other agents. Keep local source searches inside the selected checkout. "
+            "Read relevant files and tests only; avoid repository-wide scans unless a focused search fails. "
+            "Use the issue context below, then gather only the evidence "
             "available through your approved tools. Report missing access clearly. Finish with a short verdict, evidence, "
             "next step, and any question for the user. Return the final answer in the output schema. Keep the headline "
             "under 20 words and include at most three concrete findings. Set next_owner to user and fill question only "

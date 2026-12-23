@@ -192,6 +192,33 @@ $color-dark-yellow: #daa520;
 .k2dashboard .k2-workday-preview-content {
     margin-top: 10px;
 }
+.k2dashboard .k2-workday-budget,
+.k2dashboard .k2-workday-checkout {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 12px;
+
+    form {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: end;
+        gap: 8px;
+    }
+
+    label {
+        display: grid;
+        gap: 3px;
+    }
+
+    input {
+        max-width: 180px;
+        padding: 4px 6px;
+    }
+
+    small {
+        color: var(--fgColor-muted, #656d76);
+    }
+}
 .k2dashboard .k2-workday-history-toggle {
     margin-left: 8px;
 }

@@ -69,7 +69,7 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 ## Workday pilot
 
 The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 10 and restart it. Open
+`python3 companion/k2_todo.py install` from this checkout to install companion version 11 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
 the first ready `[BugBot]` issue in Daily, Weekly, then Monthly order. The title match is case insensitive.
 Held, under-review, and other-owned issues remain in the preview but do not start. A second click while a run
@@ -78,11 +78,17 @@ is active returns the same run. An issue already started today is not started ag
 The worker runs the official Codex CLI with the `$investigate-bugbot-issue` skill in read-only mode. The default
 requested model is `gpt-6-luna` at low reasoning effort. Set `K2_WORKDAY_MODEL` when starting the companion to
 select another model, and `K2_WORKDAY_ROOT` to select the checkout Codex should inspect. The default root is
-`~/Expensidev`. One run is capped at 10 minutes or 30 started commands. **Pause** prevents new starts; it lets
+`~/Expensidev`. Workday chooses a single Git checkout from a repository link in the issue body. If there is no
+single clear match, enter the local checkout name, such as `App` or `Auth`, in Preview workday before starting.
+One run is capped at 10 minutes or 30 started commands. **Pause** prevents new starts; it lets
 the current investigation finish. The dashboard shows recent activity, the Codex session link, and reported
 input, cached input, and output tokens. These are usage counts, not actual charges. If Codex does not report
 usage, the dashboard shows it as pending. The local run history is in `~/.k2-todo/workday.sqlite`; raw Codex
 events are in `~/.k2-todo/workday-traces`.
+Preview workday also shows a configurable daily token allowance, a reservation per start, and usage by issue.
+The defaults are 1,000,000 tokens per local day and 500,000 reserved tokens per start. A run with missing
+usage keeps its reservation counted. These are start gates based on reported tokens, not a hard cap on an
+active Codex turn or a dollar charge. An active run can exceed its reservation; the dashboard shows the overrun.
 Workday launched chats use a fixed status line, so linking them does not make the companion's usual Claude
 summary call.
 

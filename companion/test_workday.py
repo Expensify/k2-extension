@@ -16,6 +16,7 @@ class WorkdayTest(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
+        (self.root / ".git").mkdir()
         self.workday = Workday(self.root / "state")
         patches = [
             mock.patch.dict(os.environ, {"K2_WORKDAY_ROOT": str(self.root), "K2_WORKDAY_MODEL": "test-model"}),
@@ -50,6 +51,45 @@ class WorkdayTest(unittest.TestCase):
             self.workday.start(None)
         with self.assertRaisesRegex(ValueError, "No untried"):
             self.workday.start([{"url": "https://evil.example/issues/1", "title": "[BugBot]", "column": "Daily", "state": "Ready for triage"}])
+
+    def test_daily_allowance_reserves_unknown_usage_and_blocks_another_start(self):
+        first = {"url": "https://github.com/Expensify/Expensify/issues/101", "title": "[BugBot] First", "body": "", "column": "Daily", "state": "Ready for triage"}
+        second = {**first, "url": "https://github.com/Expensify/Expensify/issues/102", "title": "[BugBot] Second"}
+        self.assertEqual(self.workday.budget()["remaining_tokens"], 1_000_000)
+        self.assertTrue(self.workday.budget()["can_start"])
+        with mock.patch("workday.threading.Thread.start"):
+            run = self.workday.start([first])["run"]
+        self.assertEqual((run["reserved_tokens"], run["checkout_name"]), (500_000, self.root.name))
+        budget = self.workday.budget()
+        self.assertEqual((budget["counted_tokens"], budget["reported_tokens"], budget["incomplete_runs"]), (500_000, 0, 1))
+        self.assertTrue(budget["can_start"])
+        self.workday._update(run["id"], status="complete", input_tokens=450_000, output_tokens=5_000)
+        budget = self.workday.budget()
+        self.assertEqual((budget["counted_tokens"], budget["reported_tokens"]), (455_000, 455_000))
+        self.assertEqual(budget["issues"][0]["reported_tokens"], 455_000)
+        with mock.patch("workday.threading.Thread.start"):
+            second_run = self.workday.start([first, second])["run"]
+        self.assertNotEqual(second_run["id"], run["id"])
+        self.assertFalse(self.workday.budget()["can_start"])
+        self.workday._update(second_run["id"], status="complete")
+        self.assertFalse(self.workday.budget()["can_start"])
+        self.assertEqual(self.workday.status()["run"]["status"], "complete")
+        with self.assertRaisesRegex(ValueError, "allowance"):
+            self.workday.start([{**second, "url": "https://github.com/Expensify/Expensify/issues/103"}])
+
+    def test_checkout_is_inferred_from_one_repo_or_explicitly_selected(self):
+        parent = self.root / "repos"
+        for name in ("Auth", "App"):
+            (parent / name / ".git").mkdir(parents=True)
+        issue = {"body": "See https://github.com/Expensify/Auth/commit/abc"}
+        self.assertEqual(Workday._select_checkout(parent, issue).name, "Auth")
+        with self.assertRaisesRegex(ValueError, "Choose one local repository"):
+            Workday._select_checkout(parent, {"body": "No repository link"})
+        with self.assertRaisesRegex(ValueError, "Choose one local repository"):
+            Workday._select_checkout(parent, {"body": issue["body"] + " https://github.com/Expensify/App/pull/2"})
+        self.assertEqual(Workday._select_checkout(parent, issue, "App").name, "App")
+        with self.assertRaisesRegex(ValueError, "Repository must be"):
+            Workday._select_checkout(parent, issue, "../Auth")
 
     def test_collects_session_activity_summary_and_usage_from_codex_events(self):
         fake_codex = self.root / "fake-codex"

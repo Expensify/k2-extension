@@ -46,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 10
+VERSION = 11
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -568,6 +568,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path == "/api/workday/status":
             return self.reply(200, get_workday().status())
+        if url.path == "/api/workday/budget":
+            return self.reply(200, get_workday().budget())
         if url.path == "/api/workday/decisions":
             return self.reply(200, get_workday().decisions())
         if url.path in ("/api/workday/history", "/api/workday/issue"):
@@ -606,7 +608,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/workday/start":
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-                return self.reply(200, get_workday().start(body["queue"]))
+                return self.reply(200, get_workday().start(body["queue"], body.get("repository")))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path == "/api/workday/budget":
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                return self.reply(200, get_workday().set_budget(body["daily_limit"], body["run_reservation"]))
             except (KeyError, ValueError, TypeError) as error:
                 return self.reply(400, {"error": str(error)})
         if self.path in ("/api/workday/decision/demo", "/api/workday/decision/respond"):

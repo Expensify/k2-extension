@@ -385,6 +385,8 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
             const data = request.data || {};
             const paths = {
                 status: '/api/workday/status',
+                budget: '/api/workday/budget',
+                'save-budget': '/api/workday/budget',
                 start: '/api/workday/start',
                 pause: '/api/workday/pause',
                 history: `/api/workday/history?search=${encodeURIComponent(data.search || '')}&offset=${encodeURIComponent(data.offset || 0)}`,
@@ -400,8 +402,12 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
             }
             let body;
             if (request.command === 'start') {
-                body = {queue: data};
-            } else if (['pause', 'decision-demo', 'decision-respond'].includes(request.command)) {
+                body = _.isArray(data) ? {queue: data} : data;
+            } else if (
+                ['pause', 'save-budget', 'decision-demo', 'decision-respond'].includes(
+                    request.command,
+                )
+            ) {
                 body = data;
             }
             callCompanion(path, body)
