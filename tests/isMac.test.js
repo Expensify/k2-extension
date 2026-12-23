@@ -19,14 +19,8 @@ test('a browser that hides its platform uses Mac key names', () => {
     assert.equal(isMac({}), true);
     assert.equal(isMac({platform: ''}), true);
 
-    // Node has a navigator of its own that names the OS the tests run on
-    const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
-    Object.defineProperty(globalThis, 'navigator', {value: undefined, configurable: true});
-    try {
-        assert.equal(isMac(undefined), true);
-    } finally {
-        Object.defineProperty(globalThis, 'navigator', navigator);
-    }
+    // Passing undefined would read Node's own navigator, which names the OS the tests run on
+    assert.equal(isMac(null), true);
 });
 
 // vim: set expandtab tabstop=4 shiftwidth=4:
