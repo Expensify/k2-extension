@@ -377,7 +377,8 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
             if (!isAllowed) {
                 sendResponse({
                     success: false,
-                    error: 'Allow the local companion in To do Help first.',
+                    needsPermission: true,
+                    error: 'K2 needs permission to connect to the local companion.',
                 });
                 return;
             }

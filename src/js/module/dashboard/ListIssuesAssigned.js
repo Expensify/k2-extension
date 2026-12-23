@@ -90,6 +90,7 @@ class ListIssuesAssigned extends React.Component {
             showWorkdayPreview: false,
             workdayCheckedAt: null,
             workdayError: null,
+            workdayNeedsPermission: false,
             workdayStatus: null,
             workdayBusy: false,
         };
@@ -228,9 +229,16 @@ class ListIssuesAssigned extends React.Component {
     pollWorkday() {
         Todo.workdayRequest('status').then(response => {
             if (response.success) {
-                this.setState({workdayStatus: response, workdayError: null});
+                this.setState({
+                    workdayStatus: response,
+                    workdayError: null,
+                    workdayNeedsPermission: false,
+                });
             } else {
-                this.setState({workdayError: response.error});
+                this.setState({
+                    workdayError: response.error,
+                    workdayNeedsPermission: !!response.needsPermission,
+                });
             }
         });
     }
@@ -257,9 +265,10 @@ class ListIssuesAssigned extends React.Component {
             })
             .then(response => {
                 if (!response.success) {
+                    this.setState({workdayNeedsPermission: !!response.needsPermission});
                     throw new Error(response.error);
                 }
-                this.setState({workdayStatus: response});
+                this.setState({workdayStatus: response, workdayNeedsPermission: false});
             })
             .catch(error => this.setState({workdayError: error.message}))
             .finally(() => this.setState({workdayBusy: false}));
@@ -270,7 +279,10 @@ class ListIssuesAssigned extends React.Component {
             if (response.success) {
                 this.setState({workdayStatus: response});
             } else {
-                this.setState({workdayError: response.error});
+                this.setState({
+                    workdayError: response.error,
+                    workdayNeedsPermission: !!response.needsPermission,
+                });
             }
         });
     }
@@ -587,6 +599,15 @@ class ListIssuesAssigned extends React.Component {
                                 </div>
                                 {this.state.workdayError && (
                                     <p role="alert">{this.state.workdayError}</p>
+                                )}
+                                {this.state.workdayNeedsPermission && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        onClick={() => Todo.requestPermission('companion')}
+                                    >
+                                        Allow local companion
+                                    </button>
                                 )}
                                 {workdayRun && (
                                     <div className="k2-workday-run">
