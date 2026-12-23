@@ -217,6 +217,11 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(self.workday.respond_to_decision(second["id"], "user_take", issue=issue, actor="user")["decision"]["status"], "waiting_user")
         with self.assertRaisesRegex(ValueError, "Choose the agent"):
             self.workday.respond_to_decision(second["id"], "approve_agent", issue=issue, actor="user")
+        legacy_tab = self.workday.create_demo_decision("run", issue)["decision"]
+        self.assertEqual(
+            self.workday.respond_to_decision(legacy_tab["id"], "revise", "Test guidance", issue)["decision"]["chosen_owner"],
+            "agent",
+        )
 
     def test_migrates_existing_input_request_without_losing_the_response(self):
         legacy_dir = self.root / "legacy-decisions"

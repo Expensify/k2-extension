@@ -277,8 +277,8 @@ class Workday:
             raise ValueError("Invalid decision response")
         if not isinstance(guidance, str) or len(guidance) > 2000 or (choice in ("revise", "ask_clarification") and not guidance.strip()):
             raise ValueError("Guidance or clarification question must be 1 to 2000 characters")
-        if choice == "approve":
-            actor = "agent"  # Compatibility with decisions saved before actor selection was added.
+        if choice in ("approve", "revise") and actor is None:
+            actor = "agent"  # Compatibility with the extension before actor selection was added.
         if choice in ("snooze", "reopen"):
             actor = None
         if choice in ("approve_agent", "revise") and actor != "agent":
