@@ -697,6 +697,15 @@ describe('getPastedMarkdown', () => {
             TodoList.insertItem([], null, TodoList.escapeHTML(markdown), 0).items[0].html,
             '<a href="https://github.com/Expensify/App/pull/109859#top">Keep [violation] expenses selected</a>',
         );
+
+        // Words the link shares with the plain text before it stay plain
+        assert.strictEqual(
+            TodoList.getPastedMarkdown(
+                'Run the test, then read the <a href="https://example.com/doc">test</a> doc',
+                'Run the test, then read the test doc',
+            ),
+            'Run the test, then read the [test](https://example.com/doc) doc',
+        );
     });
 
     test('a row selected across lines the page lays out with CSS, with an image link and an email link', () => {

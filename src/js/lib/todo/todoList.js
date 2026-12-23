@@ -570,9 +570,11 @@ function sanitizeHTML(fragment) {
  * @returns {String|null} null when the HTML has no link, so the browser pastes the text as usual
  */
 function getPastedMarkdown(html, text) {
-    const links = new DOMParser()
-        .parseFromString(`<body>${sanitizeHTML(html)}</body>`, 'text/html')
-        .body.querySelectorAll('a[href]');
+    const {body} = new DOMParser().parseFromString(
+        `<body>${sanitizeHTML(html)}</body>`,
+        'text/html',
+    );
+    const links = body.querySelectorAll('a[href]');
     if (!links.length) {
         return null;
     }
@@ -580,12 +582,23 @@ function getPastedMarkdown(html, text) {
     let markdown = '';
     let position = 0;
     _.each(links, link => {
-        const index = link.textContent ? plainText.indexOf(link.textContent, position) : -1;
-        if (index === -1) {
+        if (!link.textContent) {
+            return;
+        }
+
+        // The link's text may also appear before it, so the copies the HTML has before the link are skipped
+        const before = body.ownerDocument.createRange();
+        before.setStart(body, 0);
+        before.setEndBefore(link);
+        let index = plainText.indexOf(link.textContent);
+        _.times(before.toString().split(link.textContent).length - 1, () => {
+            index = plainText.indexOf(link.textContent, index + link.textContent.length);
+        });
+        if (index < position) {
             return;
         }
         const container = document.createElement('div');
-        container.appendChild(link);
+        container.appendChild(link.cloneNode(true));
         markdown += plainText.slice(position, index) + writeMarkdown(container);
         position = index + link.textContent.length;
     });
