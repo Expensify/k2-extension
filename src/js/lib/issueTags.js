@@ -17,7 +17,7 @@ function hasLabel(issue, name) {
  * the tag filter matches on the same texts, so the two cannot drift apart.
  *
  * @param {Object} issue
- * @returns {{displayTitle: String, statuses: Array<{text: String, className: String}>, cells: Array<{key: String, tags: String[]}>, tags: String[]}}
+ * @returns {{displayTitle: String, owner: String|null, statuses: Array<{text: String, className: String}>, cells: Array<{key: String, tags: String[]}>, tags: String[]}}
  */
 function getIssueTags(issue) {
     const {displayTitle, bounties, paymentDates, sentryIds} = parseIssueTitle(issue.title);
@@ -67,20 +67,18 @@ function getIssueTags(issue) {
                 ),
             ],
         },
-        {
-            key: 'owner',
-            tags: _.filter(
-                [
-                    issue.currentUserIsOwner && 'Owner',
-                    issue.issueHasOwner && !issue.currentUserIsOwner && 'Owned by someone else',
-                ],
-                Boolean,
-            ),
-        },
     ];
+
+    let owner = null;
+    if (issue.currentUserIsOwner) {
+        owner = 'Owner';
+    } else if (issue.issueHasOwner) {
+        owner = 'Owned by someone else';
+    }
 
     return {
         displayTitle,
+        owner,
         statuses,
         cells,
         tags: _.flatten(_.pluck(cells, 'tags')),
@@ -96,8 +94,8 @@ function issueHasAllTags(issue, activeTags) {
     if (!activeTags.length) {
         return true;
     }
-    const {statuses, tags} = getIssueTags(issue);
-    const texts = [..._.pluck(statuses, 'text'), ...tags];
+    const {owner, statuses, tags} = getIssueTags(issue);
+    const texts = [owner, ..._.pluck(statuses, 'text'), ...tags];
     return _.every(activeTags, tag => _.contains(texts, tag));
 }
 

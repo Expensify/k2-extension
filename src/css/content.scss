@@ -21,6 +21,11 @@ $color-light-blue: #12a4d5;
 $color-darker-green: #2cb528;
 $color-dark-yellow: #daa520;
 
+// The star of the issue's owner, on the dashboard and in the assignees of an issue page
+.owner {
+    color: $color-dark-yellow !important;
+}
+
 .k2dashboard,
 .passwordform {
     max-width: min(1680px, calc(100vw - 100px));
@@ -231,8 +236,8 @@ $color-dark-yellow: #daa520;
 }
 
 // An overdue issue has to stand out from the rest of its column
-.k2dashboard .k2-table .panel .panel-item:has(> .issue.overdue),
-.k2dashboard .panel-item:has(> .issue.overdue) {
+.k2dashboard .k2-table .panel .panel-item:has(.issue.overdue),
+.k2dashboard .panel-item:has(.issue.overdue) {
     background: var(--bgColor-danger-muted, #ffebe9);
     border-color: var(--borderColor-danger-muted, #ff8182);
 }
@@ -1045,6 +1050,20 @@ $color-dark-yellow: #daa520;
     }
 }
 
+.k2-star {
+    background: none;
+    border: none;
+    color: var(--fgColor-muted, #656d76);
+    font-size: 14px;
+    line-height: 1;
+    margin-right: 5px;
+    padding: 0;
+
+    &.k2-tag-button:hover {
+        text-decoration: none;
+    }
+}
+
 .k2-issue-tags {
     align-items: center;
     display: flex;
@@ -1263,7 +1282,7 @@ $color-dark-yellow: #daa520;
     color: var(--fgColor-success, #1a7f37);
 }
 
-$k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
+$k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr);
 
 .k2dashboard .k2-table {
     .k2-columns {
@@ -1332,7 +1351,8 @@ $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
         margin: 0;
     }
 
-    .panel-item > .issue {
+    .panel-item > .issue,
+    .panel-item > .k2-issue-title {
         grid-column: 1;
         grid-row: 1;
         min-width: 0;
@@ -1359,12 +1379,9 @@ $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
     .k2-cell-type {
         grid-column: 5;
     }
-    .k2-cell-owner {
-        grid-column: 6;
-    }
     .panel-item .AvatarStack {
         float: none !important;
-        grid-column: 7;
+        grid-column: 6;
         grid-row: 1;
         justify-self: end;
         margin: 0 !important;

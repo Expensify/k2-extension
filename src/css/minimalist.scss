@@ -201,7 +201,8 @@ body.k2-page-active:has(.k2-theme-minimalist) #repository-container-header {
         .issue {
             flex: 0 1 auto;
         }
-        &:not(.k2-pr) .issue {
+        .k2-issue-title {
+            flex: 0 1 auto;
             margin-right: auto;
         }
         .panel-item-meta {
