@@ -13,6 +13,14 @@ function Toolbar() {
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [preferences] = useOnyx(ONYXKEYS.PREFERENCES);
     const isStacked = (preferences || {}).isLayoutStacked !== false;
+    const hasCompactCards = !!(preferences || {}).hasCompactCards;
+    const tableViews = (preferences || {}).tableViews || {};
+    const isEveryListTable =
+        !!tableViews.issues && !!tableViews['hot-picks'] && !!tableViews['prs-assigned'];
+    let compactState = hasCompactCards ? 'On' : 'Off';
+    if (isEveryListTable) {
+        compactState = 'not in Table view';
+    }
 
     function refresh() {
         setIsRefreshing(true);
@@ -43,6 +51,23 @@ function Toolbar() {
                 </span>
                 <h1 className="k2-brand-title">Your work</h1>
             </div>
+
+            <a
+                className="k2-btn k2-btn-primary"
+                href="https://github.com/Expensify/App/issues/new/choose"
+                target="_blank"
+                rel="noopener noreferrer"
+            >
+                New App issue
+            </a>
+            <a
+                className="k2-btn"
+                href="https://github.com/Expensify/Expensify/issues/new/choose"
+                target="_blank"
+                rel="noopener noreferrer"
+            >
+                New issue
+            </a>
 
             <button
                 type="button"
@@ -76,26 +101,20 @@ function Toolbar() {
                     {isStacked ? 'Layout: Stacked' : 'Layout: Side by side'}
                 </button>
 
+                <button
+                    type="button"
+                    className="k2-chip"
+                    aria-pressed={hasCompactCards && !isEveryListTable ? 'true' : 'false'}
+                    disabled={isEveryListTable}
+                    title="Fit more on the screen: smaller cards, and only the title on issue cards"
+                    onClick={() => Preferences.setHasCompactCards(!hasCompactCards)}
+                >
+                    {`Compact cards: ${compactState}`}
+                </button>
+
                 <ToggleOpenAll />
 
                 <ToggleTodo />
-
-                <a
-                    className="k2-btn k2-btn-primary"
-                    href="https://github.com/Expensify/App/issues/new/choose"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                >
-                    New App issue
-                </a>
-                <a
-                    className="k2-btn"
-                    href="https://github.com/Expensify/Expensify/issues/new/choose"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                >
-                    New issue
-                </a>
 
                 <button type="button" onClick={signOut} className="k2-btn k2-btn-quiet">
                     Sign out
