@@ -166,17 +166,10 @@ function setIsLayoutStacked(value) {
 }
 
 /**
- * @param {Boolean} value whether a long issue column scrolls inside itself instead of growing
+ * @param {Boolean} value whether cards are smaller and issue cards show only their title
  */
-function setShouldScrollColumns(value) {
-    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {shouldScrollColumns: value});
-}
-
-/**
- * @param {Boolean} value whether issue cards show their status and labels under the title
- */
-function setShowCardLabels(value) {
-    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {showCardLabels: value});
+function setHasCompactCards(value) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {hasCompactCards: value});
 }
 
 /**
@@ -197,8 +190,7 @@ function setItemOrder(listKey, order) {
 export {
     setItemOrder,
     setIsLayoutStacked,
-    setShouldScrollColumns,
-    setShowCardLabels,
+    setHasCompactCards,
     setTableView,
     setPanelOrder,
     isPanelCollapsed,

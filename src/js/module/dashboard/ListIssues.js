@@ -25,13 +25,12 @@ function ListIssues(props) {
     const [preferences] = useOnyx(ONYXKEYS.PREFERENCES);
     // Stacked unless the user chose the side column
     const isStacked = (preferences || {}).isLayoutStacked !== false;
-    const shouldScrollColumns = !!(preferences || {}).shouldScrollColumns;
-    const showCardLabels = (preferences || {}).showCardLabels !== false;
+    const hasCompactCards = !!(preferences || {}).hasCompactCards;
     const theme = (preferences || {}).theme;
 
     return (
         <div
-            className={`issueList${isStacked ? ' k2-stacked' : ''}${shouldScrollColumns ? ' k2-scroll-columns' : ''}${showCardLabels ? '' : ' k2-hide-labels'}${theme ? ` k2-theme-${theme}` : ''}`}
+            className={`issueList${isStacked ? ' k2-stacked' : ''}${hasCompactCards ? ' k2-compact' : ''}${theme ? ` k2-theme-${theme}` : ''}`}
         >
             <Toolbar />
 

@@ -105,6 +105,10 @@ $color-dark-yellow: #daa520;
     min-height: 28px;
     padding: 0 10px;
 
+    &:disabled {
+        cursor: default;
+        opacity: 0.6;
+    }
     &[aria-pressed='true'] {
         background: var(--bgColor-success-muted, #dafbe1);
         border-color: var(--borderColor-success-muted, #4ac26b);
@@ -1200,24 +1204,19 @@ $color-dark-yellow: #daa520;
     display: contents;
 }
 
-// The table view keeps its labels, because there they are columns and take no extra height
-.k2-hide-labels .k2-issue-tags:not(.k2-table *) {
-    display: none;
-}
-
-// A long column scrolls inside itself so the columns beside it stay in view
-.k2dashboard .k2-scroll-columns .panel.k2-column {
-    max-height: max(480px, calc(100vh - 140px));
-    overflow-y: auto;
-
-    > .panel-title:not(.k2-collapsed) {
-        background: var(--bgColor-muted, #f6f8fa);
-        // Covers the top padding of the column too, so cards do not show above the header while scrolling
-        margin: -14px 0 0;
-        padding: 14px 0 0;
-        position: sticky;
-        top: -14px;
-        z-index: 2;
+// Compact cards fit more issues on the screen. Tables are left alone, because their labels take no extra height.
+.k2dashboard .k2-compact {
+    .k2-issue-tags:not(.k2-table *) {
+        display: none;
+    }
+    .panel.k2-column:not(.k2-table *) {
+        gap: 4px;
+    }
+    .panel:not(.k2-rows, .k2-table *) .panel-item {
+        padding: 5px 10px;
+    }
+    .panel:not(.k2-rows, .k2-column, .k2-table *) .panel-item {
+        margin-top: 4px;
     }
 }
 
@@ -1300,9 +1299,6 @@ $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr);
     }
     .k2-columns > .k2-sortable-panel {
         flex: none;
-    }
-    .panel.k2-column {
-        max-height: none;
     }
 
     .panel:not(.k2-rows),

@@ -13,8 +13,14 @@ function Toolbar() {
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [preferences] = useOnyx(ONYXKEYS.PREFERENCES);
     const isStacked = (preferences || {}).isLayoutStacked !== false;
-    const shouldScrollColumns = !!(preferences || {}).shouldScrollColumns;
-    const showCardLabels = (preferences || {}).showCardLabels !== false;
+    const hasCompactCards = !!(preferences || {}).hasCompactCards;
+    const tableViews = (preferences || {}).tableViews || {};
+    const isEveryListTable =
+        !!tableViews.issues && !!tableViews['hot-picks'] && !!tableViews['prs-assigned'];
+    let compactState = hasCompactCards ? 'On' : 'Off';
+    if (isEveryListTable) {
+        compactState = 'not in Table view';
+    }
 
     function refresh() {
         setIsRefreshing(true);
@@ -95,27 +101,15 @@ function Toolbar() {
                     {isStacked ? 'Layout: Stacked' : 'Layout: Side by side'}
                 </button>
 
-                {/* The minimalist theme always shows its columns in full */}
-                {(preferences || {}).theme !== 'minimalist' && (
-                    <button
-                        type="button"
-                        className="k2-chip"
-                        aria-pressed={shouldScrollColumns ? 'true' : 'false'}
-                        title="Keep long issue columns to the height of the window and scroll inside them"
-                        onClick={() => Preferences.setShouldScrollColumns(!shouldScrollColumns)}
-                    >
-                        {shouldScrollColumns ? 'Columns: Scroll' : 'Columns: Full height'}
-                    </button>
-                )}
-
                 <button
                     type="button"
                     className="k2-chip"
-                    aria-pressed={showCardLabels ? 'true' : 'false'}
-                    title="Show the status, bounty, payment date and type under the title of each issue card"
-                    onClick={() => Preferences.setShowCardLabels(!showCardLabels)}
+                    aria-pressed={hasCompactCards && !isEveryListTable ? 'true' : 'false'}
+                    disabled={isEveryListTable}
+                    title="Fit more on the screen: smaller cards, and only the title on issue cards"
+                    onClick={() => Preferences.setHasCompactCards(!hasCompactCards)}
                 >
-                    {showCardLabels ? 'Card labels: On' : 'Card labels: Off'}
+                    {`Compact cards: ${compactState}`}
                 </button>
 
                 <ToggleOpenAll />

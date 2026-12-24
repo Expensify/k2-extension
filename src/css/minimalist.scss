@@ -41,8 +41,6 @@ body.k2-page-active:has(.k2-theme-minimalist) #repository-container-header {
 
         &.k2-column {
             display: block;
-            max-height: none;
-            overflow: hidden;
         }
         &.hourly {
             --k2-panel-dot: #d52354;
