@@ -1160,8 +1160,9 @@ $color-dark-yellow: #daa520;
     cursor: pointer;
     padding-bottom: 6px;
 
+    // The rows of a table and of a theme set their own display, and a minimized panel hides them all the same
     ~ * {
-        display: none;
+        display: none !important;
     }
 
     // A minimized section has no panel left to sit above, so it takes the panel look itself
