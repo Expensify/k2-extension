@@ -44,6 +44,23 @@ function Toolbar() {
                 <h1 className="k2-brand-title">Your work</h1>
             </div>
 
+            <a
+                className="k2-btn k2-btn-primary"
+                href="https://github.com/Expensify/App/issues/new/choose"
+                target="_blank"
+                rel="noopener noreferrer"
+            >
+                New App issue
+            </a>
+            <a
+                className="k2-btn"
+                href="https://github.com/Expensify/Expensify/issues/new/choose"
+                target="_blank"
+                rel="noopener noreferrer"
+            >
+                New issue
+            </a>
+
             <button
                 type="button"
                 className="k2-btn"
@@ -79,23 +96,6 @@ function Toolbar() {
                 <ToggleOpenAll />
 
                 <ToggleTodo />
-
-                <a
-                    className="k2-btn k2-btn-primary"
-                    href="https://github.com/Expensify/App/issues/new/choose"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                >
-                    New App issue
-                </a>
-                <a
-                    className="k2-btn"
-                    href="https://github.com/Expensify/Expensify/issues/new/choose"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                >
-                    New issue
-                </a>
 
                 <button type="button" onClick={signOut} className="k2-btn k2-btn-quiet">
                     Sign out
