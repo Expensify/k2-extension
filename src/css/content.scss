@@ -697,20 +697,6 @@ $color-dark-yellow: #daa520;
             padding: 14px 10px;
         }
 
-        // A long column scrolls inside itself so the columns beside it stay in view
-        max-height: max(480px, calc(100vh - 140px));
-        overflow-y: auto;
-
-        > .panel-title:not(.k2-collapsed) {
-            background: var(--bgColor-muted, #f6f8fa);
-            // Covers the top padding of the column too, so cards do not show above the header while scrolling
-            margin: -14px 0 0;
-            padding: 14px 0 0;
-            position: sticky;
-            top: -14px;
-            z-index: 2;
-        }
-
         .panel-title {
             padding: 0;
         }
@@ -1211,6 +1197,22 @@ $color-dark-yellow: #daa520;
 // Cells only matter to the table view. In cards the tags flow as one wrapped line.
 .k2-cell {
     display: contents;
+}
+
+// A long column scrolls inside itself so the columns beside it stay in view
+.k2dashboard .k2-scroll-columns .panel.k2-column {
+    max-height: max(480px, calc(100vh - 140px));
+    overflow-y: auto;
+
+    > .panel-title:not(.k2-collapsed) {
+        background: var(--bgColor-muted, #f6f8fa);
+        // Covers the top padding of the column too, so cards do not show above the header while scrolling
+        margin: -14px 0 0;
+        padding: 14px 0 0;
+        position: sticky;
+        top: -14px;
+        z-index: 2;
+    }
 }
 
 .k2-table-head {

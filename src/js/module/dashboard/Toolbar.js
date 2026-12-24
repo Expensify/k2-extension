@@ -13,6 +13,7 @@ function Toolbar() {
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [preferences] = useOnyx(ONYXKEYS.PREFERENCES);
     const isStacked = (preferences || {}).isLayoutStacked !== false;
+    const shouldScrollColumns = !!(preferences || {}).shouldScrollColumns;
 
     function refresh() {
         setIsRefreshing(true);
@@ -92,6 +93,19 @@ function Toolbar() {
                 >
                     {isStacked ? 'Layout: Stacked' : 'Layout: Side by side'}
                 </button>
+
+                {/* The minimalist theme always shows its columns in full */}
+                {(preferences || {}).theme !== 'minimalist' && (
+                    <button
+                        type="button"
+                        className="k2-chip"
+                        aria-pressed={shouldScrollColumns ? 'true' : 'false'}
+                        title="Keep long issue columns to the height of the window and scroll inside them"
+                        onClick={() => Preferences.setShouldScrollColumns(!shouldScrollColumns)}
+                    >
+                        {shouldScrollColumns ? 'Columns: Scroll' : 'Columns: Full height'}
+                    </button>
+                )}
 
                 <ToggleOpenAll />
 

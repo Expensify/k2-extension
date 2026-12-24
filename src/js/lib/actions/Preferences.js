@@ -166,6 +166,13 @@ function setIsLayoutStacked(value) {
 }
 
 /**
+ * @param {Boolean} value whether a long issue column scrolls inside itself instead of growing
+ */
+function setShouldScrollColumns(value) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {shouldScrollColumns: value});
+}
+
+/**
  * @param {Boolean} value
  */
 function setShouldSortPRsByPriority(value) {
@@ -183,6 +190,7 @@ function setItemOrder(listKey, order) {
 export {
     setItemOrder,
     setIsLayoutStacked,
+    setShouldScrollColumns,
     setTableView,
     setPanelOrder,
     isPanelCollapsed,
