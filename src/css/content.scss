@@ -1199,6 +1199,11 @@ $color-dark-yellow: #daa520;
     display: contents;
 }
 
+// The table view keeps its labels, because there they are columns and take no extra height
+.k2-hide-labels .k2-issue-tags:not(.k2-table *) {
+    display: none;
+}
+
 // A long column scrolls inside itself so the columns beside it stay in view
 .k2dashboard .k2-scroll-columns .panel.k2-column {
     max-height: max(480px, calc(100vh - 140px));

@@ -26,11 +26,12 @@ function ListIssues(props) {
     // Stacked unless the user chose the side column
     const isStacked = (preferences || {}).isLayoutStacked !== false;
     const shouldScrollColumns = !!(preferences || {}).shouldScrollColumns;
+    const showCardLabels = (preferences || {}).showCardLabels !== false;
     const theme = (preferences || {}).theme;
 
     return (
         <div
-            className={`issueList${isStacked ? ' k2-stacked' : ''}${shouldScrollColumns ? ' k2-scroll-columns' : ''}${theme ? ` k2-theme-${theme}` : ''}`}
+            className={`issueList${isStacked ? ' k2-stacked' : ''}${shouldScrollColumns ? ' k2-scroll-columns' : ''}${showCardLabels ? '' : ' k2-hide-labels'}${theme ? ` k2-theme-${theme}` : ''}`}
         >
             <Toolbar />
 

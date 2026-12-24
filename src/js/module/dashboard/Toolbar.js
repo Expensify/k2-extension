@@ -14,6 +14,7 @@ function Toolbar() {
     const [preferences] = useOnyx(ONYXKEYS.PREFERENCES);
     const isStacked = (preferences || {}).isLayoutStacked !== false;
     const shouldScrollColumns = !!(preferences || {}).shouldScrollColumns;
+    const showCardLabels = (preferences || {}).showCardLabels !== false;
 
     function refresh() {
         setIsRefreshing(true);
@@ -106,6 +107,16 @@ function Toolbar() {
                         {shouldScrollColumns ? 'Columns: Scroll' : 'Columns: Full height'}
                     </button>
                 )}
+
+                <button
+                    type="button"
+                    className="k2-chip"
+                    aria-pressed={showCardLabels ? 'true' : 'false'}
+                    title="Show the status, bounty, payment date and type under the title of each issue card"
+                    onClick={() => Preferences.setShowCardLabels(!showCardLabels)}
+                >
+                    {showCardLabels ? 'Card labels: On' : 'Card labels: Off'}
+                </button>
 
                 <ToggleOpenAll />
 

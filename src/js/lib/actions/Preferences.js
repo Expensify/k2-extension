@@ -173,6 +173,13 @@ function setShouldScrollColumns(value) {
 }
 
 /**
+ * @param {Boolean} value whether issue cards show their status and labels under the title
+ */
+function setShowCardLabels(value) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {showCardLabels: value});
+}
+
+/**
  * @param {Boolean} value
  */
 function setShouldSortPRsByPriority(value) {
@@ -191,6 +198,7 @@ export {
     setItemOrder,
     setIsLayoutStacked,
     setShouldScrollColumns,
+    setShowCardLabels,
     setTableView,
     setPanelOrder,
     isPanelCollapsed,
