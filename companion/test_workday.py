@@ -26,31 +26,46 @@ class WorkdayTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def test_picks_first_ready_bugbot_and_does_not_start_it_twice(self):
+    def test_picks_first_ready_issue_in_queue_order_and_does_not_start_it_twice(self):
         queue = [
             {"url": "https://github.com/Expensify/Expensify/issues/1", "title": "[HOLD] [BugBot] One", "column": "Daily", "state": "On hold"},
             {"url": "https://github.com/Expensify/Expensify/issues/2", "title": "Other issue", "column": "Daily", "state": "Ready for triage"},
             {"url": "https://github.com/Expensify/Expensify/issues/3", "title": "[bUgBoT] Three", "column": "Weekly", "state": "Ready for triage"},
         ]
-        with mock.patch.object(Workday, "_run"):
-            first = self.workday.start(queue)["run"]
-            second = self.workday.start(queue)["run"]
+        with mock.patch("workday.threading.Thread.start"):
+            first = self.workday.start(queue, all_issue_types=True)["run"]
+            second = self.workday.start(queue, all_issue_types=True)["run"]
         self.assertEqual(first["id"], second["id"])
-        self.assertEqual(first["issue_url"], queue[2]["url"])
+        self.assertEqual(first["issue_url"], queue[1]["url"])
+        self.assertEqual(first["checkout_name"], "triage-workspace")
         self.assertEqual(first["model"], "test-model")
         self.assertEqual(first["status"], "running")
         self.assertTrue(self.workday.pause()["paused"])
 
         restarted = Workday(self.root / "state")
         self.assertEqual(restarted.status()["run"]["status"], "interrupted")
+        with mock.patch("workday.threading.Thread.start"):
+            next_run = restarted.start(queue, all_issue_types=True)["run"]
+        self.assertEqual(next_run["issue_url"], queue[2]["url"])
+        self.assertEqual(next_run["checkout_name"], self.root.name)
+        restarted = Workday(self.root / "state")
         with self.assertRaisesRegex(ValueError, "No untried"):
-            restarted.start(queue)
+            restarted.start(queue, all_issue_types=True)
 
     def test_rejects_missing_or_invalid_queue(self):
         with self.assertRaisesRegex(ValueError, "queue must be"):
             self.workday.start(None)
+        with self.assertRaisesRegex(ValueError, "all_issue_types"):
+            self.workday.start([], all_issue_types="true")
         with self.assertRaisesRegex(ValueError, "No untried"):
             self.workday.start([{"url": "https://evil.example/issues/1", "title": "[BugBot]", "column": "Daily", "state": "Ready for triage"}])
+
+    def test_old_extension_start_remains_bugbot_only_until_reload(self):
+        general = {"url": "https://github.com/Expensify/Expensify/issues/201", "title": "General issue", "body": "", "column": "Daily", "state": "Ready for triage"}
+        bugbot = {**general, "url": "https://github.com/Expensify/Expensify/issues/202", "title": "[BugBot] Alert"}
+        with mock.patch("workday.threading.Thread.start"):
+            run = self.workday.start([general, bugbot])["run"]
+        self.assertEqual(run["issue_url"], bugbot["url"])
 
     def test_daily_allowance_reserves_unknown_usage_and_blocks_another_start(self):
         first = {"url": "https://github.com/Expensify/Expensify/issues/101", "title": "[BugBot] First", "body": "", "column": "Daily", "state": "Ready for triage"}
@@ -91,6 +106,30 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(Workday._select_checkout(parent, issue, "App").name, "App")
         with self.assertRaisesRegex(ValueError, "Repository must be"):
             Workday._select_checkout(parent, issue, "../Auth")
+
+    def test_general_issue_uses_isolated_triage_and_saves_its_type(self):
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/104", "title": "Investigate slow query", "body": "A query became slow", "column": "Daily", "state": "Ready for triage"}
+        with mock.patch("workday.threading.Thread.start"):
+            run = self.workday.start([issue], all_issue_types=True)["run"]
+        self.assertEqual(run["checkout_name"], "triage-workspace")
+        fake_codex = self.root / "fake-general-codex"
+        result = {"outcome": "triaged", "issue_type": "Query performance", "headline": "Query needs a focused performance check", "findings": ["The issue reports a slow query."], "next_step": "Identify the query and compare timings", "next_owner": "agent", "question": "", "evidence_links": [issue["url"]]}
+        fake_codex.write_text(
+            f"#!{sys.executable}\nimport json, sys\n"
+            "assert '--skip-git-repo-check' in sys.argv\n"
+            "prompt = sys.stdin.read()\n"
+            "assert 'Triage https://github.com/Expensify/Expensify/issues/104' in prompt\n"
+            "assert '$investigate-bugbot-issue' not in prompt\n"
+            "assert 'Do not investigate beyond triage' in prompt\n"
+            f"print(json.dumps({{'type': 'item.completed', 'item': {{'type': 'agent_message', 'text': json.dumps({result!r})}}}}))\n"
+            "print(json.dumps({'type': 'turn.completed', 'usage': {'input_tokens': 120, 'cached_input_tokens': 20, 'output_tokens': 40}}))\n"
+        )
+        fake_codex.chmod(0o755)
+        self.workday._run(run["id"], issue, str(fake_codex), self.workday.state_dir / "triage-workspace", "test-model")
+        saved = self.workday.status()["run"]
+        self.assertEqual(saved["status"], "complete")
+        self.assertEqual(saved["result"]["issue_type"], "Query performance")
+        self.assertEqual(self.workday.decisions()["attention_count"], 0)
 
     def test_collects_session_activity_summary_and_usage_from_codex_events(self):
         fake_codex = self.root / "fake-codex"

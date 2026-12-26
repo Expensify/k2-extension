@@ -69,13 +69,18 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 ## Workday pilot
 
 The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 11 and restart it. Open
+`python3 companion/k2_todo.py install` from this checkout to install companion version 12 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
-the first ready `[BugBot]` issue in Daily, Weekly, then Monthly order. The title match is case insensitive.
+the first ready issue of any type in Daily, Weekly, then Monthly order. The older extension remains BugBot-only
+until its unpacked `dist` is reloaded. A `[BugBot]` title match is case insensitive.
 Held, under-review, and other-owned issues remain in the preview but do not start. A second click while a run
 is active returns the same run. An issue already started today is not started again after a restart.
 
-The worker runs the official Codex CLI with the `$investigate-bugbot-issue` skill in read-only mode. The default
+BugBot issues use the `$investigate-bugbot-issue` skill. Other issues receive a focused, read-only triage in an
+isolated empty workspace unless a checkout is entered. Triage identifies the issue type, current status,
+evidence, next step, and next owner; it does not make code changes or send messages. Each Start still runs only
+one issue. Continuous dispatch and immediate pause are later milestones. The worker runs the official Codex CLI
+in read-only mode. The default
 requested model is `gpt-6-luna` at low reasoning effort. Set `K2_WORKDAY_MODEL` when starting the companion to
 select another model, and `K2_WORKDAY_ROOT` to select the checkout Codex should inspect. The default root is
 `~/Expensidev`. Workday chooses a single Git checkout from a repository link in the issue body. If there is no

@@ -25,7 +25,8 @@ MAX_DAILY_TOKENS = 20_000_000
 RESULT_SCHEMA = {
     "type": "object",
     "properties": {
-        "outcome": {"type": "string", "enum": ["confirmed", "not_confirmed", "intentional", "blocked", "needs_user"]},
+        "outcome": {"type": "string", "enum": ["confirmed", "not_confirmed", "intentional", "blocked", "needs_user", "triaged", "waiting"]},
+        "issue_type": {"type": "string"},
         "headline": {"type": "string"},
         "findings": {"type": "array", "items": {"type": "string"}},
         "next_step": {"type": "string"},
@@ -33,7 +34,7 @@ RESULT_SCHEMA = {
         "question": {"type": "string"},
         "evidence_links": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["outcome", "headline", "findings", "next_step", "next_owner", "question", "evidence_links"],
+    "required": ["outcome", "issue_type", "headline", "findings", "next_step", "next_owner", "question", "evidence_links"],
     "additionalProperties": False,
 }
 
@@ -69,6 +70,7 @@ def result_from_message(message):
         evidence_links = value.get("evidence_links") if isinstance(value.get("evidence_links"), list) else []
         return {
             "outcome": value.get("outcome") if value.get("outcome") in RESULT_SCHEMA["properties"]["outcome"]["enum"] else "blocked",
+            "issue_type": str(value.get("issue_type") or "")[:80],
             "headline": str(value["headline"])[:250],
             "findings": [str(item)[:500] for item in findings[:3]],
             "next_step": str(value.get("next_step") or "")[:500],
@@ -83,6 +85,7 @@ def result_from_message(message):
     first_finding = compact_legacy_text(blocks[1]) if len(blocks) > 1 else ""
     return {
         "outcome": "confirmed" if headline.lower().startswith("confirmed") else "unknown",
+        "issue_type": "",
         "headline": headline,
         "findings": [first_finding] if first_finding else [],
         "next_step": compact_legacy_text(next_step.group(1)) if next_step else "",
@@ -479,12 +482,14 @@ class Workday:
             if candidate.parent == root and candidate.is_dir() and (candidate / ".git").exists():
                 candidates.append(candidate)
         if len(candidates) != 1:
-            raise ValueError("Choose one local repository for this BugBot issue before starting Workday")
+            raise ValueError("Choose one local repository for this issue before starting Workday")
         return candidates[0]
 
-    def start(self, queue, repository=None):
+    def start(self, queue, repository=None, all_issue_types=False):
         if not isinstance(queue, list) or len(queue) > 500:
             raise ValueError("queue must be a list of at most 500 issues")
+        if type(all_issue_types) is not bool:
+            raise ValueError("all_issue_types must be a boolean")
         codex = shutil.which("codex")
         if not codex:
             raise ValueError("Codex CLI is not installed")
@@ -499,12 +504,17 @@ class Workday:
                 if active:
                     return self.status()
                 prior = {row[0] for row in db.execute("SELECT issue_url FROM runs WHERE started_at >= ?", (local_day_start(),))}
-                issue = next((item for item in queue if self._eligible(item) and item["url"] not in prior), None)
+                issue = next((item for item in queue if self._eligible(item, all_issue_types) and item["url"] not in prior), None)
                 if not issue:
-                    raise ValueError("No untried, ready BugBot issue in the queue")
+                    raise ValueError("No untried issue ready for triage in the queue")
                 issue = {**issue, "body": issue.get("body") if isinstance(issue.get("body"), str) else ""}
                 self._snapshot_digest(issue)
-                checkout = self._select_checkout(root, issue, repository)
+                bugbot = bool(BUGBOT.search(issue["title"]))
+                if bugbot or repository:
+                    checkout = self._select_checkout(root, issue, repository)
+                else:
+                    checkout = self.state_dir / "triage-workspace"
+                    checkout.mkdir(exist_ok=True)
                 budget = self._budget(db)
                 if not budget["can_start"]:
                     raise ValueError("Daily Workday token allowance has no room for another run reservation")
@@ -516,41 +526,53 @@ class Workday:
                      budget["run_reservation"], checkout.name),
                 )
                 db.execute("INSERT OR REPLACE INTO settings VALUES ('paused', '0')")
-            self._activity(run_id, "Started one read-only BugBot investigation")
+            self._activity(run_id, "Started one read-only BugBot investigation" if bugbot else "Started one read-only issue triage")
             threading.Thread(target=self._run, args=(run_id, issue, codex, checkout, model), daemon=True).start()
         return self.status()
 
     @staticmethod
-    def _eligible(issue):
+    def _eligible(issue, all_issue_types=False):
         return (
             isinstance(issue, dict)
             and isinstance(issue.get("url"), str)
             and ISSUE_URL.fullmatch(issue["url"])
             and isinstance(issue.get("title"), str)
-            and BUGBOT.search(issue["title"])
+            and (all_issue_types or BUGBOT.search(issue["title"]))
             and issue.get("column") in ("Daily", "Weekly", "Monthly")
             and issue.get("state") == "Ready for triage"
         )
 
     def _run(self, run_id, issue, codex, root, model):
+        bugbot = bool(BUGBOT.search(issue["title"]))
+        shared_instructions = (
+            "Keep all work read-only. Do not edit files, run production queries, post messages, create PRs, "
+            "or start other agents. Use only approved read-only sources and report missing access clearly. "
+            "Keep local source searches inside the selected checkout and read relevant files only. "
+            "Return the final answer in the output schema. Name the issue_type in a few words, keep the headline "
+            "under 20 words, and include at most three concrete findings with evidence links. Set next_owner to user "
+            "and fill question only when you need a decision or missing fact from the user.\n\n"
+        )
+        if bugbot:
+            task = f"$investigate-bugbot-issue Investigate {issue['url']}. Confirm the alert cause and next step.\n"
+        else:
+            task = (
+                f"Triage {issue['url']} for the K2 Workday pilot. Identify its issue type, current status, "
+                "relevant linked work, next concrete step, and who owns that step. Use the supplied issue snapshot "
+                "first; make only focused read-only checks needed to clarify it. If the next action requires a new "
+                "workflow, sensitive access, code change, external message, or user judgment, propose that step and "
+                "ask a specific question instead of taking it. Do not investigate beyond triage.\n"
+            )
         prompt = (
-            f"$investigate-bugbot-issue Investigate {issue['url']}.\n"
-            "This is the first K2 Workday pilot. Keep all work read-only. Do not edit files, run queries against production, "
-            "post messages, create PRs, or start other agents. Keep local source searches inside the selected checkout. "
-            "Read relevant files and tests only; avoid repository-wide scans unless a focused search fails. "
-            "Use the issue context below, then gather only the evidence "
-            "available through your approved tools. Report missing access clearly. Finish with a short verdict, evidence, "
-            "next step, and any question for the user. Return the final answer in the output schema. Keep the headline "
-            "under 20 words and include at most three concrete findings. Set next_owner to user and fill question only "
-            "when you need a decision or missing fact from the user.\n\n"
-            f"Issue title: {issue['title'][:500]}\n"
-            f"Issue body from K2's latest GitHub refresh:\n{issue.get('body', '')[:12000]}"
+            task + shared_instructions + f"Issue title: {issue['title'][:500]}\n"
+            f"Issue body from K2's latest GitHub refresh:\n{issue.get('body', '')[:12000 if bugbot else 6000]}"
         )
         trace_dir = self.state_dir / "workday-traces"
         trace_dir.mkdir(parents=True, exist_ok=True)
         schema_path = trace_dir / f"{run_id}.schema.json"
         schema_path.write_text(json.dumps(RESULT_SCHEMA))
         command = [codex, "-a", "never", "exec", "--json", "--output-schema", str(schema_path), "--sandbox", "read-only", "-c", "model_reasoning_effort=low", "-m", model, "-C", str(root), "-"]
+        if not (root / ".git").exists():
+            command.insert(4, "--skip-git-repo-check")
         timed_out = False
         try:
             with (trace_dir / f"{run_id}.stderr").open("w") as stderr, (trace_dir / f"{run_id}.jsonl").open("w") as trace:

@@ -25,6 +25,11 @@ function WorkdayResult({run}) {
             <span className="k2-workday-result-status">{run.status}</span>
             {result ? (
                 <div>
+                    {result.issue_type && (
+                        <p>
+                            <strong>Issue type:</strong> {result.issue_type}
+                        </p>
+                    )}
                     <strong>{result.headline}</strong>
                     {!!result.findings.length && (
                         <ul>
@@ -65,7 +70,7 @@ function WorkdayResult({run}) {
                     )}
                 </div>
             ) : (
-                <p>{run.status === 'running' ? 'Investigation in progress' : 'No result saved'}</p>
+                <p>{run.status === 'running' ? 'Work in progress' : 'No result saved'}</p>
             )}
             {run.session_id && <a href={`codex://threads/${run.session_id}`}>Open Codex session</a>}
             <small>{`Requested model: ${run.model} · ${run.input_tokens ?? 'pending'} input tokens (${run.cached_input_tokens ?? 'pending'} cached), ${run.output_tokens ?? 'pending'} output tokens`}</small>

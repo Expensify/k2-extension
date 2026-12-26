@@ -367,6 +367,7 @@ class ListIssuesAssigned extends React.Component {
                 this.setState({workdayCheckedAt: new Date()});
                 return Todo.workdayRequest('start', {
                     repository: this.state.workdayRepository.trim() || null,
+                    all_issue_types: true,
                     queue: _.map(rows, row => ({
                         url: row.issue.url,
                         title: row.issue.title,
@@ -381,7 +382,11 @@ class ListIssuesAssigned extends React.Component {
                     this.setState({workdayNeedsPermission: !!response.needsPermission});
                     throw new Error(response.error);
                 }
-                this.setState({workdayStatus: response, workdayNeedsPermission: false});
+                this.setState({
+                    workdayStatus: response,
+                    workdayNeedsPermission: false,
+                    workdayRepository: '',
+                });
                 this.pollWorkdayBudget();
             })
             .catch(error => this.setState({workdayError: error.message}))
@@ -562,10 +567,6 @@ class ListIssuesAssigned extends React.Component {
     render() {
         const workdayRows = this.buildWorkdayRows(this.props.issues);
         const nextWorkdayIssue = _.find(workdayRows, row => row.actionable);
-        const nextBugbotIssue = _.find(
-            workdayRows,
-            row => row.actionable && /\[bugbot\]/i.test(row.issue.title),
-        );
         const unprioritizedCount = _.filter(
             this.props.issues || {},
             issue =>
@@ -808,7 +809,7 @@ class ListIssuesAssigned extends React.Component {
                                 </div>
                                 <div className="k2-workday-checkout">
                                     <label htmlFor="k2-workday-repository">
-                                        Checkout for next BugBot investigation
+                                        Checkout for next issue (optional for general triage)
                                     </label>
                                     <input
                                         id="k2-workday-repository"
@@ -820,11 +821,12 @@ class ListIssuesAssigned extends React.Component {
                                         }
                                     />
                                     <small>
-                                        Leave blank to infer one repository from the issue body.
-                                        Enter a local checkout name if the issue has no clear link.
+                                        Leave blank for isolated general triage. BugBot
+                                        investigations infer a repository from the issue body or
+                                        need a checkout name.
                                     </small>
-                                    {nextBugbotIssue && (
-                                        <small>{`Next eligible BugBot: ${nextBugbotIssue.issue.title}`}</small>
+                                    {nextWorkdayIssue && (
+                                        <small>{`Next eligible issue: ${nextWorkdayIssue.issue.title}`}</small>
                                     )}
                                 </div>
                                 <div className="k2-workday-controls">
@@ -849,9 +851,9 @@ class ListIssuesAssigned extends React.Component {
                                         Pause
                                     </button>
                                     <small>
-                                        One read-only BugBot investigation per start, capped at 10
-                                        minutes or 30 commands. Pause stops new starts; the active
-                                        investigation finishes.
+                                        One read-only issue per start, capped at 10 minutes or 30
+                                        commands. BugBot uses its investigation skill; other issues
+                                        receive focused triage. Pause lets the active run finish.
                                     </small>
                                     {this.state.workdayStatus &&
                                         this.state.workdayStatus.paused && (
