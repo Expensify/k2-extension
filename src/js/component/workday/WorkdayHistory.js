@@ -1,0 +1,244 @@
+import React from 'react';
+import _ from 'underscore';
+import PropTypes from 'prop-types';
+import * as Todo from '../../lib/actions/Todo';
+import WorkdayResult from './WorkdayResult';
+
+const propTypes = {
+    latestRun: PropTypes.shape({
+        id: PropTypes.string,
+        status: PropTypes.string,
+        issue_url: PropTypes.string,
+    }),
+};
+const defaultProps = {latestRun: null};
+
+function formatTime(value) {
+    return new Date(value).toLocaleString();
+}
+
+class WorkdayHistory extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = {
+            searchInput: '',
+            search: '',
+            issues: [],
+            issueTotal: 0,
+            issueOffset: 0,
+            selectedURL: null,
+            runs: [],
+            runTotal: 0,
+            runOffset: 0,
+            loading: false,
+            issueLoading: false,
+            error: null,
+            needsPermission: false,
+        };
+        this.historyRequestID = 0;
+        this.issueRequestID = 0;
+        this.loadHistory = this.loadHistory.bind(this);
+        this.loadIssue = this.loadIssue.bind(this);
+        this.search = this.search.bind(this);
+    }
+
+    componentDidMount() {
+        this.loadHistory();
+    }
+
+    componentDidUpdate(prevProps) {
+        const previous = prevProps.latestRun;
+        const current = this.props.latestRun;
+        if (
+            previous &&
+            current &&
+            previous.id === current.id &&
+            previous.status === current.status
+        ) {
+            return;
+        }
+        if (!previous && !current) {
+            return;
+        }
+        this.loadHistory();
+        if (this.state.selectedURL && current && this.state.selectedURL === current.issue_url) {
+            this.loadIssue(current.issue_url);
+        }
+    }
+
+    loadHistory(offset = 0, search = this.state.search) {
+        const requestID = ++this.historyRequestID;
+        this.setState(prevState => ({
+            loading: true,
+            error: null,
+            issues: offset ? prevState.issues : [],
+        }));
+        Todo.workdayRequest('history', {search, offset}).then(response => {
+            if (requestID !== this.historyRequestID) {
+                return;
+            }
+            if (!response.success) {
+                this.setState({
+                    loading: false,
+                    error: response.error,
+                    needsPermission: !!response.needsPermission,
+                });
+                return;
+            }
+            this.setState(prevState => ({
+                loading: false,
+                needsPermission: false,
+                issues: offset ? [...prevState.issues, ...response.issues] : response.issues,
+                issueTotal: response.total,
+                issueOffset: response.next_offset,
+            }));
+        });
+    }
+
+    loadIssue(url, offset = 0) {
+        const requestID = ++this.issueRequestID;
+        this.setState(prevState => ({
+            selectedURL: url,
+            error: null,
+            issueLoading: true,
+            runs: offset ? prevState.runs : [],
+        }));
+        Todo.workdayRequest('issue', {url, offset}).then(response => {
+            if (requestID !== this.issueRequestID) {
+                return;
+            }
+            if (!response.success) {
+                this.setState({
+                    error: response.error,
+                    issueLoading: false,
+                    needsPermission: !!response.needsPermission,
+                });
+                return;
+            }
+            this.setState(prevState => ({
+                issueLoading: false,
+                needsPermission: false,
+                runs: offset ? [...prevState.runs, ...response.runs] : response.runs,
+                runTotal: response.total,
+                runOffset: response.next_offset,
+            }));
+        });
+    }
+
+    search(event) {
+        event.preventDefault();
+        const search = this.state.searchInput.trim();
+        this.issueRequestID += 1;
+        this.setState({search, selectedURL: null, runs: []});
+        this.loadHistory(0, search);
+    }
+
+    render() {
+        return (
+            <section className="k2-workday-history">
+                <h3>Workday history</h3>
+                <form onSubmit={this.search}>
+                    <input
+                        type="search"
+                        aria-label="Search Workday history"
+                        placeholder="Search issue title or number"
+                        value={this.state.searchInput}
+                        onChange={event => this.setState({searchInput: event.target.value})}
+                    />
+                    <button type="submit" className="btn btn-sm">
+                        Search
+                    </button>
+                </form>
+                {this.state.error && <p role="alert">{this.state.error}</p>}
+                {this.state.needsPermission && (
+                    <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => Todo.requestPermission('companion')}
+                    >
+                        Allow local companion
+                    </button>
+                )}
+                {!this.state.loading && !this.state.error && this.state.issueTotal === 0 && (
+                    <p>No Workday issues match this search.</p>
+                )}
+                <p>{`${this.state.issueTotal} issue${this.state.issueTotal === 1 ? '' : 's'} in history`}</p>
+                <button type="button" className="btn btn-sm" onClick={() => this.loadHistory()}>
+                    Refresh history
+                </button>
+                <ul className="k2-workday-history-list">
+                    {_.map(this.state.issues, issue => (
+                        <li key={issue.issue_url}>
+                            <button
+                                type="button"
+                                className="k2-workday-history-link"
+                                onClick={() => this.loadIssue(issue.issue_url)}
+                            >
+                                {issue.title}
+                            </button>
+                            <span>{issue.status}</span>
+                            {issue.result && <p>{issue.result.headline}</p>}
+                            <small>{formatTime(issue.started_at)}</small>
+                        </li>
+                    ))}
+                </ul>
+                {this.state.issueOffset < this.state.issueTotal && (
+                    <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={this.state.loading}
+                        onClick={() => this.loadHistory(this.state.issueOffset)}
+                    >
+                        Show older issues
+                    </button>
+                )}
+                {this.state.selectedURL && (
+                    <div className="k2-workday-history-detail">
+                        <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => {
+                                this.issueRequestID += 1;
+                                this.setState({selectedURL: null});
+                            }}
+                        >
+                            Close details
+                        </button>
+                        <h4>
+                            <a
+                                href={this.state.selectedURL}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                            >
+                                {this.state.selectedURL}
+                            </a>
+                        </h4>
+                        {this.state.issueLoading && <p>Loading issue history…</p>}
+                        {_.map(this.state.runs, run => (
+                            <div key={run.id} className="k2-workday-history-run">
+                                <small>{formatTime(run.started_at)}</small>
+                                <WorkdayResult run={run} />
+                            </div>
+                        ))}
+                        {this.state.runOffset < this.state.runTotal && (
+                            <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={() =>
+                                    this.loadIssue(this.state.selectedURL, this.state.runOffset)
+                                }
+                            >
+                                Show older runs
+                            </button>
+                        )}
+                    </div>
+                )}
+            </section>
+        );
+    }
+}
+
+WorkdayHistory.propTypes = propTypes;
+WorkdayHistory.defaultProps = defaultProps;
+
+export default WorkdayHistory;

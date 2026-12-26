@@ -34,6 +34,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from workday import Workday
+
 STATE_DIR = Path(os.environ.get("K2_TODO_DIR", Path.home() / ".k2-todo"))
 PORT = int(os.environ.get("K2_TODO_PORT", "4767"))
 MAX_EVENTS = 1000
@@ -44,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 4
+VERSION = 12
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -57,6 +59,14 @@ MAX_SUBAGENT_HOURS = 3
 GITHUB = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+)/(pull|issues)/(\d+)[^\s<>\"')\]]*", re.I)
 HEADING = re.compile(r"#{1,6}\s")
 SLACK = re.compile(r"https://[\w.-]+\.slack\.com/archives/([A-Z0-9]+)/p(\d{16})[^\s<>\"')\]]*", re.I)
+WORKDAY = None
+
+
+def get_workday():
+    global WORKDAY
+    if WORKDAY is None or WORKDAY.state_dir != STATE_DIR:
+        WORKDAY = Workday(STATE_DIR)
+    return WORKDAY
 
 
 def now_iso():
@@ -430,6 +440,12 @@ def handle_prompt(session, client, cwd, prompt, in_background=True, transcript=N
     update_session(session, id=session, seen=True, client=client, cwd=cwd,
                    firstPrompt=state.get("firstPrompt") or clean_prompt(prompt)[:200] or None,
                    **({"transcript": transcript} if transcript else {}))
+    if client == "codex" and os.environ.get("K2_WORKDAY_RUN") and url:
+        ensure_server()
+        link_chat(url, os.environ.get("K2_WORKDAY_TITLE") or None, session, client, cwd,
+                  "investigating BugBot issue", prompt_at)
+        set_state(session, "working", prompt_at)
+        return
     if not url and not linked and not tasks:
         return
 
@@ -550,6 +566,23 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.reply(403, {"error": "forbidden"})
         url = urlparse(self.path)
+        if url.path == "/api/workday/status":
+            return self.reply(200, get_workday().status())
+        if url.path == "/api/workday/budget":
+            return self.reply(200, get_workday().budget())
+        if url.path == "/api/workday/decisions":
+            return self.reply(200, get_workday().decisions())
+        if url.path in ("/api/workday/history", "/api/workday/issue"):
+            query = parse_qs(url.query)
+            try:
+                offset = int((query.get("offset") or ["0"])[0])
+                if url.path == "/api/workday/history":
+                    result = get_workday().history((query.get("search") or [""])[0], offset)
+                else:
+                    result = get_workday().issue((query.get("url") or [""])[0], offset)
+                return self.reply(200, result)
+            except (TypeError, ValueError) as error:
+                return self.reply(400, {"error": str(error)})
         if url.path == "/api/chats":
             return self.reply(200, {"chats": recent_chats(), "version": VERSION})
         if url.path != "/api/events":
@@ -565,9 +598,40 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.reply(403, {"error": "forbidden"})
         if self.path == "/api/shutdown":
+            if WORKDAY is not None:
+                WORKDAY.shutdown()
             self.reply(200, {"ok": True})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return None
+        if self.path == "/api/workday/pause":
+            return self.reply(200, get_workday().pause())
+        if self.path == "/api/workday/start":
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                return self.reply(200, get_workday().start(body["queue"], body.get("repository"), body.get("all_issue_types", False)))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path == "/api/workday/budget":
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                return self.reply(200, get_workday().set_budget(body["daily_limit"], body["run_reservation"]))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path in ("/api/workday/decision/demo", "/api/workday/decision/respond"):
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if length < 1 or length > 250000:
+                    raise ValueError("Invalid decision request size")
+                body = json.loads(self.rfile.read(length))
+                if self.path.endswith("/demo"):
+                    result = get_workday().create_demo_decision(body["run_id"], body["issue"])
+                else:
+                    result = get_workday().respond_to_decision(
+                        body["id"], body["choice"], body.get("guidance", ""), body.get("issue"), body.get("actor")
+                    )
+                return self.reply(200, result)
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
         if self.path != "/api/list":
             return self.reply(404, {"error": "not found"})
         try:
@@ -633,6 +697,7 @@ def reorder(layout):
 
 
 OPENCODE_PLUGIN = Path(__file__).with_name("opencode-plugin.js")
+WORKDAY_MODULE = Path(__file__).with_name("workday.py")
 
 
 def install():
@@ -641,6 +706,8 @@ def install():
     script = STATE_DIR / "k2_todo.py"
     if Path(__file__).resolve() != script.resolve():
         shutil.copy(Path(__file__), script)
+    if WORKDAY_MODULE.resolve() != (STATE_DIR / "workday.py").resolve():
+        shutil.copy(WORKDAY_MODULE, STATE_DIR / "workday.py")
     claude_events = {
         "UserPromptSubmit": None, "Stop": None, "StopFailure": None, "SessionEnd": None, "Notification": None,
         "PreToolUse": "AskUserQuestion", "PostToolUse": "AskUserQuestion", "SubagentStart": None, "SubagentStop": None,

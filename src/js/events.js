@@ -254,11 +254,12 @@ function callCompanion(path, body) {
         method: body ? 'POST' : 'GET',
         headers: {'X-K2-Todo': '1', 'Content-Type': 'application/json'},
         body: body ? JSON.stringify(body) : undefined,
-    }).then(response => {
+    }).then(async response => {
+        const result = await response.json();
         if (!response.ok) {
-            throw new Error(`Companion responded ${response.status}`);
+            throw new Error(result.error || `Companion responded ${response.status}`);
         }
-        return response.json();
+        return result;
     });
 }
 
@@ -368,6 +369,51 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
         callCompanion('/api/chats')
             .then(sendResponse)
             .catch(() => sendResponse(null));
+        return true;
+    }
+
+    if (request.action === 'workday-companion') {
+        hasPermission('companion').then(isAllowed => {
+            if (!isAllowed) {
+                sendResponse({
+                    success: false,
+                    needsPermission: true,
+                    error: 'K2 needs permission to connect to the local companion.',
+                });
+                return;
+            }
+            const data = request.data || {};
+            const paths = {
+                status: '/api/workday/status',
+                budget: '/api/workday/budget',
+                'save-budget': '/api/workday/budget',
+                start: '/api/workday/start',
+                pause: '/api/workday/pause',
+                history: `/api/workday/history?search=${encodeURIComponent(data.search || '')}&offset=${encodeURIComponent(data.offset || 0)}`,
+                issue: `/api/workday/issue?url=${encodeURIComponent(data.url || '')}&offset=${encodeURIComponent(data.offset || 0)}`,
+                decisions: '/api/workday/decisions',
+                'decision-demo': '/api/workday/decision/demo',
+                'decision-respond': '/api/workday/decision/respond',
+            };
+            const path = paths[request.command];
+            if (!path) {
+                sendResponse({success: false, error: 'Unknown Workday command'});
+                return;
+            }
+            let body;
+            if (request.command === 'start') {
+                body = _.isArray(data) ? {queue: data} : data;
+            } else if (
+                ['pause', 'save-budget', 'decision-demo', 'decision-respond'].includes(
+                    request.command,
+                )
+            ) {
+                body = data;
+            }
+            callCompanion(path, body)
+                .then(result => sendResponse({success: true, ...result}))
+                .catch(error => sendResponse({success: false, error: error.message}));
+        });
         return true;
     }
 

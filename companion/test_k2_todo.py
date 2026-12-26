@@ -64,6 +64,17 @@ class FirstWorkLinkTest(unittest.TestCase):
         self.assertEqual(k2_todo.first_work_link(prompt.rsplit("\n", 1)[0]), "https://github.com/Expensify/App/pull/1#top")
 
 
+class WorkdayHookTest(CompanionTestCase):
+    def test_links_workday_chat_without_a_summary_model_call(self):
+        url = "https://github.com/Expensify/Expensify/issues/718218"
+        with mock.patch.dict(os.environ, {"K2_WORKDAY_RUN": "run-1", "K2_WORKDAY_TITLE": "[BugBot] Receipt"}):
+            with mock.patch.object(k2_todo, "summarize_prompt") as summarize:
+                k2_todo.handle_prompt(SESSION, "codex", "/repo", f"Investigate {url}", in_background=False)
+        summarize.assert_not_called()
+        self.assertEqual(self.events()[0]["url"], url)
+        self.assertEqual(self.events()[0]["title"], "[BugBot] Receipt")
+
+
 class EventLogTest(CompanionTestCase):
     def test_events_are_numbered_and_old_ones_pruned(self):
         with mock.patch.object(k2_todo, "MAX_EVENTS", 2):
@@ -378,6 +389,27 @@ class ServerTest(CompanionTestCase):
 
         k2_todo.update_session(SESSION, seen=True, client="vscode", cwd="/repo")
         self.assertEqual([chat["session"] for chat in call("/api/chats", headers=header)[1]["chats"]], [SESSION])
+        self.assertEqual(call("/api/workday/status", headers=header)[1]["run"], None)
+        self.assertEqual(call("/api/workday/budget", headers=header)[1]["daily_limit"], 1_000_000)
+        self.assertEqual(call("/api/workday/budget", {"daily_limit": 750_000, "run_reservation": 250_000}, header)[1]["run_reservation"], 250_000)
+        self.assertEqual(call("/api/workday/budget", {"daily_limit": 10, "run_reservation": 250_000}, header)[0], 400)
+        self.assertEqual(call("/api/workday/budget", headers=header)[1]["daily_limit"], 750_000)
+        self.assertEqual(call("/api/workday/history?search=receipt&offset=0", headers=header)[1]["issues"], [])
+        self.assertEqual(call("/api/workday/issue?url=invalid", headers=header)[0], 400)
+        self.assertEqual(call("/api/workday/decisions", headers=header)[1]["decisions"], [])
+        self.assertEqual(call("/api/workday/decision/demo", {"run_id": "missing", "issue": {}}, header)[0], 400)
+
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/1", "title": "[BugBot] Test", "body": "Issue details", "column": "Daily", "state": "Ready for triage"}
+        with k2_todo.get_workday()._connect() as db:
+            db.execute("INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model) VALUES ('run', ?, ?, 'Daily', 'complete', '2026-12-23', 'test-model')", (issue["url"], issue["title"]))
+        status, created = call("/api/workday/decision/demo", {"run_id": "run", "issue": issue}, header)
+        self.assertEqual(status, 200)
+        decision_id = created["decision"]["id"]
+        inbox = call("/api/workday/decisions", headers=header)[1]
+        self.assertEqual((inbox["decisions"][0]["id"], inbox["attention_count"]), (decision_id, 1))
+        status, answered = call("/api/workday/decision/respond", {"id": decision_id, "choice": "approve_agent", "actor": "agent", "issue": issue}, header)
+        self.assertEqual((status, answered["decision"]["status"]), (200, "ready"))
+        self.assertEqual(call("/api/workday/decisions", headers=header)[1]["attention_count"], 0)
 
 
 if __name__ == "__main__":

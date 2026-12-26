@@ -27,13 +27,14 @@ With it installed:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Expensify/k2-extension/main/companion/k2_todo.py -o /tmp/k2_todo.py
+curl -fsSL https://raw.githubusercontent.com/Expensify/k2-extension/main/companion/workday.py -o /tmp/workday.py
 curl -fsSL https://raw.githubusercontent.com/Expensify/k2-extension/main/companion/opencode-plugin.js -o /tmp/opencode-plugin.js
 python3 /tmp/k2_todo.py install
 ```
 
 Or run `python3 companion/k2_todo.py install` from a checkout of this repo. `install`:
 
-1. Copies the script to `~/.k2-todo/k2_todo.py`.
+1. Copies the script and Workday module to `~/.k2-todo/`.
 2. Adds hooks for it to `~/.claude/settings.json` (Claude Code in the terminal, VS Code, and the Claude app).
 3. Adds hooks for it to `~/.codex/hooks.json`, if you use Codex. Codex asks you once to review and trust new hooks;
    trust them, or Codex won't run them.
@@ -64,6 +65,68 @@ optional, so K2 updates don't need everyone's approval.
     ```
 
 Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
+
+## Workday pilot
+
+The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
+`python3 companion/k2_todo.py install` from this checkout to install companion version 12 and restart it. Open
+**Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
+the first ready issue of any type in Daily, Weekly, then Monthly order. The older extension remains BugBot-only
+until its unpacked `dist` is reloaded. A `[BugBot]` title match is case insensitive.
+Held, under-review, and other-owned issues remain in the preview but do not start. A second click while a run
+is active returns the same run. An issue already started today is not started again after a restart.
+
+BugBot issues use the `$investigate-bugbot-issue` skill. Other issues receive a focused, read-only triage in an
+isolated empty workspace unless a checkout is entered. Triage identifies the issue type, current status,
+evidence, next step, and next owner; it does not make code changes or send messages. Each Start still runs only
+one issue. Continuous dispatch and immediate pause are later milestones. The worker runs the official Codex CLI
+in read-only mode. The default
+requested model is `gpt-6-luna` at low reasoning effort. Set `K2_WORKDAY_MODEL` when starting the companion to
+select another model, and `K2_WORKDAY_ROOT` to select the checkout Codex should inspect. The default root is
+`~/Expensidev`. Workday chooses a single Git checkout from a repository link in the issue body. If there is no
+single clear match, enter the local checkout name, such as `App` or `Auth`, in Preview workday before starting.
+One run is capped at 10 minutes or 30 started commands. **Pause** prevents new starts; it lets
+the current investigation finish. The dashboard shows recent activity, the Codex session link, and reported
+input, cached input, and output tokens. These are usage counts, not actual charges. If Codex does not report
+usage, the dashboard shows it as pending. The local run history is in `~/.k2-todo/workday.sqlite`; raw Codex
+events are in `~/.k2-todo/workday-traces`.
+Preview workday also shows a configurable daily token allowance, a reservation per start, and usage by issue.
+The defaults are 1,000,000 tokens per local day and 500,000 reserved tokens per start. A run with missing
+usage keeps its reservation counted. These are start gates based on reported tokens, not a hard cap on an
+active Codex turn or a dollar charge. An active run can exceed its reservation; the dashboard shows the overrun.
+Workday launched chats use a fixed status line, so linking them does not make the companion's usual Claude
+summary call.
+
+This pilot does not automatically dispatch the next issue. It tests one bounded investigation and recovery
+before adding continuous dispatch or more workers. If the companion restarts during a run, K2 marks it
+interrupted and does not silently start it again.
+
+Click **Workday history** to find past issues by title or number. Each issue shows its latest short result;
+open it to see every saved run, the full report, the Codex session link, and token usage. **Technical activity**
+keeps the command trace available when needed. New runs produce a structured result with a headline, up to
+three findings, evidence links, next step, and next owner. Older runs remain readable through a summary of
+their saved report.
+
+Click **Needs you** to try the local input handoff simulation. **Create test request from latest run** attaches
+a question, proposed next step, evidence, and proposed next actor to the latest completed investigation. When
+the saved result does not identify the next actor, choose whether the agent or you should handle it. For agent
+work, approve the work or send revised guidance. For a step you handle, record that you will do it or save a
+clarification question. You can snooze the request for one day. Snoozed requests return when the time expires or when
+you click **Reopen now**. The request and its activity survive a K2 reload and companion restart. Before saving
+an approval or revision, K2 refreshes the issue; a changed issue or a new hold marks the request stale. The
+simulation does not resume Codex, execute queries, or send messages. A later milestone will use these saved
+decisions to resume a worker after rechecking the issue and the requested action.
+
+The **Needs you (#)** button shows the number of requests that currently need your action even while the inbox
+is closed. It refreshes every 30 seconds. Pending requests, stale requests, and steps you said you would handle
+count toward it. Snoozed requests do not count until they wake. Use **Mark your step done** or **Dismiss stale
+request** to close those items when they no longer need you.
+
+When a new Workday investigation finishes with `next_owner: user` and a concrete question, the companion saves
+one **Worker request** automatically alongside the result. The run and request commit together, and restarting
+the companion cannot create a duplicate. Earlier reports without that explicit owner and question stay in
+history; **Create test request from latest run** is still available for trying the inbox without a paid run.
+Answering a worker request in this pilot saves the response; it does not resume the worker yet.
 
 ## Tests
 

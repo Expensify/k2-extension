@@ -3,7 +3,8 @@ import _ from 'underscore';
 import PropTypes from 'prop-types';
 import {withOnyx} from 'react-native-onyx';
 import * as Issues from '../../lib/actions/Issues';
-import PanelIssues from '../../component/panel/PanelIssues';
+import * as Todo from '../../lib/actions/Todo';
+import PanelIssues, {getOrderedFilteredIssues} from '../../component/panel/PanelIssues';
 import ONYXKEYS from '../../ONYXKEYS';
 import IssuePropTypes from '../../component/list-item/IssuePropTypes';
 import SortableGroup from '../../component/sortable-group/SortableGroup';
@@ -13,6 +14,10 @@ import FilterChip from '../../component/filter-chip/FilterChip';
 import TagFilterContext from '../../component/list-item/ItemContext';
 import * as IssueTags from '../../lib/issueTags';
 import extractQuotedTitleTerms from '../../lib/extractQuotedTitleTerms';
+import * as WorkdayPreview from '../../lib/workdayPreview';
+import WorkdayHistory from '../../component/workday/WorkdayHistory';
+import WorkdayNeedsYou from '../../component/workday/WorkdayNeedsYou';
+import WorkdayResult from '../../component/workday/WorkdayResult';
 
 const propTypes = {
     /** The number of milliseconds to refresh the data */
@@ -20,6 +25,10 @@ const propTypes = {
 
     /** All the GH issues assigned to the current user */
     issues: PropTypes.objectOf(IssuePropTypes),
+
+    dailyPriorities: PropTypes.objectOf(PropTypes.object),
+    weeklyPriorities: PropTypes.objectOf(PropTypes.object),
+    monthlyPriorities: PropTypes.objectOf(PropTypes.object),
 
     /** The other panels of the side column. No Priority joins them there because it shares the filters of this list. */
     sidePanels: PropTypes.arrayOf(
@@ -51,6 +60,9 @@ const propTypes = {
 const defaultProps = {
     issues: null,
     sidePanels: [],
+    dailyPriorities: {},
+    weeklyPriorities: {},
+    monthlyPriorities: {},
     checkboxes: {
         shouldHideOnHold: false,
         shouldHideUnderReview: false,
@@ -78,8 +90,33 @@ class ListIssuesAssigned extends React.Component {
             // The statuses and tags the user clicked on a card to show only matching issues.
             // Kept as one object so the context value only changes when the filter does.
             tagFilter: {activeTags: [], toggleTag: tag => this.toggleTag(tag)},
+            showWorkdayPreview: false,
+            showWorkdayHistory: false,
+            showWorkdayNeedsYou: false,
+            needsYouCount: null,
+            workdayCheckedAt: null,
+            workdayError: null,
+            workdayNeedsPermission: false,
+            workdayStatus: null,
+            workdayBusy: false,
+            workdayBudget: null,
+            workdayBudgetError: null,
+            workdayBudgetBusy: false,
+            workdayBudgetDirty: false,
+            workdayDailyInput: '',
+            workdayReservationInput: '',
+            workdayRepository: '',
         };
+        this.needsYouRequestID = 0;
         this.fetch = this.fetch.bind(this);
+        this.previewWorkday = this.previewWorkday.bind(this);
+        this.getWorkdayIssueSnapshot = this.getWorkdayIssueSnapshot.bind(this);
+        this.pollNeedsYouCount = this.pollNeedsYouCount.bind(this);
+        this.pollWorkday = this.pollWorkday.bind(this);
+        this.pollWorkdayBudget = this.pollWorkdayBudget.bind(this);
+        this.saveWorkdayBudget = this.saveWorkdayBudget.bind(this);
+        this.startWorkday = this.startWorkday.bind(this);
+        this.pauseWorkday = this.pauseWorkday.bind(this);
         this.toggleHeldFilter = this.toggleHeldFilter.bind(this);
         this.toggleUnderReviewFilter = this.toggleUnderReviewFilter.bind(this);
         this.toggleOwnedBySomeoneElseFilter = this.toggleOwnedBySomeoneElseFilter.bind(this);
@@ -94,16 +131,33 @@ class ListIssuesAssigned extends React.Component {
 
     componentDidMount() {
         this.fetch();
-
-        if (this.props.pollInterval && !this.interval) {
-            this.interval = setInterval(this.fetch, this.props.pollInterval);
+        this.pollNeedsYouCount();
+        this.needsYouInterval = setInterval(this.pollNeedsYouCount, 30000);
+        this.workdayInterval = setInterval(() => {
+            if (
+                !this.state.showWorkdayPreview &&
+                !this.state.showWorkdayHistory &&
+                !this.state.showWorkdayNeedsYou
+            ) {
+                return;
+            }
+            this.pollWorkday();
+            if (this.state.showWorkdayPreview) {
+                this.pollWorkdayBudget();
+            }
+        }, 5000);
+        if (!this.props.pollInterval || this.interval) {
+            return;
         }
+        this.interval = setInterval(this.fetch, this.props.pollInterval);
     }
 
     componentWillUnmount() {
         if (this.interval) {
             clearInterval(this.interval);
         }
+        clearInterval(this.workdayInterval);
+        clearInterval(this.needsYouInterval);
 
         // Cancel any pending debounced search
         this.applyDebouncedSearchFilter.cancel();
@@ -162,6 +216,194 @@ class ListIssuesAssigned extends React.Component {
 
     fetch() {
         Issues.getAllAssigned();
+    }
+
+    previewWorkday() {
+        if (this.state.showWorkdayPreview) {
+            this.setState({showWorkdayPreview: false});
+            return;
+        }
+        this.setState({
+            showWorkdayPreview: true,
+            showWorkdayHistory: false,
+            showWorkdayNeedsYou: false,
+            workdayCheckedAt: null,
+            workdayError: null,
+        });
+        this.pollWorkday();
+        this.pollWorkdayBudget();
+        Issues.getAllAssigned(true).then(
+            issues => {
+                if (!issues) {
+                    this.setState({workdayError: 'Could not refresh assigned issues. Try again.'});
+                    return;
+                }
+                this.setState({workdayCheckedAt: new Date(), workdayError: null});
+            },
+            () => this.setState({workdayError: 'Could not refresh assigned issues. Try again.'}),
+        );
+    }
+
+    buildWorkdayRows(issues) {
+        return WorkdayPreview.getWorkdayRows(
+            _.map(
+                [
+                    {name: 'Daily', priorities: this.props.dailyPriorities},
+                    {name: 'Weekly', priorities: this.props.weeklyPriorities},
+                    {name: 'Monthly', priorities: this.props.monthlyPriorities},
+                ],
+                column => ({
+                    name: column.name,
+                    issues: getOrderedFilteredIssues({
+                        issues: _.filter(issues || {}, issue =>
+                            _.some(issue.labels, label => label.name === column.name),
+                        ),
+                        priorities: column.priorities || {},
+                    }),
+                }),
+            ),
+        );
+    }
+
+    getWorkdayIssueSnapshot(url) {
+        return Issues.getAllAssigned(true).then(issues => {
+            if (!issues) {
+                throw new Error('Could not refresh assigned issues. No decision was saved.');
+            }
+            const row = _.find(this.buildWorkdayRows(issues), item => item.issue.url === url);
+            return row
+                ? {
+                      url: row.issue.url,
+                      title: row.issue.title,
+                      body: row.issue.body || '',
+                      column: row.column,
+                      state: row.state,
+                  }
+                : null;
+        });
+    }
+
+    pollNeedsYouCount() {
+        const requestID = ++this.needsYouRequestID;
+        Todo.workdayRequest('decisions').then(response => {
+            if (requestID !== this.needsYouRequestID) {
+                return;
+            }
+            this.setState({
+                needsYouCount:
+                    response.success && Number.isInteger(response.attention_count)
+                        ? response.attention_count
+                        : null,
+            });
+        });
+    }
+
+    pollWorkday() {
+        Todo.workdayRequest('status').then(response => {
+            if (response.success) {
+                this.setState({
+                    workdayStatus: response,
+                    workdayError: null,
+                    workdayNeedsPermission: false,
+                });
+            } else {
+                this.setState({
+                    workdayError: response.error,
+                    workdayNeedsPermission: !!response.needsPermission,
+                });
+            }
+        });
+    }
+
+    pollWorkdayBudget() {
+        Todo.workdayRequest('budget').then(response => {
+            if (!response.success) {
+                this.setState({workdayBudgetError: response.error});
+                return;
+            }
+            this.setState(prevState => ({
+                workdayBudget: response,
+                workdayBudgetError: null,
+                workdayDailyInput: prevState.workdayBudgetDirty
+                    ? prevState.workdayDailyInput
+                    : String(response.daily_limit),
+                workdayReservationInput: prevState.workdayBudgetDirty
+                    ? prevState.workdayReservationInput
+                    : String(response.run_reservation),
+            }));
+        });
+    }
+
+    saveWorkdayBudget(event) {
+        event.preventDefault();
+        this.setState({workdayBudgetBusy: true, workdayBudgetError: null});
+        Todo.workdayRequest('save-budget', {
+            daily_limit: Number(this.state.workdayDailyInput),
+            run_reservation: Number(this.state.workdayReservationInput),
+        })
+            .then(response => {
+                if (!response.success) {
+                    throw new Error(response.error);
+                }
+                this.setState({
+                    workdayBudget: response,
+                    workdayBudgetDirty: false,
+                    workdayDailyInput: String(response.daily_limit),
+                    workdayReservationInput: String(response.run_reservation),
+                });
+            })
+            .catch(error => this.setState({workdayBudgetError: error.message}))
+            .finally(() => this.setState({workdayBudgetBusy: false}));
+    }
+
+    startWorkday() {
+        this.setState({workdayBusy: true, workdayError: null});
+        Issues.getAllAssigned(true)
+            .then(issues => {
+                if (!issues) {
+                    throw new Error('Could not refresh assigned issues. No worker started.');
+                }
+                const rows = this.buildWorkdayRows(issues);
+                this.setState({workdayCheckedAt: new Date()});
+                return Todo.workdayRequest('start', {
+                    repository: this.state.workdayRepository.trim() || null,
+                    all_issue_types: true,
+                    queue: _.map(rows, row => ({
+                        url: row.issue.url,
+                        title: row.issue.title,
+                        body: row.issue.body,
+                        column: row.column,
+                        state: row.state,
+                    })),
+                });
+            })
+            .then(response => {
+                if (!response.success) {
+                    this.setState({workdayNeedsPermission: !!response.needsPermission});
+                    throw new Error(response.error);
+                }
+                this.setState({
+                    workdayStatus: response,
+                    workdayNeedsPermission: false,
+                    workdayRepository: '',
+                });
+                this.pollWorkdayBudget();
+            })
+            .catch(error => this.setState({workdayError: error.message}))
+            .finally(() => this.setState({workdayBusy: false}));
+    }
+
+    pauseWorkday() {
+        Todo.workdayRequest('pause').then(response => {
+            if (response.success) {
+                this.setState({workdayStatus: response});
+            } else {
+                this.setState({
+                    workdayError: response.error,
+                    workdayNeedsPermission: !!response.needsPermission,
+                });
+            }
+        });
     }
 
     /**
@@ -323,6 +565,15 @@ class ListIssuesAssigned extends React.Component {
     }
 
     render() {
+        const workdayRows = this.buildWorkdayRows(this.props.issues);
+        const nextWorkdayIssue = _.find(workdayRows, row => row.actionable);
+        const unprioritizedCount = _.filter(
+            this.props.issues || {},
+            issue =>
+                !_.some(issue.labels, label =>
+                    _.contains(['Hourly', 'Daily', 'Weekly', 'Monthly'], label.name),
+                ),
+        ).length;
         const hourlyIssues = this.filterIssues(
             _.pick(this.props.issues, issue => _.findWhere(issue.labels, {name: 'Hourly'})),
         );
@@ -347,6 +598,7 @@ class ListIssuesAssigned extends React.Component {
         );
 
         const {activeTags} = this.state.tagFilter;
+        const workdayRun = this.state.workdayStatus && this.state.workdayStatus.run;
         const shownCount = _.reduce(
             [hourlyIssues, dailyIssues, weeklyIssues, monthlyIssues, issuesNoLabel],
             (total, list) => total + _.size(list),
@@ -422,6 +674,261 @@ class ListIssuesAssigned extends React.Component {
                             onChange={this.applySearchFilter}
                         />
                         <TableViewToggle tableKey="issues" text="assigned issues" />
+                    </div>
+                    <div className="k2-workday-preview">
+                        <button
+                            type="button"
+                            className="btn btn-sm"
+                            aria-expanded={this.state.showWorkdayPreview}
+                            onClick={this.previewWorkday}
+                        >
+                            {this.state.showWorkdayPreview ? 'Hide preview' : 'Preview workday'}
+                        </button>
+                        <button
+                            type="button"
+                            className="btn btn-sm k2-workday-history-toggle"
+                            aria-expanded={this.state.showWorkdayHistory}
+                            onClick={() => {
+                                const openingHistory = !this.state.showWorkdayHistory;
+                                this.setState(prevState => ({
+                                    showWorkdayHistory: !prevState.showWorkdayHistory,
+                                    showWorkdayPreview: openingHistory
+                                        ? false
+                                        : prevState.showWorkdayPreview,
+                                    showWorkdayNeedsYou: openingHistory
+                                        ? false
+                                        : prevState.showWorkdayNeedsYou,
+                                }));
+                                if (openingHistory) {
+                                    this.pollWorkday();
+                                }
+                            }}
+                        >
+                            {this.state.showWorkdayHistory ? 'Hide history' : 'Workday history'}
+                        </button>
+                        <button
+                            type="button"
+                            className="btn btn-sm k2-workday-history-toggle"
+                            aria-expanded={this.state.showWorkdayNeedsYou}
+                            onClick={() => {
+                                const openingRequests = !this.state.showWorkdayNeedsYou;
+                                this.setState({
+                                    showWorkdayNeedsYou: openingRequests,
+                                    showWorkdayPreview: false,
+                                    showWorkdayHistory: false,
+                                });
+                                if (openingRequests) {
+                                    this.pollWorkday();
+                                    this.pollNeedsYouCount();
+                                }
+                            }}
+                        >
+                            {`${this.state.showWorkdayNeedsYou ? 'Hide requests' : 'Needs you'} (${this.state.needsYouCount === null ? '?' : this.state.needsYouCount})`}
+                        </button>
+                        {this.state.showWorkdayPreview && (
+                            <div className="k2-workday-preview-content">
+                                <div className="k2-workday-budget">
+                                    <strong>Workday token allowance</strong>
+                                    {this.state.workdayBudget && (
+                                        <span>{` ${this.state.workdayBudget.counted_tokens.toLocaleString()} / ${this.state.workdayBudget.daily_limit.toLocaleString()} counted today; ${this.state.workdayBudget.remaining_tokens.toLocaleString()} remaining`}</span>
+                                    )}
+                                    <form onSubmit={this.saveWorkdayBudget}>
+                                        <label>
+                                            Daily allowance
+                                            <input
+                                                type="number"
+                                                min="100000"
+                                                max="20000000"
+                                                step="1000"
+                                                value={this.state.workdayDailyInput}
+                                                onChange={event =>
+                                                    this.setState({
+                                                        workdayDailyInput: event.target.value,
+                                                        workdayBudgetDirty: true,
+                                                    })
+                                                }
+                                            />
+                                        </label>
+                                        <label>
+                                            Reserve per start
+                                            <input
+                                                type="number"
+                                                min="50000"
+                                                step="1000"
+                                                value={this.state.workdayReservationInput}
+                                                onChange={event =>
+                                                    this.setState({
+                                                        workdayReservationInput: event.target.value,
+                                                        workdayBudgetDirty: true,
+                                                    })
+                                                }
+                                            />
+                                        </label>
+                                        <button
+                                            type="submit"
+                                            className="btn btn-sm"
+                                            disabled={
+                                                this.state.workdayBudgetBusy ||
+                                                !this.state.workdayBudgetDirty
+                                            }
+                                        >
+                                            Save allowance
+                                        </button>
+                                    </form>
+                                    {this.state.workdayBudgetError && (
+                                        <p role="alert">{this.state.workdayBudgetError}</p>
+                                    )}
+                                    <small>
+                                        Tokens are counted from Codex usage reports. A reservation
+                                        blocks new starts when the daily allowance is full; an
+                                        active run can exceed its reservation.
+                                    </small>
+                                    {this.state.workdayBudget &&
+                                        this.state.workdayBudget.issues.length > 0 && (
+                                            <details>
+                                                <summary>Usage by issue today</summary>
+                                                <ul>
+                                                    {_.map(
+                                                        this.state.workdayBudget.issues,
+                                                        issue => (
+                                                            <li key={issue.issue_url}>
+                                                                <a
+                                                                    href={issue.issue_url}
+                                                                    target="_blank"
+                                                                    rel="noopener noreferrer"
+                                                                >
+                                                                    {issue.title}
+                                                                </a>
+                                                                {` — ${issue.reported_tokens.toLocaleString()} reported, ${issue.counted_tokens.toLocaleString()} counted`}
+                                                            </li>
+                                                        ),
+                                                    )}
+                                                </ul>
+                                            </details>
+                                        )}
+                                </div>
+                                <div className="k2-workday-checkout">
+                                    <label htmlFor="k2-workday-repository">
+                                        Checkout for next issue (optional for general triage)
+                                    </label>
+                                    <input
+                                        id="k2-workday-repository"
+                                        type="text"
+                                        placeholder="App or Auth"
+                                        value={this.state.workdayRepository}
+                                        onChange={event =>
+                                            this.setState({workdayRepository: event.target.value})
+                                        }
+                                    />
+                                    <small>
+                                        Leave blank for isolated general triage. BugBot
+                                        investigations infer a repository from the issue body or
+                                        need a checkout name.
+                                    </small>
+                                    {nextWorkdayIssue && (
+                                        <small>{`Next eligible issue: ${nextWorkdayIssue.issue.title}`}</small>
+                                    )}
+                                </div>
+                                <div className="k2-workday-controls">
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        disabled={
+                                            this.state.workdayBusy ||
+                                            !this.state.workdayBudget ||
+                                            !this.state.workdayBudget.can_start ||
+                                            (workdayRun && workdayRun.status === 'running')
+                                        }
+                                        onClick={this.startWorkday}
+                                    >
+                                        Start workday
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        onClick={this.pauseWorkday}
+                                    >
+                                        Pause
+                                    </button>
+                                    <small>
+                                        One read-only issue per start, capped at 10 minutes or 30
+                                        commands. BugBot uses its investigation skill; other issues
+                                        receive focused triage. Pause lets the active run finish.
+                                    </small>
+                                    {this.state.workdayStatus &&
+                                        this.state.workdayStatus.paused && (
+                                            <span>Paused after the current issue</span>
+                                        )}
+                                </div>
+                                <div className="k2-workday-preview-heading">
+                                    <strong>Workday queue</strong>
+                                    {this.state.workdayCheckedAt && (
+                                        <span>{`Checked ${this.state.workdayCheckedAt.toLocaleTimeString()}`}</span>
+                                    )}
+                                </div>
+                                {this.state.workdayError && (
+                                    <p role="alert">{this.state.workdayError}</p>
+                                )}
+                                {this.state.workdayNeedsPermission && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        onClick={() => Todo.requestPermission('companion')}
+                                    >
+                                        Allow local companion
+                                    </button>
+                                )}
+                                {workdayRun && workdayRun.status === 'running' && (
+                                    <div className="k2-workday-run">
+                                        <a
+                                            href={workdayRun.issue_url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                        >
+                                            {workdayRun.title}
+                                        </a>
+                                        <WorkdayResult run={workdayRun} />
+                                    </div>
+                                )}
+                                <p>
+                                    {nextWorkdayIssue
+                                        ? `First to triage: ${nextWorkdayIssue.issue.title}`
+                                        : 'No issue is ready for triage in these columns.'}
+                                </p>
+                                {unprioritizedCount > 0 && (
+                                    <p>{`${unprioritizedCount} assigned issue${unprioritizedCount === 1 ? '' : 's'} need a priority column before joining this queue.`}</p>
+                                )}
+                                <ol className="k2-workday-preview-list">
+                                    {_.map(workdayRows, row => (
+                                        <li key={row.issue.url}>
+                                            <span className="k2-workday-preview-column">
+                                                {row.column}
+                                            </span>
+                                            <a
+                                                href={row.issue.url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                            >
+                                                {row.issue.title}
+                                            </a>
+                                            <span>{row.state}</span>
+                                            <small>{row.next}</small>
+                                        </li>
+                                    ))}
+                                </ol>
+                            </div>
+                        )}
+                        {this.state.showWorkdayHistory && <WorkdayHistory latestRun={workdayRun} />}
+                        {this.state.showWorkdayNeedsYou && (
+                            <WorkdayNeedsYou
+                                latestRun={workdayRun}
+                                getIssueSnapshot={this.getWorkdayIssueSnapshot}
+                                onCountChange={count => {
+                                    this.needsYouRequestID += 1;
+                                    this.setState({needsYouCount: count});
+                                }}
+                            />
+                        )}
                     </div>
                     <SortableGroup
                         groupKey="issue-columns"
@@ -544,4 +1051,7 @@ export default withOnyx({
     checkboxes: {
         key: ONYXKEYS.ISSUES.CHECKBOXES,
     },
+    dailyPriorities: {key: `${ONYXKEYS.ISSUES.COLLECTION_PRIORITIES}Daily`},
+    weeklyPriorities: {key: `${ONYXKEYS.ISSUES.COLLECTION_PRIORITIES}Weekly`},
+    monthlyPriorities: {key: `${ONYXKEYS.ISSUES.COLLECTION_PRIORITIES}Monthly`},
 })(ListIssuesAssigned);

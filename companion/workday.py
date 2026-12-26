@@ -1,0 +1,643 @@
+"""One-issue, read-only Codex pilot for the K2 Workday queue."""
+
+import datetime
+import contextlib
+import hashlib
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import threading
+import uuid
+from pathlib import Path
+
+ISSUE_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/issues/\d+$", re.I)
+BUGBOT = re.compile(r"\[bugbot\]", re.I)
+MAX_SECONDS = 600
+MAX_COMMANDS = 30
+HISTORY_PAGE_SIZE = 20
+DEFAULT_DAILY_TOKENS = 1_000_000
+DEFAULT_RUN_RESERVATION = 500_000
+MAX_DAILY_TOKENS = 20_000_000
+
+RESULT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "outcome": {"type": "string", "enum": ["confirmed", "not_confirmed", "intentional", "blocked", "needs_user", "triaged", "waiting"]},
+        "issue_type": {"type": "string"},
+        "headline": {"type": "string"},
+        "findings": {"type": "array", "items": {"type": "string"}},
+        "next_step": {"type": "string"},
+        "next_owner": {"type": "string", "enum": ["agent", "user", "other", "none", "unknown"]},
+        "question": {"type": "string"},
+        "evidence_links": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["outcome", "issue_type", "headline", "findings", "next_step", "next_owner", "question", "evidence_links"],
+    "additionalProperties": False,
+}
+
+
+def timestamp():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def local_day_start():
+    local_now = datetime.datetime.now().astimezone()
+    return local_now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def compact_legacy_text(value):
+    """Turns the first sentence of an older Markdown report into plain card text."""
+    plain = re.sub(r"\[([^\]]+)\]\(https://[^)]+\)", r"\1", value)
+    plain = re.sub(r"[`*_]", "", plain)
+    plain = re.sub(r"\s+", " ", plain).strip()
+    sentence = re.split(r"(?<=[.!?])\s+", plain, maxsplit=1)[0]
+    if len(sentence) <= 240:
+        return sentence
+    return sentence[:237].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+
+
+def result_from_message(message):
+    """Normalizes a structured final answer, or extracts a useful card from an older Markdown answer."""
+    try:
+        value = json.loads(message)
+    except (TypeError, ValueError):
+        value = None
+    if isinstance(value, dict) and value.get("headline"):
+        findings = value.get("findings") if isinstance(value.get("findings"), list) else []
+        evidence_links = value.get("evidence_links") if isinstance(value.get("evidence_links"), list) else []
+        return {
+            "outcome": value.get("outcome") if value.get("outcome") in RESULT_SCHEMA["properties"]["outcome"]["enum"] else "blocked",
+            "issue_type": str(value.get("issue_type") or "")[:80],
+            "headline": str(value["headline"])[:250],
+            "findings": [str(item)[:500] for item in findings[:3]],
+            "next_step": str(value.get("next_step") or "")[:500],
+            "next_owner": value.get("next_owner") if value.get("next_owner") in RESULT_SCHEMA["properties"]["next_owner"]["enum"] else "unknown",
+            "question": str(value.get("question") or "")[:500],
+            "evidence_links": [url for url in evidence_links[:5] if isinstance(url, str) and url.startswith("https://")],
+        }
+    message = str(message or "")
+    blocks = [block.strip() for block in message.split("\n\n") if block.strip()]
+    headline = re.sub(r"^Verdict:\s*", "", compact_legacy_text(blocks[0] if blocks else "No result saved"), flags=re.I)[:250]
+    next_step = re.search(r"\*\*Next step:\*\*\s*(.+)", message)
+    first_finding = compact_legacy_text(blocks[1]) if len(blocks) > 1 else ""
+    return {
+        "outcome": "confirmed" if headline.lower().startswith("confirmed") else "unknown",
+        "issue_type": "",
+        "headline": headline,
+        "findings": [first_finding] if first_finding else [],
+        "next_step": compact_legacy_text(next_step.group(1)) if next_step else "",
+        "next_owner": "unknown",
+        "question": "",
+        "evidence_links": re.findall(r"https://[^\s)]+", message)[:5],
+    }
+
+
+class Workday:
+    def __init__(self, state_dir):
+        self.state_dir = Path(state_dir)
+        self.database = self.state_dir / "workday.sqlite"
+        self._lock = threading.Lock()
+        self._process = None
+        self._init_db()
+
+    @contextlib.contextmanager
+    def _connect(self):
+        connection = sqlite3.connect(self.database, timeout=10)
+        connection.row_factory = sqlite3.Row
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
+
+    def _init_db(self):
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        with self._connect() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS runs (
+                id TEXT PRIMARY KEY, issue_url TEXT NOT NULL, title TEXT NOT NULL,
+                column_name TEXT NOT NULL, status TEXT NOT NULL, started_at TEXT NOT NULL,
+                ended_at TEXT, model TEXT NOT NULL, session_id TEXT, input_tokens INTEGER,
+                cached_input_tokens INTEGER, output_tokens INTEGER, summary TEXT, error TEXT
+            )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS activity (
+                run_id TEXT NOT NULL, at TEXT NOT NULL, detail TEXT NOT NULL
+            )""")
+            db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(runs)")}
+            if "result_json" not in columns:
+                db.execute("ALTER TABLE runs ADD COLUMN result_json TEXT")
+            if "reserved_tokens" not in columns:
+                db.execute("ALTER TABLE runs ADD COLUMN reserved_tokens INTEGER")
+            if "checkout_name" not in columns:
+                db.execute("ALTER TABLE runs ADD COLUMN checkout_name TEXT")
+            db.execute("CREATE INDEX IF NOT EXISTS runs_issue_url ON runs(issue_url)")
+            db.execute("""CREATE TABLE IF NOT EXISTS decisions (
+                id TEXT PRIMARY KEY, run_id TEXT NOT NULL, issue_url TEXT NOT NULL,
+                title TEXT NOT NULL, question TEXT NOT NULL, proposed_action TEXT NOT NULL,
+                evidence_json TEXT NOT NULL, snapshot_digest TEXT NOT NULL,
+                status TEXT NOT NULL, response_kind TEXT, guidance TEXT,
+                next_owner TEXT NOT NULL DEFAULT 'unknown', chosen_owner TEXT,
+                source TEXT NOT NULL DEFAULT 'demo',
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                snoozed_until TEXT, check_result TEXT
+            )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS decision_events (
+                decision_id TEXT NOT NULL, at TEXT NOT NULL, detail TEXT NOT NULL
+            )""")
+            decision_columns = {row[1] for row in db.execute("PRAGMA table_info(decisions)")}
+            if "next_owner" not in decision_columns:
+                db.execute("ALTER TABLE decisions ADD COLUMN next_owner TEXT NOT NULL DEFAULT 'unknown'")
+            if "chosen_owner" not in decision_columns:
+                db.execute("ALTER TABLE decisions ADD COLUMN chosen_owner TEXT")
+            if "source" not in decision_columns:
+                db.execute("ALTER TABLE decisions ADD COLUMN source TEXT NOT NULL DEFAULT 'demo'")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS worker_decision_for_run ON decisions(run_id) WHERE source = 'worker'")
+            db.execute("UPDATE runs SET status = 'interrupted', ended_at = ?, error = 'Companion restarted during this run' WHERE status = 'running'", (timestamp(),))
+
+    def _activity(self, run_id, detail):
+        with self._connect() as db:
+            db.execute("INSERT INTO activity VALUES (?, ?, ?)", (run_id, timestamp(), detail[:500]))
+
+    def _update(self, run_id, **fields):
+        with self._connect() as db:
+            db.execute(
+                "UPDATE runs SET " + ", ".join(f"{key} = ?" for key in fields) + " WHERE id = ?",
+                (*fields.values(), run_id),
+            )
+
+    def status(self):
+        with self._connect() as db:
+            paused = db.execute("SELECT value FROM settings WHERE key = 'paused'").fetchone()
+            run = db.execute("SELECT * FROM runs ORDER BY rowid DESC LIMIT 1").fetchone()
+            if not run:
+                return {"run": None, "paused": bool(paused and paused[0] == "1")}
+            return {"run": self._view_run(db, run, include_activity=True), "paused": bool(paused and paused[0] == "1")}
+
+    @staticmethod
+    def _budget(db):
+        settings = {row["key"]: row["value"] for row in db.execute(
+            "SELECT key, value FROM settings WHERE key IN ('daily_token_limit', 'run_token_reservation')"
+        )}
+        daily_limit = int(settings.get("daily_token_limit", DEFAULT_DAILY_TOKENS))
+        run_reservation = int(settings.get("run_token_reservation", DEFAULT_RUN_RESERVATION))
+        rows = db.execute(
+            """SELECT id, issue_url, title, model, status, started_at, input_tokens,
+                      cached_input_tokens, output_tokens, reserved_tokens, checkout_name
+               FROM runs WHERE started_at >= ? ORDER BY rowid DESC""",
+            (local_day_start(),),
+        ).fetchall()
+        runs = []
+        counted_tokens = 0
+        reported_tokens = 0
+        incomplete_runs = 0
+        issues = {}
+        for row in rows:
+            run = dict(row)
+            reported = (run["input_tokens"] or 0) + (run["output_tokens"] or 0)
+            incomplete = run["input_tokens"] is None or run["output_tokens"] is None
+            reservation = run["reserved_tokens"] or run_reservation
+            counted = max(reported, reservation) if incomplete or run["status"] == "running" else reported
+            run["reported_tokens"] = reported
+            run["counted_tokens"] = counted
+            run["usage_complete"] = not incomplete
+            counted_tokens += counted
+            reported_tokens += reported
+            incomplete_runs += int(incomplete)
+            runs.append(run)
+            issue = issues.setdefault(run["issue_url"], {
+                "issue_url": run["issue_url"], "title": run["title"], "reported_tokens": 0,
+                "counted_tokens": 0, "runs": 0,
+            })
+            issue["reported_tokens"] += reported
+            issue["counted_tokens"] += counted
+            issue["runs"] += 1
+        return {
+            "daily_limit": daily_limit,
+            "run_reservation": run_reservation,
+            "reported_tokens": reported_tokens,
+            "counted_tokens": counted_tokens,
+            "remaining_tokens": max(0, daily_limit - counted_tokens),
+            "can_start": counted_tokens + run_reservation <= daily_limit,
+            "over_limit": counted_tokens > daily_limit,
+            "incomplete_runs": incomplete_runs,
+            "issues": list(issues.values()),
+            "runs": runs,
+        }
+
+    def budget(self):
+        with self._connect() as db:
+            return self._budget(db)
+
+    def set_budget(self, daily_limit, run_reservation):
+        if (
+            type(daily_limit) is not int or type(run_reservation) is not int
+            or not 100_000 <= daily_limit <= MAX_DAILY_TOKENS
+            or not 50_000 <= run_reservation <= daily_limit
+        ):
+            raise ValueError("Daily allowance must be 100,000–20,000,000 tokens; reservation must be 50,000–daily allowance")
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('daily_token_limit', ?)", (str(daily_limit),))
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('run_token_reservation', ?)", (str(run_reservation),))
+            return self._budget(db)
+
+    def _view_run(self, db, row, include_activity=False):
+        run = dict(row)
+        raw_result = run.pop("result_json", None)
+        run["result"] = json.loads(raw_result) if raw_result else (result_from_message(run["summary"]) if run["summary"] and run["status"] != "running" else None)
+        if include_activity:
+            activities = db.execute("SELECT at, detail FROM activity WHERE run_id = ? ORDER BY rowid DESC LIMIT 100", (run["id"],)).fetchall()
+            run["activity"] = [dict(item) for item in reversed(activities)]
+        else:
+            run.pop("summary", None)
+        return run
+
+    def history(self, search="", offset=0):
+        if not isinstance(search, str) or len(search) > 150 or not isinstance(offset, int) or offset < 0:
+            raise ValueError("Invalid history search or offset")
+        condition = "r.rowid = (SELECT MAX(prior.rowid) FROM runs prior WHERE prior.issue_url = r.issue_url) AND (instr(lower(r.title), lower(?)) > 0 OR instr(lower(r.issue_url), lower(?)) > 0)"
+        with self._connect() as db:
+            total = db.execute(f"SELECT COUNT(*) FROM runs r WHERE {condition}", (search, search)).fetchone()[0]
+            rows = db.execute(
+                f"SELECT r.* FROM runs r WHERE {condition} ORDER BY r.rowid DESC LIMIT ? OFFSET ?",
+                (search, search, HISTORY_PAGE_SIZE, offset),
+            ).fetchall()
+            return {"issues": [self._view_run(db, row) for row in rows], "total": total, "next_offset": offset + len(rows)}
+
+    def issue(self, url, offset=0):
+        if not isinstance(url, str) or not ISSUE_URL.fullmatch(url) or not isinstance(offset, int) or offset < 0:
+            raise ValueError("Invalid issue URL or offset")
+        with self._connect() as db:
+            total = db.execute("SELECT COUNT(*) FROM runs WHERE issue_url = ?", (url,)).fetchone()[0]
+            rows = db.execute("SELECT * FROM runs WHERE issue_url = ? ORDER BY rowid DESC LIMIT ? OFFSET ?", (url, HISTORY_PAGE_SIZE, offset)).fetchall()
+            return {"runs": [self._view_run(db, row, include_activity=True) for row in rows], "total": total, "next_offset": offset + len(rows)}
+
+    @staticmethod
+    def _snapshot_digest(issue):
+        if (
+            not isinstance(issue, dict)
+            or not isinstance(issue.get("url"), str)
+            or not ISSUE_URL.fullmatch(issue["url"])
+            or not isinstance(issue.get("title"), str)
+            or not isinstance(issue.get("body"), str)
+            or not isinstance(issue.get("state"), str)
+            or not isinstance(issue.get("column"), str)
+            or len(issue["title"]) > 500
+            or len(issue["body"]) > 200000
+        ):
+            raise ValueError("Invalid refreshed issue snapshot")
+        relevant = [issue["url"], issue["title"], issue["body"], issue["state"], issue["column"]]
+        return hashlib.sha256(json.dumps(relevant, ensure_ascii=False).encode()).hexdigest()
+
+    @staticmethod
+    def _decision_view(db, row):
+        decision = dict(row)
+        decision["evidence_links"] = json.loads(decision.pop("evidence_json"))
+        decision.pop("snapshot_digest")
+        run = db.execute("SELECT session_id FROM runs WHERE id = ?", (decision["run_id"],)).fetchone()
+        decision["session_id"] = run["session_id"] if run else None
+        decision["events"] = [dict(event) for event in db.execute(
+            "SELECT at, detail FROM decision_events WHERE decision_id = ? ORDER BY rowid",
+            (decision["id"],),
+        )]
+        return decision
+
+    def decisions(self):
+        with self._connect() as db:
+            now = timestamp()
+            expired = db.execute(
+                "SELECT id FROM decisions WHERE status = 'snoozed' AND snoozed_until <= ?", (now,)
+            ).fetchall()
+            for item in expired:
+                db.execute(
+                    "UPDATE decisions SET status = 'pending', snoozed_until = NULL, updated_at = ?, check_result = NULL WHERE id = ?",
+                    (now, item["id"]),
+                )
+                db.execute("INSERT INTO decision_events VALUES (?, ?, ?)",
+                           (item["id"], now, "Snooze ended; input request is pending again"))
+            rows = db.execute("SELECT * FROM decisions ORDER BY rowid DESC LIMIT 30").fetchall()
+            attention_count = db.execute(
+                "SELECT COUNT(*) FROM decisions WHERE status IN ('pending', 'stale', 'waiting_user')"
+            ).fetchone()[0]
+            return {"decisions": [self._decision_view(db, row) for row in rows], "attention_count": attention_count}
+
+    def create_demo_decision(self, run_id, issue):
+        """Creates a local input handoff attached to an existing completed run; never starts a worker."""
+        if not isinstance(run_id, str) or len(run_id) > 100:
+            raise ValueError("Invalid Workday run ID")
+        digest = self._snapshot_digest(issue)
+        if issue["state"] != "Ready for triage":
+            raise ValueError("The issue is not ready for triage; refresh the Workday queue first")
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            run = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if not run or run["status"] != "complete" or run["issue_url"] != issue["url"]:
+                raise ValueError("Choose a completed Workday run for this issue")
+            existing = db.execute(
+                "SELECT * FROM decisions WHERE run_id = ? AND status IN ('pending', 'snoozed') ORDER BY rowid DESC LIMIT 1",
+                (run_id,),
+            ).fetchone()
+            if existing:
+                return {"decision": self._decision_view(db, existing)}
+            result = self._view_run(db, run)["result"] or {}
+            decision_id = str(uuid.uuid4())
+            now = timestamp()
+            question = result.get("question") or "What guidance or sanitized details should the worker use for this next step?"
+            action = result.get("next_step") or "Review the investigation and choose the next read-only step."
+            evidence_links = result.get("evidence_links") or []
+            db.execute(
+                """INSERT INTO decisions (
+                    id, run_id, issue_url, title, question, proposed_action, evidence_json,
+                    snapshot_digest, status, next_owner, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)""",
+                (decision_id, run_id, issue["url"], issue["title"], question[:500], action[:500],
+                 json.dumps(evidence_links[:5]), digest, result.get("next_owner") or "unknown", now, now),
+            )
+            db.execute("INSERT INTO decision_events VALUES (?, ?, ?)",
+                       (decision_id, now, "Created simulated input request from saved Workday run"))
+            row = db.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()
+            return {"decision": self._decision_view(db, row)}
+
+    def _finish_run(self, run_id, fields, issue, result=None):
+        """Commits the final run state and its input request together."""
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                "UPDATE runs SET " + ", ".join(f"{key} = ?" for key in fields) + " WHERE id = ?",
+                (*fields.values(), run_id),
+            )
+            if fields.get("status") != "complete" or not result or result.get("next_owner") != "user" or not result.get("question", "").strip():
+                return
+            digest = self._snapshot_digest(issue)
+            now = timestamp()
+            decision_id = str(uuid.uuid4())
+            cursor = db.execute(
+                """INSERT OR IGNORE INTO decisions (
+                    id, run_id, issue_url, title, question, proposed_action, evidence_json,
+                    snapshot_digest, status, next_owner, source, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'user', 'worker', ?, ?)""",
+                (decision_id, run_id, issue["url"], issue["title"][:500], result["question"][:500],
+                 (result.get("next_step") or "Review the investigation and answer the worker's question.")[:500],
+                 json.dumps(result.get("evidence_links", [])[:5]),
+                 digest, now, now),
+            )
+            if cursor.rowcount:
+                db.execute("INSERT INTO decision_events VALUES (?, ?, ?)",
+                           (decision_id, now, "Worker requested your input after the investigation"))
+                db.execute("INSERT INTO activity VALUES (?, ?, ?)",
+                           (run_id, now, "Waiting for your input in K2 Needs you"))
+
+    def respond_to_decision(self, decision_id, choice, guidance="", issue=None, actor=None):
+        choices = ("approve", "approve_agent", "revise", "user_take", "ask_clarification", "snooze", "reopen", "complete")
+        if not isinstance(decision_id, str) or len(decision_id) > 100 or choice not in choices:
+            raise ValueError("Invalid decision response")
+        if not isinstance(guidance, str) or len(guidance) > 2000 or (choice in ("revise", "ask_clarification") and not guidance.strip()):
+            raise ValueError("Guidance or clarification question must be 1 to 2000 characters")
+        if choice in ("approve", "revise") and actor is None:
+            actor = "agent"  # Compatibility with the extension before actor selection was added.
+        if choice in ("snooze", "reopen", "complete"):
+            actor = None
+        if choice in ("approve_agent", "revise") and actor != "agent":
+            raise ValueError("Choose the agent as the next actor")
+        if choice in ("user_take", "ask_clarification") and actor != "user":
+            raise ValueError("Choose yourself as the next actor")
+        digest = self._snapshot_digest(issue) if issue is not None else None
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()
+            if not row:
+                raise ValueError("Decision not found")
+            if choice == "complete":
+                if row["status"] not in ("waiting_user", "stale"):
+                    raise ValueError("Only a user task or stale request can be closed")
+                now = timestamp()
+                db.execute(
+                    "UPDATE decisions SET status = 'closed', updated_at = ?, check_result = 'Closed by you' WHERE id = ?",
+                    (now, decision_id),
+                )
+                db.execute("INSERT INTO decision_events VALUES (?, ?, ?)",
+                           (decision_id, now, "Closed by you; no worker started"))
+                updated = db.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()
+                return {"decision": self._decision_view(db, updated)}
+            if row["status"] in ("ready", "waiting_user", "clarification_requested", "stale", "closed"):
+                return {"decision": self._decision_view(db, row)}
+            if choice == "reopen" and row["status"] != "snoozed":
+                raise ValueError("Only snoozed decisions can be reopened")
+            if issue is not None and issue["url"] != row["issue_url"]:
+                raise ValueError("Refreshed issue does not match this decision")
+            now = timestamp()
+            if choice == "snooze":
+                status, note, check_result = "snoozed", "Snoozed for one day", "Waiting until snooze ends or you reopen it"
+                snoozed_until = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)).isoformat(timespec="seconds")
+            elif choice == "reopen":
+                status, note, check_result, snoozed_until = "pending", "Reopened for input", None, None
+            elif digest != row["snapshot_digest"] or issue is None or issue["state"] != "Ready for triage":
+                status, note, check_result, snoozed_until = "stale", "Issue changed or is no longer ready; no work started", "Refresh the issue and make a new request", None
+            elif choice == "user_take":
+                status, note, check_result, snoozed_until = "waiting_user", "You took the next step; no worker started", "Waiting for you to complete the next step", None
+            elif choice == "ask_clarification":
+                status, note, check_result, snoozed_until = "clarification_requested", "Clarification question saved; no worker started", "Question saved for a future agent response; no worker started", None
+            else:
+                status, note, check_result, snoozed_until = "ready", "Guidance saved after fresh issue check; no work started", "Ready for a future worker; no work started in this simulation", None
+            db.execute(
+                """UPDATE decisions SET status = ?, response_kind = ?, chosen_owner = ?, guidance = ?,
+                   updated_at = ?, snoozed_until = ?, check_result = ? WHERE id = ?""",
+                (status, choice, actor, guidance.strip() if choice in ("revise", "ask_clarification") else None,
+                 now, snoozed_until, check_result, decision_id),
+            )
+            db.execute("INSERT INTO decision_events VALUES (?, ?, ?)", (decision_id, now, note))
+            updated = db.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()
+            return {"decision": self._decision_view(db, updated)}
+
+    def pause(self):
+        with self._connect() as db:
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('paused', '1')")
+        return self.status()
+
+    def shutdown(self):
+        if self._process and self._process.poll() is None:
+            self._process.kill()
+
+    @staticmethod
+    def _select_checkout(root, issue, repository=None):
+        root = root.resolve()
+        if repository is not None and (not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", repository)):
+            raise ValueError("Repository must be a local checkout name, such as App or Auth")
+        child_repositories = [path for path in root.iterdir() if path.is_dir() and (path / ".git").exists()]
+        if (root / ".git").exists() and not child_repositories:
+            if repository and repository.lower() != root.name.lower():
+                raise ValueError(f"Workday root is already the {root.name} checkout")
+            return root
+        references = set(re.findall(
+            r"https://github\.com/Expensify/([A-Za-z0-9._-]+)/(?:commit|pull|issues|blob|tree)/",
+            issue.get("body", ""), re.I,
+        ))
+        names = [repository] if repository else list(references)
+        candidates = []
+        for name in names:
+            candidate = (root / name).resolve()
+            if candidate.parent == root and candidate.is_dir() and (candidate / ".git").exists():
+                candidates.append(candidate)
+        if len(candidates) != 1:
+            raise ValueError("Choose one local repository for this issue before starting Workday")
+        return candidates[0]
+
+    def start(self, queue, repository=None, all_issue_types=False):
+        if not isinstance(queue, list) or len(queue) > 500:
+            raise ValueError("queue must be a list of at most 500 issues")
+        if type(all_issue_types) is not bool:
+            raise ValueError("all_issue_types must be a boolean")
+        codex = shutil.which("codex")
+        if not codex:
+            raise ValueError("Codex CLI is not installed")
+        root = Path(os.environ.get("K2_WORKDAY_ROOT", Path.home() / "Expensidev"))
+        if not root.is_dir():
+            raise ValueError(f"Workday checkout does not exist: {root}")
+        model = os.environ.get("K2_WORKDAY_MODEL", "gpt-6-luna")
+        with self._lock:
+            with self._connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                active = db.execute("SELECT id FROM runs WHERE status = 'running' LIMIT 1").fetchone()
+                if active:
+                    return self.status()
+                prior = {row[0] for row in db.execute("SELECT issue_url FROM runs WHERE started_at >= ?", (local_day_start(),))}
+                issue = next((item for item in queue if self._eligible(item, all_issue_types) and item["url"] not in prior), None)
+                if not issue:
+                    raise ValueError("No untried issue ready for triage in the queue")
+                issue = {**issue, "body": issue.get("body") if isinstance(issue.get("body"), str) else ""}
+                self._snapshot_digest(issue)
+                bugbot = bool(BUGBOT.search(issue["title"]))
+                if bugbot or repository:
+                    checkout = self._select_checkout(root, issue, repository)
+                else:
+                    checkout = self.state_dir / "triage-workspace"
+                    checkout.mkdir(exist_ok=True)
+                budget = self._budget(db)
+                if not budget["can_start"]:
+                    raise ValueError("Daily Workday token allowance has no room for another run reservation")
+                run_id = str(uuid.uuid4())
+                db.execute(
+                    """INSERT INTO runs (id, issue_url, title, column_name, status, started_at,
+                       model, reserved_tokens, checkout_name) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?)""",
+                    (run_id, issue["url"], issue["title"][:500], issue["column"], timestamp(), model,
+                     budget["run_reservation"], checkout.name),
+                )
+                db.execute("INSERT OR REPLACE INTO settings VALUES ('paused', '0')")
+            self._activity(run_id, "Started one read-only BugBot investigation" if bugbot else "Started one read-only issue triage")
+            threading.Thread(target=self._run, args=(run_id, issue, codex, checkout, model), daemon=True).start()
+        return self.status()
+
+    @staticmethod
+    def _eligible(issue, all_issue_types=False):
+        return (
+            isinstance(issue, dict)
+            and isinstance(issue.get("url"), str)
+            and ISSUE_URL.fullmatch(issue["url"])
+            and isinstance(issue.get("title"), str)
+            and (all_issue_types or BUGBOT.search(issue["title"]))
+            and issue.get("column") in ("Daily", "Weekly", "Monthly")
+            and issue.get("state") == "Ready for triage"
+        )
+
+    def _run(self, run_id, issue, codex, root, model):
+        bugbot = bool(BUGBOT.search(issue["title"]))
+        shared_instructions = (
+            "Keep all work read-only. Do not edit files, run production queries, post messages, create PRs, "
+            "or start other agents. Use only approved read-only sources and report missing access clearly. "
+            "Keep local source searches inside the selected checkout and read relevant files only. "
+            "Return the final answer in the output schema. Name the issue_type in a few words, keep the headline "
+            "under 20 words, and include at most three concrete findings with evidence links. Set next_owner to user "
+            "and fill question only when you need a decision or missing fact from the user.\n\n"
+        )
+        if bugbot:
+            task = f"$investigate-bugbot-issue Investigate {issue['url']}. Confirm the alert cause and next step.\n"
+        else:
+            task = (
+                f"Triage {issue['url']} for the K2 Workday pilot. Identify its issue type, current status, "
+                "relevant linked work, next concrete step, and who owns that step. Use the supplied issue snapshot "
+                "first; make only focused read-only checks needed to clarify it. If the next action requires a new "
+                "workflow, sensitive access, code change, external message, or user judgment, propose that step and "
+                "ask a specific question instead of taking it. Do not investigate beyond triage.\n"
+            )
+        prompt = (
+            task + shared_instructions + f"Issue title: {issue['title'][:500]}\n"
+            f"Issue body from K2's latest GitHub refresh:\n{issue.get('body', '')[:12000 if bugbot else 6000]}"
+        )
+        trace_dir = self.state_dir / "workday-traces"
+        trace_dir.mkdir(parents=True, exist_ok=True)
+        schema_path = trace_dir / f"{run_id}.schema.json"
+        schema_path.write_text(json.dumps(RESULT_SCHEMA))
+        command = [codex, "-a", "never", "exec", "--json", "--output-schema", str(schema_path), "--sandbox", "read-only", "-c", "model_reasoning_effort=low", "-m", model, "-C", str(root), "-"]
+        if not (root / ".git").exists():
+            command.insert(4, "--skip-git-repo-check")
+        timed_out = False
+        try:
+            with (trace_dir / f"{run_id}.stderr").open("w") as stderr, (trace_dir / f"{run_id}.jsonl").open("w") as trace:
+                process = subprocess.Popen(
+                    command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, text=True,
+                    env={**os.environ, "K2_WORKDAY_RUN": run_id, "K2_WORKDAY_TITLE": issue["title"][:500]},
+                )
+                self._process = process
+                timer = threading.Timer(MAX_SECONDS, process.kill)
+                timer.start()
+                process.stdin.write(prompt)
+                process.stdin.close()
+                command_count = 0
+                last_message = None
+                try:
+                    for line in process.stdout:
+                        trace.write(line)
+                        trace.flush()
+                        try:
+                            event = json.loads(line)
+                        except ValueError:
+                            continue
+                        kind = event.get("type")
+                        item = event.get("item") or {}
+                        if kind == "thread.started":
+                            self._update(run_id, session_id=event.get("thread_id"))
+                            self._activity(run_id, "Codex session started")
+                        elif kind == "item.started" and item.get("type") == "command_execution":
+                            command_count += 1
+                            self._activity(run_id, "Checking source: " + str(item.get("command", ""))[:250])
+                            if command_count > MAX_COMMANDS:
+                                process.kill()
+                                self._activity(run_id, "Stopped at the pilot command limit")
+                        elif kind == "item.completed" and item.get("type") == "agent_message":
+                            last_message = str(item.get("text", ""))[:12000]
+                        elif kind == "turn.completed":
+                            usage = event.get("usage") or {}
+                            self._update(run_id, input_tokens=usage.get("input_tokens"), cached_input_tokens=usage.get("cached_input_tokens"), output_tokens=usage.get("output_tokens"))
+                        elif kind in ("turn.failed", "error"):
+                            self._activity(run_id, "Codex reported an error")
+                    code = process.wait()
+                    timed_out = code != 0 and command_count <= MAX_COMMANDS and timer.finished.is_set()
+                finally:
+                    timer.cancel()
+                    if process.stdin and not process.stdin.closed:
+                        process.stdin.close()
+                    if process.stdout:
+                        process.stdout.close()
+                    if process.poll() is None:
+                        process.kill()
+                        process.wait()
+                    self._process = None
+            fields = {
+                "status": "complete" if code == 0 else "failed",
+                "ended_at": timestamp(),
+                "error": None if code == 0 else ("Stopped at the time limit" if timed_out else f"Codex exited with status {code}; see local trace"),
+            }
+            if code == 0 and last_message:
+                fields["summary"] = last_message
+                result = result_from_message(last_message)
+                fields["result_json"] = json.dumps(result)
+            else:
+                result = None
+            self._finish_run(run_id, fields, issue, result if code == 0 else None)
+            self._activity(run_id, "Investigation finished" if code == 0 else "Investigation stopped")
+        except (OSError, ValueError) as error:
+            self._update(run_id, status="failed", ended_at=timestamp(), error=str(error)[:500])
+            self._activity(run_id, "Could not start Codex")

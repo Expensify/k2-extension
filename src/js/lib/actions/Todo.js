@@ -11,7 +11,7 @@ import * as TodoList from '../todo/todoList';
 const PRIORITY_MAX_AGE_MS = 15 * 60 * 1000;
 
 // The oldest companion that has everything this version of K2 uses, such as the reorder command agents run
-const REQUIRED_COMPANION_VERSION = 4;
+const REQUIRED_COMPANION_VERSION = 12;
 
 /**
  * How the AI chat companion is doing: online, outdated (running, but needs updating), offline (not running), or
@@ -389,6 +389,12 @@ function send10am() {
     );
 }
 
+function workdayRequest(command, data) {
+    return sendToBackground({action: 'workday-companion', command, data}).then(
+        response => response || {success: false, error: 'Reload this page and try again.'},
+    );
+}
+
 export {
     COMPANION_STATUS,
     addAllToPlan,
@@ -409,4 +415,5 @@ export {
     shiftBlock,
     subscribe,
     updateItem,
+    workdayRequest,
 };
