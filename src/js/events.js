@@ -389,6 +389,7 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 'save-budget': '/api/workday/budget',
                 'approve-spend': '/api/workday/spend-approval',
                 start: '/api/workday/start',
+                next: '/api/workday/next',
                 'continue-source': '/api/workday/continue-source',
                 'recheck-comments': '/api/workday/recheck-comments',
                 pause: '/api/workday/pause',
@@ -404,7 +405,7 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 return;
             }
             let body;
-            if (request.command === 'start') {
+            if (['start', 'next'].includes(request.command)) {
                 body = _.isArray(data) ? {queue: data} : data;
             } else if (
                 [

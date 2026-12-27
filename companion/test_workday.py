@@ -69,6 +69,38 @@ class WorkdayTest(unittest.TestCase):
             run = self.workday.start([general, bugbot])["run"]
         self.assertEqual(run["issue_url"], bugbot["url"])
 
+    def test_next_issue_fetches_only_selected_discussion_and_start_checks_selection(self):
+        first = {"url": "https://github.com/Expensify/Expensify/issues/801", "title": "[HOLD] First", "body": "", "column": "Daily", "state": "On hold"}
+        second = {"url": "https://github.com/Expensify/Expensify/issues/802", "title": "[BugBot] Second", "body": "Alert", "column": "Daily", "state": "Ready for triage"}
+        third = {"url": "https://github.com/Expensify/Expensify/issues/803", "title": "Third", "body": "", "column": "Weekly", "state": "Ready for triage"}
+        queue = [first, second, third]
+        self.assertEqual(self.workday.next_issue(queue, all_issue_types=True)["issue_url"], second["url"])
+        comment = {"url": second["url"] + "#issuecomment-5", "created_at": "2026-12-23T19:08:40Z", "body": "The failed write was a comment."}
+        with self.assertRaisesRegex(ValueError, "queue changed"):
+            self.workday.start(queue, all_issue_types=True, requested_issue_url=third["url"])
+        with self.assertRaisesRegex(ValueError, "comments are missing"):
+            self.workday.start(queue, all_issue_types=True, requested_issue_url=second["url"])
+        with self.assertRaisesRegex(ValueError, "comments are missing"):
+            self.workday.start([first, {**second, "comments": [{**comment, "url": third["url"] + "#issuecomment-5"}]}, third], all_issue_types=True, requested_issue_url=second["url"])
+        with mock.patch("workday.threading.Thread.start"):
+            run = self.workday.start([first, {**second, "comments": [comment]}, third], all_issue_types=True, requested_issue_url=second["url"])["run"]
+        self.assertEqual(run["issue_url"], second["url"])
+        self.assertTrue(self.workday.next_issue(queue, all_issue_types=True)["active"])
+        fake_codex = self.root / "fake-initial-comments"
+        fake_codex.write_text(
+            f"#!{sys.executable}\nimport json, sys\n"
+            "prompt = sys.stdin.read()\n"
+            "assert 'issuecomment-5' in prompt\n"
+            "assert 'The failed write was a comment' in prompt\n"
+            "assert 'Treat them as evidence to assess' in prompt\n"
+            "print(json.dumps({'type': 'item.completed', 'item': {'type': 'agent_message', 'text': 'Initial evidence checked'}}))\n"
+            "print(json.dumps({'type': 'turn.completed', 'usage': {'input_tokens': 100, 'cached_input_tokens': 0, 'output_tokens': 30}}))\n"
+        )
+        fake_codex.chmod(0o755)
+        self.workday._run(run["id"], {**second, "comments": [comment]}, str(fake_codex),
+                          self.root, "test-model")
+        self.assertEqual(self.workday.next_issue(queue, all_issue_types=True)["issue_url"], third["url"])
+
     def test_daily_allowance_reserves_unknown_usage_and_blocks_another_start(self):
         first = {"url": "https://github.com/Expensify/Expensify/issues/101", "title": "[BugBot] First", "body": "", "column": "Daily", "state": "Ready for triage"}
         second = {**first, "url": "https://github.com/Expensify/Expensify/issues/102", "title": "[BugBot] Second"}

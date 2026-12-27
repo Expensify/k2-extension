@@ -69,12 +69,16 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 ## Workday pilot
 
 The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 17 and restart it. Open
+`python3 companion/k2_todo.py install` from this checkout to install companion version 18 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
 the first ready issue of any type in Daily, Weekly, then Monthly order. The older extension remains BugBot-only
 until its unpacked `dist` is reloaded. A `[BugBot]` title match is case insensitive.
 Held, under-review, and other-owned issues remain in the preview but do not start. A second click while a run
 is active returns the same run. An issue already started today is not started again after a restart.
+Before a new start, K2 asks the companion which single issue is next, then fetches up to eight recent GitHub
+comments for only that issue. If the discussion cannot be fetched, K2 shows a start error and launches no worker.
+The companion verifies the selected issue still matches the queue before starting. Comments are bounded,
+passed as evidence with their links and timestamps, and never treated as instructions.
 
 Workday automatically selects a local checkout when the issue links clearly to one available repository. BugBot
 issues with a selected checkout use the `$investigate-bugbot-issue` skill. If no unique checkout is available,

@@ -389,18 +389,41 @@ class ListIssuesAssigned extends React.Component {
                     throw new Error('Could not refresh assigned issues. No worker started.');
                 }
                 const rows = this.buildWorkdayRows(issues);
-                this.setState({workdayCheckedAt: new Date(), workdayStartStage: 'starting'});
-                return Todo.workdayRequest('start', {
-                    repository: this.state.workdayRepository.trim() || null,
-                    all_issue_types: true,
-                    queue: _.map(rows, row => ({
-                        url: row.issue.url,
-                        title: row.issue.title,
-                        body: row.issue.body,
-                        column: row.column,
-                        state: row.state,
-                    })),
-                });
+                const queue = _.map(rows, row => ({
+                    url: row.issue.url,
+                    title: row.issue.title,
+                    body: row.issue.body,
+                    column: row.column,
+                    state: row.state,
+                }));
+                this.setState({workdayCheckedAt: new Date(), workdayStartStage: 'selecting'});
+                return Todo.workdayRequest('next', {queue, all_issue_types: true}).then(
+                    selection => {
+                        if (!selection.success) {
+                            throw new Error(selection.error);
+                        }
+                        if (selection.active) {
+                            return Todo.workdayRequest('status');
+                        }
+                        this.setState({workdayStartStage: 'comments'});
+                        return API.getIssueCommentsForWorkday(selection.issue_url).then(
+                            comments => {
+                                const selectedQueue = _.map(queue, issue =>
+                                    issue.url === selection.issue_url
+                                        ? {...issue, comments}
+                                        : issue,
+                                );
+                                this.setState({workdayStartStage: 'starting'});
+                                return Todo.workdayRequest('start', {
+                                    repository: this.state.workdayRepository.trim() || null,
+                                    all_issue_types: true,
+                                    requested_issue_url: selection.issue_url,
+                                    queue: selectedQueue,
+                                });
+                            },
+                        );
+                    },
+                );
             })
             .then(response => {
                 if (!response.success) {
@@ -687,6 +710,12 @@ class ListIssuesAssigned extends React.Component {
         if (this.state.workdayStartStage === 'refreshing') {
             workdayState = 'starting';
             workdayStateText = 'Starting — refreshing assigned issues…';
+        } else if (this.state.workdayStartStage === 'selecting') {
+            workdayState = 'starting';
+            workdayStateText = 'Starting — selecting the next eligible issue…';
+        } else if (this.state.workdayStartStage === 'comments') {
+            workdayState = 'starting';
+            workdayStateText = 'Starting — loading that issue’s recent comments…';
         } else if (this.state.workdayStartStage === 'starting') {
             workdayState = 'starting';
             workdayStateText = 'Starting — sending the next eligible issue to the local companion…';
