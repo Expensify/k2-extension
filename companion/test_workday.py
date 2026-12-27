@@ -101,6 +101,34 @@ class WorkdayTest(unittest.TestCase):
                           self.root, "test-model")
         self.assertEqual(self.workday.next_issue(queue, all_issue_types=True)["issue_url"], third["url"])
 
+    def test_comment_source_link_selects_checkout_without_user_input(self):
+        (self.root / "Web-Expensify" / ".git").mkdir(parents=True)
+        (self.root / "Expensify" / ".git").mkdir(parents=True)
+        issue = {
+            "url": "https://github.com/Expensify/Expensify/issues/721095",
+            "title": "[BugBot] API threw TypeError",
+            "body": "Related issue: https://github.com/Expensify/Expensify/issues/10",
+            "column": "Daily",
+            "state": "Ready for triage",
+            "comments": [{
+                "url": "https://github.com/Expensify/Expensify/issues/721095#issuecomment-1",
+                "created_at": "2026-12-27T20:00:00Z",
+                "body": (
+                    "Assigned from https://github.com/Expensify/Auth/commit/123. "
+                    "Source: https://github.com/Expensify/Web-Expensify/blob/0814bc9/api.php#L5450"
+                ),
+            }],
+        }
+        with mock.patch("workday.threading.Thread.start"):
+            run = self.workday.start([issue], all_issue_types=True, requested_issue_url=issue["url"])["run"]
+        self.assertEqual(run["checkout_name"], "Web-Expensify")
+        ambiguous = {**issue, "comments": [{**issue["comments"][0], "body": (
+            "https://github.com/Expensify/Web-Expensify/blob/abc/api.php "
+            "https://github.com/Expensify/Auth/blob/def/lib/Auth.php"
+        )}]}
+        self.assertIsNone(Workday._select_checkout(self.root, ambiguous))
+        self.assertEqual(Workday._select_checkout(self.root, ambiguous, "Web-Expensify").name, "Web-Expensify")
+
     def test_tokens_are_reported_without_a_second_start_gate(self):
         first = {"url": "https://github.com/Expensify/Expensify/issues/101", "title": "[BugBot] First", "body": "", "column": "Daily", "state": "Ready for triage"}
         second = {**first, "url": "https://github.com/Expensify/Expensify/issues/102", "title": "[BugBot] Second"}

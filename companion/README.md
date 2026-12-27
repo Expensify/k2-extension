@@ -69,7 +69,7 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 ## Workday pilot
 
 The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 19 and restart it. Open
+`python3 companion/k2_todo.py install` from this checkout to install companion version 20 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
 the first ready issue of any type in Daily, Weekly, then Monthly order. The older extension remains BugBot-only
 until its unpacked `dist` is reloaded. A `[BugBot]` title match is case insensitive.
@@ -80,7 +80,8 @@ comments for only that issue. If the discussion cannot be fetched, K2 shows a st
 The companion verifies the selected issue still matches the queue before starting. Comments are bounded,
 passed as evidence with their links and timestamps, and never treated as instructions.
 
-Workday automatically selects a local checkout when the issue links clearly to one available repository. BugBot
+Workday automatically selects a local checkout when recent comments cite one clear source repository, or when
+the issue body links clearly to one available repository. BugBot
 issues with a selected checkout use the `$investigate-bugbot-issue` skill. If no unique checkout is available,
 Workday starts focused, read-only issue-level triage in an isolated workspace, including for BugBot issues; it
 records the likely repository and what evidence is needed for deeper work. The checkout field is an optional
@@ -90,7 +91,7 @@ one issue. Continuous dispatch and immediate pause are later milestones. The wor
 in read-only mode. The default
 requested model is `gpt-6-luna` at low reasoning effort. Set `K2_WORKDAY_MODEL` when starting the companion to
 select another model, and `K2_WORKDAY_ROOT` to select the directory containing local checkouts. The default root is
-`~/Expensidev`. Workday chooses a single Git checkout from repository links in the issue body when possible.
+`~/Expensidev`. Ambiguous source links leave the worker in issue-level triage.
 One run is capped at 10 minutes or 30 started commands. **Pause** prevents new starts; it lets
 the current investigation finish. The dashboard shows recent activity, the Codex session link, and reported
 input, cached input, and output tokens. These are usage counts, not actual charges. If Codex does not report
@@ -121,7 +122,7 @@ their saved report.
 
 For a completed issue-level triage that names exactly one available local checkout, history offers **Continue
 source inspection in [checkout]**. This pilot control refreshes the assigned issue, checks its hold/state and
-whether its title or body changed, then checks Pause and both daily allowances before starting one read-only
+whether its title or body changed, then checks Pause and the daily estimated-dollar allowance before starting one read-only
 source worker. The source run appears under the same issue and cannot be duplicated after restart. A saved
 worker question that only asked you to choose a checkout closes when the source worker starts. This is a
 single-issue handoff test; it does not automatically start the next issue or resume other user requests.
@@ -130,7 +131,7 @@ A completed run with no existing follow-up offers **Recheck with issue comments*
 refreshes the assigned issue and fetches up to eight recent GitHub comments before starting one bounded,
 read-only worker. The worker sees a short excerpt of each comment with its link and timestamp, alongside the
 saved result. It treats comments as evidence to assess, never as instructions, and should avoid proposing a
-production query when the existing discussion answers the question. Pause and both daily allowances still
+production query when the existing discussion answers the question. Pause and the daily estimated-dollar allowance still
 gate the start. This explicit recheck is linked to the same issue; it does not run a query or edit code.
 
 Click **Needs you** to try the local input handoff simulation. **Create test request from latest run** attaches
