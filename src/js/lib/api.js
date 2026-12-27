@@ -583,6 +583,36 @@ function getIssuesAndPullRequests(urls) {
         );
 }
 
+/** Fetch a small, recent slice of an issue's discussion for one Workday investigation. */
+function getIssueCommentsForWorkday(url) {
+    const match = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/issues\/(\d+)$/.exec(url);
+    if (!match) {
+        return Promise.reject(new Error('Invalid Workday issue URL'));
+    }
+    const [, owner, repo, number] = match;
+    return getOctokit()
+        .graphql(
+            `query($owner: String!, $repo: String!, $number: Int!) {
+                repository(owner: $owner, name: $repo) {
+                    issue(number: $number) {
+                        comments(last: 8) { nodes { body url createdAt } }
+                    }
+                }
+            }`,
+            {owner, repo, number: Number(number)},
+        )
+        .then(data => {
+            if (!data.repository || !data.repository.issue) {
+                throw new Error('Could not read the issue discussion. No worker started.');
+            }
+            return _.map(data.repository.issue.comments.nodes || [], comment => ({
+                url: comment.url,
+                created_at: comment.createdAt,
+                body: (comment.body || '').slice(0, 5000),
+            }));
+        });
+}
+
 function getCheckRuns(owner, repo, headSHA) {
     const key = `${owner}/${repo}/${headSHA}`;
     const cached = checkRunRequests[key];
@@ -1002,6 +1032,7 @@ export {
     getCurrentUser,
     getPullsByType,
     getIssuesAndPullRequests,
+    getIssueCommentsForWorkday,
     getCurrentIssueDescription,
     getCurrentIssuePullRequests,
     setCurrentIssueBody,

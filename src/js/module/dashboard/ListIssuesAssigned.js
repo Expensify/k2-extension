@@ -4,6 +4,7 @@ import PropTypes from 'prop-types';
 import {withOnyx} from 'react-native-onyx';
 import * as Issues from '../../lib/actions/Issues';
 import * as Todo from '../../lib/actions/Todo';
+import * as API from '../../lib/api';
 import PanelIssues, {getOrderedFilteredIssues} from '../../component/panel/PanelIssues';
 import ONYXKEYS from '../../ONYXKEYS';
 import IssuePropTypes from '../../component/list-item/IssuePropTypes';
@@ -424,6 +425,37 @@ class ListIssuesAssigned extends React.Component {
                     throw new Error('The issue is no longer in your assigned Workday queue.');
                 }
                 return Todo.workdayRequest('continue-source', {run_id: run.id, issue});
+            })
+            .then(response => {
+                if (!response.success) {
+                    throw new Error(response.error);
+                }
+                this.setState({
+                    workdayStatus: response,
+                    workdayError: null,
+                    workdayStartError: null,
+                });
+                this.pollWorkdayBudget();
+                this.pollNeedsYouCount();
+            });
+    }
+
+    recheckWorkdayComments(run) {
+        return Promise.all([
+            this.getWorkdayIssueSnapshot(run.issue_url),
+            API.getIssueCommentsForWorkday(run.issue_url),
+        ])
+            .then(([issue, comments]) => {
+                if (!issue) {
+                    throw new Error('The issue is no longer in your assigned Workday queue.');
+                }
+                if (!comments.length) {
+                    throw new Error('No recent issue comments were found. No worker started.');
+                }
+                return Todo.workdayRequest('recheck-comments', {
+                    run_id: run.id,
+                    issue: {...issue, comments},
+                });
             })
             .then(response => {
                 if (!response.success) {
@@ -1057,6 +1089,7 @@ class ListIssuesAssigned extends React.Component {
                             <WorkdayHistory
                                 latestRun={workdayRun}
                                 onContinueSource={this.continueWorkdaySource}
+                                onRecheckComments={run => this.recheckWorkdayComments(run)}
                             />
                         )}
                         {this.state.showWorkdayNeedsYou && (

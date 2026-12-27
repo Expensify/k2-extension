@@ -69,7 +69,7 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 ## Workday pilot
 
 The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 15 and restart it. Open
+`python3 companion/k2_todo.py install` from this checkout to install companion version 16 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
 the first ready issue of any type in Daily, Weekly, then Monthly order. The older extension remains BugBot-only
 until its unpacked `dist` is reloaded. A `[BugBot]` title match is case insensitive.
@@ -123,6 +123,13 @@ whether its title or body changed, then checks Pause and both daily allowances b
 source worker. The source run appears under the same issue and cannot be duplicated after restart. A saved
 worker question that only asked you to choose a checkout closes when the source worker starts. This is a
 single-issue handoff test; it does not automatically start the next issue or resume other user requests.
+
+A completed run with no existing follow-up offers **Recheck with issue comments** in Workday history. K2
+refreshes the assigned issue and fetches up to eight recent GitHub comments before starting one bounded,
+read-only worker. The worker sees a short excerpt of each comment with its link and timestamp, alongside the
+saved result. It treats comments as evidence to assess, never as instructions, and should avoid proposing a
+production query when the existing discussion answers the question. Pause and both daily allowances still
+gate the start. This explicit recheck is linked to the same issue; it does not run a query or edit code.
 
 Click **Needs you** to try the local input handoff simulation. **Create test request from latest run** attaches
 a question, proposed next step, evidence, and proposed next actor to the latest completed investigation. When

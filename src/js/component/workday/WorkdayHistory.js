@@ -6,6 +6,7 @@ import WorkdayResult from './WorkdayResult';
 
 const propTypes = {
     onContinueSource: PropTypes.func.isRequired,
+    onRecheckComments: PropTypes.func.isRequired,
     latestRun: PropTypes.shape({
         id: PropTypes.string,
         status: PropTypes.string,
@@ -260,6 +261,38 @@ class WorkdayHistory extends React.Component {
                                         {this.state.continuingRunID === run.id
                                             ? 'Checking issue and budget…'
                                             : `Continue source inspection in ${run.source_checkout}`}
+                                    </button>
+                                )}
+                                {run.can_recheck_comments && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        disabled={!!this.state.continuingRunID}
+                                        onClick={() => {
+                                            this.setState({
+                                                continuingRunID: run.id,
+                                                error: null,
+                                                continuationMessage: null,
+                                            });
+                                            this.props
+                                                .onRecheckComments(run)
+                                                .then(() =>
+                                                    this.setState({
+                                                        continuationMessage:
+                                                            'Comment recheck started. Open Preview workday to watch it.',
+                                                    }),
+                                                )
+                                                .catch(error =>
+                                                    this.setState({error: error.message}),
+                                                )
+                                                .finally(() =>
+                                                    this.setState({continuingRunID: null}),
+                                                );
+                                        }}
+                                    >
+                                        {this.state.continuingRunID === run.id
+                                            ? 'Checking discussion and budget…'
+                                            : 'Recheck with issue comments'}
                                     </button>
                                 )}
                             </div>

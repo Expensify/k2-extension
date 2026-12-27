@@ -292,6 +292,62 @@ class WorkdayTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "one available source checkout"):
             Workday._source_checkout(root, {"next_step": "Inspect the relevant source"})
 
+    def test_comment_recheck_passes_recent_evidence_and_starts_once(self):
+        issue = {
+            "url": "https://github.com/Expensify/Expensify/issues/720562",
+            "title": "[BugBot] API limit alert", "body": "Original alert",
+            "column": "Daily", "state": "Ready for triage",
+        }
+        comment = {
+            "url": issue["url"] + "#issuecomment-8005313550",
+            "created_at": "2026-12-23T19:08:40Z",
+            "body": "The GitHub success comment failed after the Upwork job was saved.",
+        }
+        with mock.patch("workday.threading.Thread.start"):
+            parent = self.workday.start([issue], all_issue_types=True)["run"]
+            result = {"headline": "Exact failed write unknown", "next_step": "Check operational logs", "next_owner": "user", "question": ""}
+            self.workday._finish_run(parent["id"], {"status": "complete", "ended_at": "2026-12-27", "result_json": json.dumps(result)}, issue, result)
+            self.assertTrue(self.workday.issue(issue["url"])["runs"][0]["can_recheck_comments"])
+            with self.assertRaisesRegex(ValueError, "comments are missing"):
+                self.workday.recheck_comments(parent["id"], issue)
+            with self.assertRaisesRegex(ValueError, "comments are missing"):
+                self.workday.recheck_comments(parent["id"], {**issue, "comments": [{**comment, "url": "https://evil.example/1"}]})
+            with self.assertRaisesRegex(ValueError, "no longer ready"):
+                self.workday.recheck_comments(parent["id"], {**issue, "state": "On hold", "comments": [comment]})
+            self.workday.pause()
+            with self.assertRaisesRegex(ValueError, "paused"):
+                self.workday.recheck_comments(parent["id"], {**issue, "comments": [comment]})
+            with self.workday._connect() as db:
+                db.execute("INSERT OR REPLACE INTO settings VALUES ('paused', '0')")
+            self.workday.set_budget(100_000, 100_000)
+            with self.assertRaisesRegex(ValueError, "token allowance"):
+                self.workday.recheck_comments(parent["id"], {**issue, "comments": [comment]})
+            self.workday.set_budget(1_000_000, 500_000)
+            child = self.workday.recheck_comments(parent["id"], {**issue, "comments": [comment]})["run"]
+            self.assertEqual(child["parent_run_id"], parent["id"])
+            self.assertEqual(child["checkout_name"], "comment-recheck")
+            self.assertFalse(self.workday.issue(issue["url"])["runs"][1]["can_recheck_comments"])
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                self.workday.recheck_comments(parent["id"], {**issue, "comments": [comment]})
+
+        fake_codex = self.root / "fake-comment-codex"
+        fake_codex.write_text(
+            f"#!{sys.executable}\nimport json, sys\n"
+            "prompt = sys.stdin.read()\n"
+            "assert '--skip-git-repo-check' in sys.argv\n"
+            "assert 'issuecomment-8005313550' in prompt\n"
+            "assert 'The GitHub success comment failed' in prompt\n"
+            "assert 'Do not propose a production query' in prompt\n"
+            "assert 'Prior result: Exact failed write unknown' in prompt\n"
+            "print(json.dumps({'type': 'item.completed', 'item': {'type': 'agent_message', 'text': 'Existing evidence found'}}))\n"
+            "print(json.dumps({'type': 'turn.completed', 'usage': {'input_tokens': 100, 'cached_input_tokens': 0, 'output_tokens': 30}}))\n"
+        )
+        fake_codex.chmod(0o755)
+        self.workday._run(child["id"], {**issue, "comments": [comment]}, str(fake_codex),
+                          self.workday.state_dir / "triage-workspace", "test-model", result, True)
+        self.assertEqual(self.workday.status()["run"]["status"], "complete")
+        self.assertEqual(Workday(self.root / "state").issue(issue["url"])["total"], 2)
+
     def test_collects_session_activity_summary_and_usage_from_codex_events(self):
         fake_codex = self.root / "fake-codex"
         fake_codex.write_text(
