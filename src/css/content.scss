@@ -233,6 +233,27 @@ $color-dark-yellow: #daa520;
         color: var(--fgColor-muted, #656d76);
     }
 }
+.k2dashboard .k2-workday-state {
+    margin-bottom: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--borderColor-muted, #d0d7de);
+    border-radius: 6px;
+    background: var(--bgColor-default, #ffffff);
+    overflow-wrap: anywhere;
+}
+.k2dashboard .k2-workday-state-starting,
+.k2dashboard .k2-workday-state-running {
+    border-color: var(--borderColor-attention-muted, #d4a72c);
+    background: var(--bgColor-attention-muted, #fff8c5);
+}
+.k2dashboard .k2-workday-state-error {
+    border-color: var(--borderColor-danger-muted, #ff8182);
+    background: var(--bgColor-danger-muted, #ffebe9);
+}
+.k2dashboard .k2-workday-state-complete {
+    border-color: var(--borderColor-success-muted, #4ac26b);
+    background: var(--bgColor-success-muted, #dafbe1);
+}
 .k2dashboard .k2-workday-run {
     display: flex;
     flex-direction: column;

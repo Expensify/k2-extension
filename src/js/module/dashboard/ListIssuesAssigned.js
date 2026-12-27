@@ -96,6 +96,8 @@ class ListIssuesAssigned extends React.Component {
             needsYouCount: null,
             workdayCheckedAt: null,
             workdayError: null,
+            workdayStartError: null,
+            workdayStartStage: null,
             workdayNeedsPermission: false,
             workdayStatus: null,
             workdayBusy: false,
@@ -373,14 +375,19 @@ class ListIssuesAssigned extends React.Component {
     }
 
     startWorkday() {
-        this.setState({workdayBusy: true, workdayError: null});
+        this.setState({
+            workdayBusy: true,
+            workdayError: null,
+            workdayStartError: null,
+            workdayStartStage: 'refreshing',
+        });
         Issues.getAllAssigned(true)
             .then(issues => {
                 if (!issues) {
                     throw new Error('Could not refresh assigned issues. No worker started.');
                 }
                 const rows = this.buildWorkdayRows(issues);
-                this.setState({workdayCheckedAt: new Date()});
+                this.setState({workdayCheckedAt: new Date(), workdayStartStage: 'starting'});
                 return Todo.workdayRequest('start', {
                     repository: this.state.workdayRepository.trim() || null,
                     all_issue_types: true,
@@ -405,8 +412,8 @@ class ListIssuesAssigned extends React.Component {
                 });
                 this.pollWorkdayBudget();
             })
-            .catch(error => this.setState({workdayError: error.message}))
-            .finally(() => this.setState({workdayBusy: false}));
+            .catch(error => this.setState({workdayStartError: error.message}))
+            .finally(() => this.setState({workdayBusy: false, workdayStartStage: null}));
     }
 
     pauseWorkday() {
@@ -615,6 +622,31 @@ class ListIssuesAssigned extends React.Component {
 
         const {activeTags} = this.state.tagFilter;
         const workdayRun = this.state.workdayStatus && this.state.workdayStatus.run;
+        const workdayRunToday =
+            workdayRun &&
+            workdayRun.started_at &&
+            new Date(workdayRun.started_at).toDateString() === new Date().toDateString();
+        const workdayVisibleError = this.state.workdayStartError || this.state.workdayError;
+        let workdayState = 'idle';
+        let workdayStateText = 'Idle — no Workday run started today.';
+        if (this.state.workdayStartStage === 'refreshing') {
+            workdayState = 'starting';
+            workdayStateText = 'Starting — refreshing assigned issues…';
+        } else if (this.state.workdayStartStage === 'starting') {
+            workdayState = 'starting';
+            workdayStateText = 'Starting — sending the next eligible issue to the local companion…';
+        } else if (workdayVisibleError) {
+            workdayState = 'error';
+            workdayStateText = `${this.state.workdayStartError ? 'Start failed' : 'Workday error'} — ${workdayVisibleError}`;
+        } else if (workdayRunToday && workdayRun.status === 'running') {
+            workdayState = 'running';
+            workdayStateText = `Running — ${workdayRun.title}`;
+        } else if (workdayRunToday) {
+            workdayState = workdayRun.status === 'complete' ? 'complete' : 'idle';
+            workdayStateText = `Latest run today: ${workdayRun.status} — ${workdayRun.title}. Open Workday history for details.`;
+        } else if (!this.state.workdayStatus) {
+            workdayStateText = 'Checking the local companion for a Workday run…';
+        }
         const shownCount = _.reduce(
             [hourlyIssues, dailyIssues, weeklyIssues, monthlyIssues, issuesNoLabel],
             (total, list) => total + _.size(list),
@@ -937,15 +969,18 @@ class ListIssuesAssigned extends React.Component {
                                             <span>Paused after the current issue</span>
                                         )}
                                 </div>
+                                <div
+                                    className={`k2-workday-state k2-workday-state-${workdayState}`}
+                                    role={workdayState === 'error' ? 'alert' : 'status'}
+                                >
+                                    {workdayStateText}
+                                </div>
                                 <div className="k2-workday-preview-heading">
                                     <strong>Workday queue</strong>
                                     {this.state.workdayCheckedAt && (
                                         <span>{`Checked ${this.state.workdayCheckedAt.toLocaleTimeString()}`}</span>
                                     )}
                                 </div>
-                                {this.state.workdayError && (
-                                    <p role="alert">{this.state.workdayError}</p>
-                                )}
                                 {this.state.workdayNeedsPermission && (
                                     <button
                                         type="button"
