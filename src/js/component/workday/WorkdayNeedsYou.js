@@ -21,6 +21,7 @@ class WorkdayNeedsYou extends React.Component {
             decisions: [],
             attentionCount: null,
             guidance: {},
+            dismissReasons: {},
             actors: {},
             busy: false,
             error: null,
@@ -95,7 +96,10 @@ class WorkdayNeedsYou extends React.Component {
     }
 
     respond(decision, choice) {
-        const guidance = this.state.guidance[decision.id] || '';
+        const guidance =
+            choice === 'dismiss'
+                ? this.state.dismissReasons[decision.id] || ''
+                : this.state.guidance[decision.id] || '';
         const actor = this.nextActor(decision);
         if (['revise', 'ask_clarification'].includes(choice) && !guidance.trim()) {
             this.setState({
@@ -104,6 +108,10 @@ class WorkdayNeedsYou extends React.Component {
                         ? 'Enter revised guidance before sending it.'
                         : 'Enter a clarification question before saving it.',
             });
+            return;
+        }
+        if (choice === 'dismiss' && !guidance.trim()) {
+            this.setState({error: 'Enter a reason before dismissing this request.'});
             return;
         }
         this.setState({busy: true, error: null});
@@ -118,7 +126,9 @@ class WorkdayNeedsYou extends React.Component {
                     id: decision.id,
                     choice,
                     actor,
-                    guidance: ['revise', 'ask_clarification'].includes(choice) ? guidance : '',
+                    guidance: ['revise', 'ask_clarification', 'dismiss'].includes(choice)
+                        ? guidance
+                        : '',
                     issue,
                 }),
             )
@@ -139,6 +149,11 @@ class WorkdayNeedsYou extends React.Component {
         const proposedActor =
             {agent: 'Agent', user: 'You', other: 'Someone else'}[decision.next_owner] ||
             'Not identified in this run';
+        const guidanceLabel =
+            {
+                ask_clarification: 'Your clarification question:',
+                dismiss: 'Why you dismissed it:',
+            }[decision.response_kind] || 'Your revised guidance:';
         return (
             <li key={decision.id} className="k2-workday-decision">
                 <div>
@@ -191,16 +206,44 @@ class WorkdayNeedsYou extends React.Component {
                 )}
                 {decision.guidance && (
                     <p>
-                        <strong>
-                            {decision.response_kind === 'ask_clarification'
-                                ? 'Your clarification question:'
-                                : 'Your revised guidance:'}
-                        </strong>{' '}
-                        {decision.guidance}
+                        <strong>{guidanceLabel}</strong> {decision.guidance}
                     </p>
                 )}
                 {snoozed && (
                     <p>{`Snoozed until ${new Date(decision.snoozed_until).toLocaleString()}`}</p>
+                )}
+                {['pending', 'snoozed'].includes(decision.status) && (
+                    <details>
+                        <summary>Dismiss unnecessary request</summary>
+                        <label htmlFor={`k2-dismiss-${decision.id}`}>Reason for dismissal</label>
+                        <textarea
+                            id={`k2-dismiss-${decision.id}`}
+                            aria-label={`Reason to dismiss ${decision.title}`}
+                            value={this.state.dismissReasons[decision.id] || ''}
+                            onChange={event => {
+                                const value = event.target.value;
+                                this.setState(prevState => ({
+                                    dismissReasons: {
+                                        ...prevState.dismissReasons,
+                                        [decision.id]: value,
+                                    },
+                                    error:
+                                        prevState.error ===
+                                        'Enter a reason before dismissing this request.'
+                                            ? null
+                                            : prevState.error,
+                                }));
+                            }}
+                        />
+                        <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={this.state.busy}
+                            onClick={() => this.respond(decision, 'dismiss')}
+                        >
+                            Dismiss as unnecessary
+                        </button>
+                    </details>
                 )}
                 {pending && (
                     <div className="k2-workday-decision-input">

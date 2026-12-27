@@ -69,7 +69,7 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 ## Workday pilot
 
 The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 16 and restart it. Open
+`python3 companion/k2_todo.py install` from this checkout to install companion version 17 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
 the first ready issue of any type in Daily, Weekly, then Monthly order. The older extension remains BugBot-only
 until its unpacked `dist` is reloaded. A `[BugBot]` title match is case insensitive.
@@ -145,6 +145,9 @@ The **Needs you (#)** button shows the number of requests that currently need yo
 is closed. It refreshes every 30 seconds. Pending requests, stale requests, and steps you said you would handle
 count toward it. Snoozed requests do not count until they wake. Use **Mark your step done** or **Dismiss stale
 request** to close those items when they no longer need you.
+For a pending or snoozed request that is unnecessary, open **Dismiss unnecessary request**, enter a reason,
+and click **Dismiss as unnecessary**. K2 saves the reason and decision activity, removes it from the count,
+and starts no worker.
 
 When a new Workday investigation finishes with `next_owner: user` and a concrete question, the companion saves
 one **Worker request** automatically alongside the result. The run and request commit together, and restarting

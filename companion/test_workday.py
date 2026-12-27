@@ -338,7 +338,8 @@ class WorkdayTest(unittest.TestCase):
             "assert 'issuecomment-8005313550' in prompt\n"
             "assert 'The GitHub success comment failed' in prompt\n"
             "assert 'Do not propose a production query' in prompt\n"
-            "assert 'Prior result: Exact failed write unknown' in prompt\n"
+            "assert 'Prior result to reassess: Exact failed write unknown' in prompt\n"
+            "assert 'Missing headers alone do not make an identified operation unconfirmed' in prompt\n"
             "print(json.dumps({'type': 'item.completed', 'item': {'type': 'agent_message', 'text': 'Existing evidence found'}}))\n"
             "print(json.dumps({'type': 'turn.completed', 'usage': {'input_tokens': 100, 'cached_input_tokens': 0, 'output_tokens': 30}}))\n"
         )
@@ -549,6 +550,22 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(resumed["status"], "pending")
         self.assertEqual(self.workday.decisions()["attention_count"], 1)
         self.assertIn("Snooze ended", resumed["events"][-1]["detail"])
+
+    def test_unnecessary_request_can_be_dismissed_with_saved_reason(self):
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/720562", "title": "[BugBot] Rate limit", "body": "Alert", "column": "Daily", "state": "Ready for triage"}
+        with self.workday._connect() as db:
+            db.execute("INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model, summary) VALUES ('recheck', ?, ?, 'Daily', 'complete', '2026-12-27', 'test-model', 'Question')", (issue["url"], issue["title"]))
+        decision = self.workday.create_demo_decision("recheck", issue)["decision"]
+        with self.assertRaisesRegex(ValueError, "1 to 2000"):
+            self.workday.respond_to_decision(decision["id"], "dismiss", "")
+        self.assertEqual(self.workday.decisions()["attention_count"], 1)
+        closed = self.workday.respond_to_decision(decision["id"], "dismiss", "Existing issue comments answer this question.")["decision"]
+        self.assertEqual((closed["status"], closed["response_kind"]), ("dismissed", "dismiss"))
+        self.assertEqual(closed["guidance"], "Existing issue comments answer this question.")
+        self.assertIn("Dismissed as unnecessary", closed["events"][-1]["detail"])
+        restarted = Workday(self.root / "state")
+        self.assertEqual(restarted.decisions()["attention_count"], 0)
+        self.assertEqual(restarted.decisions()["decisions"][0]["status"], "dismissed")
 
     def test_input_handoff_rejects_wrong_issue_and_empty_revision(self):
         issue = {"url": "https://github.com/Expensify/Expensify/issues/1", "title": "[BugBot] One", "body": "Details", "column": "Daily", "state": "Ready for triage"}
