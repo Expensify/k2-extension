@@ -69,7 +69,7 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 ## Workday pilot
 
 The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 14 and restart it. Open
+`python3 companion/k2_todo.py install` from this checkout to install companion version 15 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
 the first ready issue of any type in Daily, Weekly, then Monthly order. The older extension remains BugBot-only
 until its unpacked `dist` is reloaded. A `[BugBot]` title match is case insensitive.
@@ -116,6 +116,13 @@ open it to see every saved run, the full report, the Codex session link, and tok
 keeps the command trace available when needed. New runs produce a structured result with a headline, up to
 three findings, evidence links, next step, and next owner. Older runs remain readable through a summary of
 their saved report.
+
+For a completed issue-level triage that names exactly one available local checkout, history offers **Continue
+source inspection in [checkout]**. This pilot control refreshes the assigned issue, checks its hold/state and
+whether its title or body changed, then checks Pause and both daily allowances before starting one read-only
+source worker. The source run appears under the same issue and cannot be duplicated after restart. A saved
+worker question that only asked you to choose a checkout closes when the source worker starts. This is a
+single-issue handoff test; it does not automatically start the next issue or resume other user requests.
 
 Click **Needs you** to try the local input handoff simulation. **Create test request from latest run** attaches
 a question, proposed next step, evidence, and proposed next actor to the latest completed investigation. When

@@ -389,6 +389,7 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 'save-budget': '/api/workday/budget',
                 'approve-spend': '/api/workday/spend-approval',
                 start: '/api/workday/start',
+                'continue-source': '/api/workday/continue-source',
                 pause: '/api/workday/pause',
                 history: `/api/workday/history?search=${encodeURIComponent(data.search || '')}&offset=${encodeURIComponent(data.offset || 0)}`,
                 issue: `/api/workday/issue?url=${encodeURIComponent(data.url || '')}&offset=${encodeURIComponent(data.offset || 0)}`,
@@ -409,6 +410,7 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     'pause',
                     'save-budget',
                     'approve-spend',
+                    'continue-source',
                     'decision-demo',
                     'decision-respond',
                 ].includes(request.command)

@@ -397,6 +397,7 @@ class ServerTest(CompanionTestCase):
         self.assertEqual(call("/api/workday/budget", headers=header)[1]["daily_limit"], 750_000)
         self.assertEqual(call("/api/workday/spend-approval", {"additional_usd": "25.00"}, header)[1]["daily_usd_limit"], 100.0)
         self.assertEqual(call("/api/workday/spend-approval", {"additional_usd": "0.001"}, header)[0], 400)
+        self.assertEqual(call("/api/workday/continue-source", {"run_id": "missing", "issue": {}}, header)[0], 400)
         self.assertEqual(call("/api/workday/history?search=receipt&offset=0", headers=header)[1]["issues"], [])
         self.assertEqual(call("/api/workday/issue?url=invalid", headers=header)[0], 400)
         self.assertEqual(call("/api/workday/decisions", headers=header)[1]["decisions"], [])

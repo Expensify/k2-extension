@@ -5,6 +5,7 @@ import * as Todo from '../../lib/actions/Todo';
 import WorkdayResult from './WorkdayResult';
 
 const propTypes = {
+    onContinueSource: PropTypes.func.isRequired,
     latestRun: PropTypes.shape({
         id: PropTypes.string,
         status: PropTypes.string,
@@ -34,6 +35,8 @@ class WorkdayHistory extends React.Component {
             issueLoading: false,
             error: null,
             needsPermission: false,
+            continuingRunID: null,
+            continuationMessage: null,
         };
         this.historyRequestID = 0;
         this.issueRequestID = 0;
@@ -149,7 +152,12 @@ class WorkdayHistory extends React.Component {
                         Search
                     </button>
                 </form>
-                {this.state.error && <p role="alert">{this.state.error}</p>}
+                {this.state.error && !this.state.selectedURL && (
+                    <p role="alert">{this.state.error}</p>
+                )}
+                {this.state.continuationMessage && !this.state.selectedURL && (
+                    <p role="status">{this.state.continuationMessage}</p>
+                )}
                 {this.state.needsPermission && (
                     <button
                         type="button"
@@ -213,11 +221,47 @@ class WorkdayHistory extends React.Component {
                                 {this.state.selectedURL}
                             </a>
                         </h4>
+                        {this.state.error && <p role="alert">{this.state.error}</p>}
+                        {this.state.continuationMessage && (
+                            <p role="status">{this.state.continuationMessage}</p>
+                        )}
                         {this.state.issueLoading && <p>Loading issue history…</p>}
                         {_.map(this.state.runs, run => (
                             <div key={run.id} className="k2-workday-history-run">
                                 <small>{formatTime(run.started_at)}</small>
                                 <WorkdayResult run={run} />
+                                {run.status === 'complete' && run.source_checkout && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        disabled={!!this.state.continuingRunID}
+                                        onClick={() => {
+                                            this.setState({
+                                                continuingRunID: run.id,
+                                                error: null,
+                                                continuationMessage: null,
+                                            });
+                                            this.props
+                                                .onContinueSource(run)
+                                                .then(() =>
+                                                    this.setState({
+                                                        continuationMessage:
+                                                            'Source worker started. Open Preview workday to watch it.',
+                                                    }),
+                                                )
+                                                .catch(error =>
+                                                    this.setState({error: error.message}),
+                                                )
+                                                .finally(() =>
+                                                    this.setState({continuingRunID: null}),
+                                                );
+                                        }}
+                                    >
+                                        {this.state.continuingRunID === run.id
+                                            ? 'Checking issue and budget…'
+                                            : `Continue source inspection in ${run.source_checkout}`}
+                                    </button>
+                                )}
                             </div>
                         ))}
                         {this.state.runOffset < this.state.runTotal && (

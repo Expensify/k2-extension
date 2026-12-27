@@ -164,10 +164,15 @@ class Workday:
                 db.execute("ALTER TABLE runs ADD COLUMN checkout_name TEXT")
             if "rate_json" not in columns:
                 db.execute("ALTER TABLE runs ADD COLUMN rate_json TEXT")
+            if "snapshot_digest" not in columns:
+                db.execute("ALTER TABLE runs ADD COLUMN snapshot_digest TEXT")
+            if "parent_run_id" not in columns:
+                db.execute("ALTER TABLE runs ADD COLUMN parent_run_id TEXT")
             for model, rates in MODEL_RATES.items():
                 db.execute("UPDATE runs SET rate_json = ? WHERE model = ? AND rate_json IS NULL",
                            (json.dumps(rates), model))
             db.execute("CREATE INDEX IF NOT EXISTS runs_issue_url ON runs(issue_url)")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_source_followup_per_run ON runs(parent_run_id) WHERE parent_run_id IS NOT NULL")
             db.execute("""CREATE TABLE IF NOT EXISTS spend_approvals (
                 day TEXT NOT NULL, at TEXT NOT NULL, previous_limit_usd TEXT NOT NULL,
                 new_limit_usd TEXT NOT NULL
@@ -346,6 +351,17 @@ class Workday:
         run = dict(row)
         raw_result = run.pop("result_json", None)
         run["result"] = json.loads(raw_result) if raw_result else (result_from_message(run["summary"]) if run["summary"] and run["status"] != "running" else None)
+        run["source_checkout"] = None
+        if run["status"] == "complete" and run.get("checkout_name") == "triage-workspace" and not run.get("parent_run_id") and run["result"] and run["result"].get("next_step"):
+            question = run["result"].get("question") or ""
+            checkout_question = bool(re.search(r"\b(?:which|what)\b.{0,200}\bcheckout\b", question, re.I))
+            existing = db.execute("SELECT 1 FROM runs WHERE parent_run_id = ?", (run["id"],)).fetchone()
+            if not existing and (run["result"].get("next_owner") != "user" or checkout_question):
+                try:
+                    checkout = self._source_checkout(Path(os.environ.get("K2_WORKDAY_ROOT", Path.home() / "Expensidev")), run["result"])
+                    run["source_checkout"] = checkout.name
+                except (OSError, ValueError):
+                    pass
         rates = json.loads(run["rate_json"]) if run.get("rate_json") else MODEL_RATES.get(run["model"])
         run["estimated_usd"] = float(estimated_usd(run["input_tokens"], run["cached_input_tokens"], run["output_tokens"], rates)) if rates and run["input_tokens"] is not None and run["output_tokens"] is not None else None
         if include_activity:
@@ -587,6 +603,84 @@ class Workday:
             raise ValueError(f"Local checkout {repository} was not found under the Workday root")
         return next(iter(candidates)) if len(candidates) == 1 else None
 
+    @staticmethod
+    def _source_checkout(root, result):
+        root = root.resolve()
+        children = [path for path in root.iterdir() if path.is_dir() and (path / ".git").exists()]
+        available = children or ([root] if (root / ".git").exists() else [])
+        text = " ".join(str(result.get(key) or "") for key in ("next_step", "question"))
+        matches = [path for path in available if re.search(r"(?<![\w.-])" + re.escape(path.name) + r"(?![\w.-])", text, re.I)]
+        if len(matches) != 1:
+            raise ValueError("Triage did not identify one available source checkout; no worker started")
+        return matches[0].resolve()
+
+    def continue_source(self, parent_run_id, issue):
+        """Starts one read-only source check from a fresh issue snapshot and a saved triage result."""
+        if not isinstance(parent_run_id, str) or len(parent_run_id) > 100:
+            raise ValueError("Invalid Workday run ID")
+        digest = self._snapshot_digest(issue)
+        if issue["state"] != "Ready for triage":
+            raise ValueError("The issue is no longer ready for triage; no worker started")
+        codex = shutil.which("codex")
+        if not codex:
+            raise ValueError("Codex CLI is not installed")
+        root = Path(os.environ.get("K2_WORKDAY_ROOT", Path.home() / "Expensidev"))
+        if not root.is_dir():
+            raise ValueError(f"Workday checkout directory does not exist: {root}")
+        model = os.environ.get("K2_WORKDAY_MODEL", "gpt-6-luna")
+        rates = MODEL_RATES.get(model)
+        if not rates:
+            raise ValueError(f"No reviewed estimated price for {model}; Workday will not start a paid run")
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            parent = db.execute("SELECT * FROM runs WHERE id = ?", (parent_run_id,)).fetchone()
+            if not parent or parent["status"] != "complete" or parent["issue_url"] != issue["url"] or parent["parent_run_id"] or parent["checkout_name"] != "triage-workspace":
+                raise ValueError("Choose a completed issue-level triage run for this issue")
+            existing = db.execute("SELECT id FROM runs WHERE parent_run_id = ?", (parent_run_id,)).fetchone()
+            if existing:
+                raise ValueError("A source follow-up already exists for this triage run")
+            active = db.execute("SELECT id FROM runs WHERE status = 'running' LIMIT 1").fetchone()
+            if active:
+                raise ValueError("Another Workday run is active")
+            paused = db.execute("SELECT value FROM settings WHERE key = 'paused'").fetchone()
+            if paused and paused[0] == "1":
+                raise ValueError("Workday is paused; no source worker started")
+            saved_digest = parent["snapshot_digest"]
+            if not saved_digest:
+                decision = db.execute("SELECT snapshot_digest FROM decisions WHERE run_id = ? AND source = 'worker' LIMIT 1", (parent_run_id,)).fetchone()
+                saved_digest = decision[0] if decision else None
+            if not saved_digest or saved_digest != digest:
+                raise ValueError("The issue changed since triage; refresh its investigation before continuing")
+            result = self._view_run(db, parent)["result"] or {}
+            if not result.get("next_step"):
+                raise ValueError("Triage did not save a next source step")
+            checkout_question = bool(re.search(r"\b(?:which|what)\b.{0,200}\bcheckout\b", result.get("question") or "", re.I))
+            if result.get("next_owner") == "user" and not checkout_question:
+                raise ValueError("This result needs a user decision before source work can start")
+            checkout = self._source_checkout(root, result)
+            budget = self._budget(db, model)
+            if not budget["can_start_tokens"]:
+                raise ValueError("Daily Workday token allowance has no room for another run reservation")
+            if not budget["can_start_usd"]:
+                raise ValueError("Daily estimated Workday spend allowance has no room for another run reservation")
+            run_id = str(uuid.uuid4())
+            db.execute(
+                """INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model,
+                   reserved_tokens, checkout_name, rate_json, snapshot_digest, parent_run_id)
+                   VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?)""",
+                (run_id, issue["url"], issue["title"], issue["column"], timestamp(), model,
+                 budget["run_reservation"], checkout.name, json.dumps(rates), digest, parent_run_id),
+            )
+            if checkout_question:
+                decision = db.execute("SELECT id FROM decisions WHERE run_id = ? AND source = 'worker' AND status = 'pending'", (parent_run_id,)).fetchone()
+                if decision:
+                    now = timestamp()
+                    db.execute("UPDATE decisions SET status = 'closed', updated_at = ?, check_result = 'Agent-owned source check started' WHERE id = ?", (now, decision["id"]))
+                    db.execute("INSERT INTO decision_events VALUES (?, ?, ?)", (decision["id"], now, "Checkout resolved locally; source check started without user input"))
+        self._activity(run_id, f"Started read-only source follow-up in {checkout.name}")
+        threading.Thread(target=self._run, args=(run_id, issue, codex, checkout, model, result), daemon=True).start()
+        return self.status()
+
     def start(self, queue, repository=None, all_issue_types=False):
         if not isinstance(queue, list) or len(queue) > 500:
             raise ValueError("queue must be a list of at most 500 issues")
@@ -613,7 +707,7 @@ class Workday:
                 if not issue:
                     raise ValueError("No untried issue ready for triage in the queue")
                 issue = {**issue, "body": issue.get("body") if isinstance(issue.get("body"), str) else ""}
-                self._snapshot_digest(issue)
+                digest = self._snapshot_digest(issue)
                 bugbot = bool(BUGBOT.search(issue["title"]))
                 checkout = self._select_checkout(root, issue, repository)
                 if checkout is None:
@@ -627,9 +721,9 @@ class Workday:
                 run_id = str(uuid.uuid4())
                 db.execute(
                     """INSERT INTO runs (id, issue_url, title, column_name, status, started_at,
-                       model, reserved_tokens, checkout_name, rate_json) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)""",
+                       model, reserved_tokens, checkout_name, rate_json, snapshot_digest) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)""",
                     (run_id, issue["url"], issue["title"][:500], issue["column"], timestamp(), model,
-                     budget["run_reservation"], checkout.name, json.dumps(rates)),
+                     budget["run_reservation"], checkout.name, json.dumps(rates), digest),
                 )
                 db.execute("INSERT OR REPLACE INTO settings VALUES ('paused', '0')")
             self._activity(run_id, "Started one read-only BugBot investigation" if bugbot and (checkout / ".git").exists() else "Started one read-only issue triage")
@@ -648,7 +742,7 @@ class Workday:
             and issue.get("state") == "Ready for triage"
         )
 
-    def _run(self, run_id, issue, codex, root, model):
+    def _run(self, run_id, issue, codex, root, model, prior_result=None):
         bugbot = bool(BUGBOT.search(issue["title"]))
         has_checkout = (root / ".git").exists()
         shared_instructions = (
@@ -666,7 +760,18 @@ class Workday:
                 "the issue text alone or search unrelated local checkouts. State what source access is needed for "
                 "deeper investigation.\n\n"
             )
-        if bugbot and has_checkout:
+        if prior_result:
+            task = (
+                f"$investigate-bugbot-issue Investigate {issue['url']} in the {root.name} checkout. "
+                if bugbot else f"Inspect {issue['url']} in the {root.name} checkout. "
+            )
+            task += (
+                "This is one read-only source follow-up to saved issue triage. Check only the relevant source "
+                "and history. Do not run production queries or ask the user to choose a checkout. Report the "
+                f"evidence, conclusion, and next owner. Prior triage: {prior_result.get('headline', '')[:250]}. "
+                f"Proposed source step: {prior_result.get('next_step', '')[:500]}.\n"
+            )
+        elif bugbot and has_checkout:
             task = f"$investigate-bugbot-issue Investigate {issue['url']}. Confirm the alert cause and next step.\n"
         elif bugbot:
             task = (

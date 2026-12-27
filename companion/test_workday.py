@@ -215,6 +215,83 @@ class WorkdayTest(unittest.TestCase):
         self.workday._run(run["id"], issue, str(fake_codex), self.workday.state_dir / "triage-workspace", "test-model")
         self.assertEqual(self.workday.status()["run"]["status"], "complete")
 
+    def test_source_followup_uses_fresh_issue_and_local_checkout_once(self):
+        root = self.root / "repos"
+        for name in ("Web-Expensify", "Auth"):
+            (root / name / ".git").mkdir(parents=True)
+        issue = {
+            "url": "https://github.com/Expensify/Expensify/issues/720562",
+            "title": "[BugBot] API limit alert",
+            "body": "See https://github.com/Expensify/Web-Expensify/pull/1 and https://github.com/Expensify/Auth/pull/2",
+            "column": "Daily", "state": "Ready for triage",
+        }
+        result = {
+            "outcome": "triaged", "issue_type": "GitHub API throttling", "headline": "Chore failed",
+            "findings": ["The issue reports an API limit."],
+            "next_step": "Inspect the comment call in Web-Expensify source.",
+            "next_owner": "user", "question": "Which authorized Web-Expensify checkout should be used?",
+            "evidence_links": [issue["url"]],
+        }
+        with mock.patch.dict(os.environ, {"K2_WORKDAY_ROOT": str(root)}), mock.patch("workday.threading.Thread.start"):
+            parent = self.workday.start([issue], all_issue_types=True)["run"]
+            self.assertEqual(parent["checkout_name"], "triage-workspace")
+            self.workday._finish_run(parent["id"], {"status": "complete", "ended_at": "2026-12-27", "result_json": json.dumps(result)}, issue, result)
+            self.assertEqual(self.workday.decisions()["attention_count"], 1)
+            # Version 14 runs have no run-level snapshot digest; use their saved worker request.
+            with self.workday._connect() as db:
+                db.execute("UPDATE runs SET snapshot_digest = NULL WHERE id = ?", (parent["id"],))
+            self.assertEqual(self.workday.issue(issue["url"])["runs"][0]["source_checkout"], "Web-Expensify")
+            with self.assertRaisesRegex(ValueError, "issue changed"):
+                self.workday.continue_source(parent["id"], {**issue, "body": "Updated body"})
+            with self.assertRaisesRegex(ValueError, "no longer ready"):
+                self.workday.continue_source(parent["id"], {**issue, "state": "On hold"})
+            self.workday.pause()
+            with self.assertRaisesRegex(ValueError, "paused"):
+                self.workday.continue_source(parent["id"], issue)
+            with self.workday._connect() as db:
+                db.execute("INSERT OR REPLACE INTO settings VALUES ('paused', '0')")
+            self.workday.set_budget(200_000, 100_000)
+            with self.assertRaisesRegex(ValueError, "token allowance"):
+                self.workday.continue_source(parent["id"], issue)
+            self.workday.set_budget(1_000_000, 500_000)
+            with mock.patch.dict("workday.MODEL_RATES", {"test-model": {"input": "200", "cached": "200", "output": "200"}}):
+                with self.assertRaisesRegex(ValueError, "estimated Workday spend"):
+                    self.workday.continue_source(parent["id"], issue)
+            child = self.workday.continue_source(parent["id"], issue)["run"]
+            self.assertEqual((child["parent_run_id"], child["checkout_name"]), (parent["id"], "Web-Expensify"))
+            self.assertIsNone(self.workday.issue(issue["url"])["runs"][1]["source_checkout"])
+            self.assertEqual(self.workday.decisions()["attention_count"], 0)
+            self.assertEqual(self.workday.issue(issue["url"])["total"], 2)
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                self.workday.continue_source(parent["id"], issue)
+            fake_codex = self.root / "fake-source-codex"
+            fake_codex.write_text(
+                f"#!{sys.executable}\nimport json, sys\n"
+                "assert '--skip-git-repo-check' not in sys.argv\n"
+                "assert sys.argv[sys.argv.index('-C') + 1].endswith('Web-Expensify')\n"
+                "prompt = sys.stdin.read()\n"
+                "assert 'Prior triage: Chore failed' in prompt\n"
+                "assert 'Do not run production queries or ask the user to choose a checkout' in prompt\n"
+                "print(json.dumps({'type': 'item.completed', 'item': {'type': 'agent_message', 'text': 'Source checked'}}))\n"
+                "print(json.dumps({'type': 'turn.completed', 'usage': {'input_tokens': 100, 'cached_input_tokens': 0, 'output_tokens': 30}}))\n"
+            )
+            fake_codex.chmod(0o755)
+            self.workday._run(child["id"], issue, str(fake_codex), root / "Web-Expensify", "test-model", result)
+            self.assertEqual(self.workday.status()["run"]["status"], "complete")
+            restarted = Workday(self.root / "state")
+            self.assertEqual(restarted.issue(issue["url"])["total"], 2)
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                restarted.continue_source(parent["id"], issue)
+
+    def test_source_followup_requires_one_identified_checkout(self):
+        root = self.root / "repos"
+        for name in ("Web-Expensify", "Auth"):
+            (root / name / ".git").mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, "one available source checkout"):
+            Workday._source_checkout(root, {"next_step": "Inspect Web-Expensify and Auth source"})
+        with self.assertRaisesRegex(ValueError, "one available source checkout"):
+            Workday._source_checkout(root, {"next_step": "Inspect the relevant source"})
+
     def test_collects_session_activity_summary_and_usage_from_codex_events(self):
         fake_codex = self.root / "fake-codex"
         fake_codex.write_text(

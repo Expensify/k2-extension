@@ -120,6 +120,7 @@ class ListIssuesAssigned extends React.Component {
         this.saveWorkdayBudget = this.saveWorkdayBudget.bind(this);
         this.approveWorkdaySpend = this.approveWorkdaySpend.bind(this);
         this.startWorkday = this.startWorkday.bind(this);
+        this.continueWorkdaySource = this.continueWorkdaySource.bind(this);
         this.pauseWorkday = this.pauseWorkday.bind(this);
         this.toggleHeldFilter = this.toggleHeldFilter.bind(this);
         this.toggleUnderReviewFilter = this.toggleUnderReviewFilter.bind(this);
@@ -414,6 +415,28 @@ class ListIssuesAssigned extends React.Component {
             })
             .catch(error => this.setState({workdayStartError: error.message}))
             .finally(() => this.setState({workdayBusy: false, workdayStartStage: null}));
+    }
+
+    continueWorkdaySource(run) {
+        return this.getWorkdayIssueSnapshot(run.issue_url)
+            .then(issue => {
+                if (!issue) {
+                    throw new Error('The issue is no longer in your assigned Workday queue.');
+                }
+                return Todo.workdayRequest('continue-source', {run_id: run.id, issue});
+            })
+            .then(response => {
+                if (!response.success) {
+                    throw new Error(response.error);
+                }
+                this.setState({
+                    workdayStatus: response,
+                    workdayError: null,
+                    workdayStartError: null,
+                });
+                this.pollWorkdayBudget();
+                this.pollNeedsYouCount();
+            });
     }
 
     pauseWorkday() {
@@ -1030,7 +1053,12 @@ class ListIssuesAssigned extends React.Component {
                                 </ol>
                             </div>
                         )}
-                        {this.state.showWorkdayHistory && <WorkdayHistory latestRun={workdayRun} />}
+                        {this.state.showWorkdayHistory && (
+                            <WorkdayHistory
+                                latestRun={workdayRun}
+                                onContinueSource={this.continueWorkdaySource}
+                            />
+                        )}
                         {this.state.showWorkdayNeedsYou && (
                             <WorkdayNeedsYou
                                 latestRun={workdayRun}

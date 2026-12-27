@@ -46,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 14
+VERSION = 15
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -60,13 +60,15 @@ GITHUB = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+)/(pull|issues)/(\d+
 HEADING = re.compile(r"#{1,6}\s")
 SLACK = re.compile(r"https://[\w.-]+\.slack\.com/archives/([A-Z0-9]+)/p(\d{16})[^\s<>\"')\]]*", re.I)
 WORKDAY = None
+WORKDAY_INIT_LOCK = threading.Lock()
 
 
 def get_workday():
     global WORKDAY
-    if WORKDAY is None or WORKDAY.state_dir != STATE_DIR:
-        WORKDAY = Workday(STATE_DIR)
-    return WORKDAY
+    with WORKDAY_INIT_LOCK:
+        if WORKDAY is None or WORKDAY.state_dir != STATE_DIR:
+            WORKDAY = Workday(STATE_DIR)
+        return WORKDAY
 
 
 def now_iso():
@@ -609,6 +611,12 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                 return self.reply(200, get_workday().start(body["queue"], body.get("repository"), body.get("all_issue_types", False)))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path == "/api/workday/continue-source":
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                return self.reply(200, get_workday().continue_source(body["run_id"], body["issue"]))
             except (KeyError, ValueError, TypeError) as error:
                 return self.reply(400, {"error": str(error)})
         if self.path == "/api/workday/budget":
