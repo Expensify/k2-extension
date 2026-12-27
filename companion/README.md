@@ -69,7 +69,7 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 ## Workday pilot
 
 The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 18 and restart it. Open
+`python3 companion/k2_todo.py install` from this checkout to install companion version 19 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
 the first ready issue of any type in Daily, Weekly, then Monthly order. The older extension remains BugBot-only
 until its unpacked `dist` is reloaded. A `[BugBot]` title match is case insensitive.
@@ -96,18 +96,16 @@ the current investigation finish. The dashboard shows recent activity, the Codex
 input, cached input, and output tokens. These are usage counts, not actual charges. If Codex does not report
 usage, the dashboard shows it as pending. The local run history is in `~/.k2-todo/workday.sqlite`; raw Codex
 events are in `~/.k2-todo/workday-traces`.
-Preview workday also shows a configurable daily token allowance, a reservation per start, and usage by issue.
-The defaults are 1,000,000 tokens per local day and 500,000 reserved tokens per start. A run with missing
-usage keeps its reservation counted. These are start gates based on reported tokens, not a hard cap on an
-active Codex turn or a dollar charge. An active run can exceed its reservation; the dashboard shows the overrun.
-There is also a default **$75/day estimated usage ceiling**. The companion computes an
+Preview workday shows reported token usage beside the estimated dollars and in the per-issue breakdown.
+The only daily usage start gate is the default **$75/day estimated usage ceiling**. The companion computes an
 API-equivalent estimate for `gpt-6-luna` from reported uncached input, cached input, and output tokens using
 [published Standard long-context rates](https://developers.openai.com/api/docs/pricing?context-length=long&latest-pricing=standard).
 This is not the actual Business workspace charge: included usage, workspace credits, tool charges, and other
-activity may differ. The next run reserves an estimate before starting. Unknown model rates block new starts.
+activity may differ. The next run reserves a conservative $0.375 estimate before starting with Luna, based
+on a fixed internal 500,000-token planning amount at the highest rate. Missing usage keeps that estimate
+reserved. Unknown model rates block new starts.
 Use **Approve increase** in K2 to explicitly add estimated dollars to today's ceiling; the default returns
-to $75 on the next local day. The token allowance still applies and may stop work sooner. Neither reservation
-can stop a turn already in progress.
+to $75 on the next local day. The estimate is a start gate, not a hard cap on an active Codex turn.
 Workday launched chats use a fixed status line, so linking them does not make the companion's usual Claude
 summary call.
 

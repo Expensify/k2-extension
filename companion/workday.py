@@ -19,9 +19,7 @@ BUGBOT = re.compile(r"\[bugbot\]", re.I)
 MAX_SECONDS = 600
 MAX_COMMANDS = 30
 HISTORY_PAGE_SIZE = 20
-DEFAULT_DAILY_TOKENS = 1_000_000
 DEFAULT_RUN_RESERVATION = 500_000
-MAX_DAILY_TOKENS = 20_000_000
 DEFAULT_DAILY_USD = Decimal("75.00")
 PRICE_SOURCE = "https://developers.openai.com/api/docs/pricing?context-length=long&latest-pricing=standard"
 MODEL_RATES = {
@@ -221,11 +219,7 @@ class Workday:
 
     @staticmethod
     def _budget(db, model=None):
-        settings = {row["key"]: row["value"] for row in db.execute(
-            "SELECT key, value FROM settings WHERE key IN ('daily_token_limit', 'run_token_reservation')"
-        )}
-        daily_limit = int(settings.get("daily_token_limit", DEFAULT_DAILY_TOKENS))
-        run_reservation = int(settings.get("run_token_reservation", DEFAULT_RUN_RESERVATION))
+        run_reservation = DEFAULT_RUN_RESERVATION
         approved = db.execute(
             "SELECT new_limit_usd FROM spend_approvals WHERE day = ? ORDER BY rowid DESC LIMIT 1",
             (local_day_key(),),
@@ -286,18 +280,13 @@ class Workday:
             else:
                 issue["estimated_reported_usd"] = None
                 issue["estimated_counted_usd"] = None
-        can_start_tokens = counted_tokens + run_reservation <= daily_limit
         can_start_usd = estimate_available and next_reservation_usd is not None and estimated_counted_usd + next_reservation_usd <= daily_usd_limit
         return {
-            "daily_limit": daily_limit,
             "run_reservation": run_reservation,
             "reported_tokens": reported_tokens,
             "counted_tokens": counted_tokens,
-            "remaining_tokens": max(0, daily_limit - counted_tokens),
-            "can_start": can_start_tokens and can_start_usd,
-            "can_start_tokens": can_start_tokens,
+            "can_start": can_start_usd,
             "can_start_usd": can_start_usd,
-            "over_limit": counted_tokens > daily_limit,
             "daily_usd_limit": float(daily_usd_limit),
             "estimated_reported_usd": float(estimated_reported_usd) if estimate_available else None,
             "estimated_counted_usd": float(estimated_counted_usd) if estimate_available else None,
@@ -313,19 +302,6 @@ class Workday:
 
     def budget(self):
         with self._connect() as db:
-            return self._budget(db)
-
-    def set_budget(self, daily_limit, run_reservation):
-        if (
-            type(daily_limit) is not int or type(run_reservation) is not int
-            or not 100_000 <= daily_limit <= MAX_DAILY_TOKENS
-            or not 50_000 <= run_reservation <= daily_limit
-        ):
-            raise ValueError("Daily allowance must be 100,000–20,000,000 tokens; reservation must be 50,000–daily allowance")
-        with self._lock, self._connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            db.execute("INSERT OR REPLACE INTO settings VALUES ('daily_token_limit', ?)", (str(daily_limit),))
-            db.execute("INSERT OR REPLACE INTO settings VALUES ('run_token_reservation', ?)", (str(run_reservation),))
             return self._budget(db)
 
     def approve_additional_spend(self, additional_usd):
@@ -678,8 +654,6 @@ class Workday:
                 raise ValueError("This result needs a user decision before source work can start")
             checkout = self._source_checkout(root, result)
             budget = self._budget(db, model)
-            if not budget["can_start_tokens"]:
-                raise ValueError("Daily Workday token allowance has no room for another run reservation")
             if not budget["can_start_usd"]:
                 raise ValueError("Daily estimated Workday spend allowance has no room for another run reservation")
             run_id = str(uuid.uuid4())
@@ -730,8 +704,6 @@ class Workday:
                 raise ValueError("Workday is paused; no worker started")
             prior_result = self._view_run(db, parent)["result"] or {}
             budget = self._budget(db, model)
-            if not budget["can_start_tokens"]:
-                raise ValueError("Daily Workday token allowance has no room for another run reservation")
             if not budget["can_start_usd"]:
                 raise ValueError("Daily estimated Workday spend allowance has no room for another run reservation")
             root.mkdir(exist_ok=True)
@@ -773,8 +745,6 @@ class Workday:
             if not issue:
                 raise ValueError("No untried issue ready for triage in the queue")
             budget = self._budget(db)
-            if not budget["can_start_tokens"]:
-                raise ValueError("Daily Workday token allowance has no room for another run reservation")
             if not budget["can_start_usd"]:
                 raise ValueError("Daily estimated Workday spend allowance has no room for another run reservation")
             return {"active": False, "issue_url": issue["url"]}
@@ -818,8 +788,6 @@ class Workday:
                     checkout = self.state_dir / "triage-workspace"
                     checkout.mkdir(exist_ok=True)
                 budget = self._budget(db, model)
-                if not budget["can_start_tokens"]:
-                    raise ValueError("Daily Workday token allowance has no room for another run reservation")
                 if not budget["can_start_usd"]:
                     raise ValueError("Daily estimated Workday spend allowance has no room for another run reservation")
                 run_id = str(uuid.uuid4())

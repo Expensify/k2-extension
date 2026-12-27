@@ -386,7 +386,6 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
             const paths = {
                 status: '/api/workday/status',
                 budget: '/api/workday/budget',
-                'save-budget': '/api/workday/budget',
                 'approve-spend': '/api/workday/spend-approval',
                 start: '/api/workday/start',
                 next: '/api/workday/next',
@@ -410,7 +409,6 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
             } else if (
                 [
                     'pause',
-                    'save-budget',
                     'approve-spend',
                     'continue-source',
                     'recheck-comments',

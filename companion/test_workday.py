@@ -101,10 +101,10 @@ class WorkdayTest(unittest.TestCase):
                           self.root, "test-model")
         self.assertEqual(self.workday.next_issue(queue, all_issue_types=True)["issue_url"], third["url"])
 
-    def test_daily_allowance_reserves_unknown_usage_and_blocks_another_start(self):
+    def test_tokens_are_reported_without_a_second_start_gate(self):
         first = {"url": "https://github.com/Expensify/Expensify/issues/101", "title": "[BugBot] First", "body": "", "column": "Daily", "state": "Ready for triage"}
         second = {**first, "url": "https://github.com/Expensify/Expensify/issues/102", "title": "[BugBot] Second"}
-        self.assertEqual(self.workday.budget()["remaining_tokens"], 1_000_000)
+        self.assertEqual(self.workday.budget()["reported_tokens"], 0)
         self.assertTrue(self.workday.budget()["can_start"])
         with mock.patch("workday.threading.Thread.start"):
             run = self.workday.start([first])["run"]
@@ -112,24 +112,25 @@ class WorkdayTest(unittest.TestCase):
         budget = self.workday.budget()
         self.assertEqual((budget["counted_tokens"], budget["reported_tokens"], budget["incomplete_runs"]), (500_000, 0, 1))
         self.assertTrue(budget["can_start"])
-        self.workday._update(run["id"], status="complete", input_tokens=450_000, output_tokens=5_000)
+        self.workday._update(run["id"], status="complete", input_tokens=1_100_000, output_tokens=5_000)
         budget = self.workday.budget()
-        self.assertEqual((budget["counted_tokens"], budget["reported_tokens"]), (455_000, 455_000))
-        self.assertEqual(budget["issues"][0]["reported_tokens"], 455_000)
+        self.assertEqual((budget["counted_tokens"], budget["reported_tokens"]), (1_105_000, 1_105_000))
+        self.assertEqual(budget["issues"][0]["reported_tokens"], 1_105_000)
+        self.assertTrue(budget["can_start"])
         with mock.patch("workday.threading.Thread.start"):
             second_run = self.workday.start([first, second])["run"]
         self.assertNotEqual(second_run["id"], run["id"])
-        self.assertFalse(self.workday.budget()["can_start"])
+        self.assertTrue(self.workday.budget()["can_start"])
         self.workday._update(second_run["id"], status="complete")
-        self.assertFalse(self.workday.budget()["can_start"])
+        self.assertTrue(self.workday.budget()["can_start"])
         self.assertEqual(self.workday.status()["run"]["status"], "complete")
-        with self.assertRaisesRegex(ValueError, "allowance"):
-            self.workday.start([{**second, "url": "https://github.com/Expensify/Expensify/issues/103"}])
+        with mock.patch("workday.threading.Thread.start"):
+            third = self.workday.start([{**second, "url": "https://github.com/Expensify/Expensify/issues/103"}])["run"]
+        self.assertEqual(third["issue_url"], "https://github.com/Expensify/Expensify/issues/103")
 
     def test_estimated_dollars_block_new_starts_until_user_approves_more(self):
         issue = {"url": "https://github.com/Expensify/Expensify/issues/301", "title": "[BugBot] First", "body": "", "column": "Daily", "state": "Ready for triage"}
         next_issue = {**issue, "url": "https://github.com/Expensify/Expensify/issues/302"}
-        self.workday.set_budget(2_000_000, 500_000)
         with mock.patch.dict("workday.MODEL_RATES", {"test-model": {"input": "100", "cached": "100", "output": "100"}}):
             with mock.patch("workday.threading.Thread.start"):
                 run = self.workday.start([issue])["run"]
@@ -282,10 +283,6 @@ class WorkdayTest(unittest.TestCase):
                 self.workday.continue_source(parent["id"], issue)
             with self.workday._connect() as db:
                 db.execute("INSERT OR REPLACE INTO settings VALUES ('paused', '0')")
-            self.workday.set_budget(200_000, 100_000)
-            with self.assertRaisesRegex(ValueError, "token allowance"):
-                self.workday.continue_source(parent["id"], issue)
-            self.workday.set_budget(1_000_000, 500_000)
             with mock.patch.dict("workday.MODEL_RATES", {"test-model": {"input": "200", "cached": "200", "output": "200"}}):
                 with self.assertRaisesRegex(ValueError, "estimated Workday spend"):
                     self.workday.continue_source(parent["id"], issue)
@@ -351,10 +348,6 @@ class WorkdayTest(unittest.TestCase):
                 self.workday.recheck_comments(parent["id"], {**issue, "comments": [comment]})
             with self.workday._connect() as db:
                 db.execute("INSERT OR REPLACE INTO settings VALUES ('paused', '0')")
-            self.workday.set_budget(100_000, 100_000)
-            with self.assertRaisesRegex(ValueError, "token allowance"):
-                self.workday.recheck_comments(parent["id"], {**issue, "comments": [comment]})
-            self.workday.set_budget(1_000_000, 500_000)
             child = self.workday.recheck_comments(parent["id"], {**issue, "comments": [comment]})["run"]
             self.assertEqual(child["parent_run_id"], parent["id"])
             self.assertEqual(child["checkout_name"], "comment-recheck")

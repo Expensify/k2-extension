@@ -105,9 +105,6 @@ class ListIssuesAssigned extends React.Component {
             workdayBudget: null,
             workdayBudgetError: null,
             workdayBudgetBusy: false,
-            workdayBudgetDirty: false,
-            workdayDailyInput: '',
-            workdayReservationInput: '',
             workdaySpendInput: '',
             workdayRepository: '',
         };
@@ -118,7 +115,6 @@ class ListIssuesAssigned extends React.Component {
         this.pollNeedsYouCount = this.pollNeedsYouCount.bind(this);
         this.pollWorkday = this.pollWorkday.bind(this);
         this.pollWorkdayBudget = this.pollWorkdayBudget.bind(this);
-        this.saveWorkdayBudget = this.saveWorkdayBudget.bind(this);
         this.approveWorkdaySpend = this.approveWorkdaySpend.bind(this);
         this.startWorkday = this.startWorkday.bind(this);
         this.continueWorkdaySource = this.continueWorkdaySource.bind(this);
@@ -327,39 +323,11 @@ class ListIssuesAssigned extends React.Component {
                 this.setState({workdayBudgetError: response.error});
                 return;
             }
-            this.setState(prevState => ({
+            this.setState({
                 workdayBudget: response,
                 workdayBudgetError: null,
-                workdayDailyInput: prevState.workdayBudgetDirty
-                    ? prevState.workdayDailyInput
-                    : String(response.daily_limit),
-                workdayReservationInput: prevState.workdayBudgetDirty
-                    ? prevState.workdayReservationInput
-                    : String(response.run_reservation),
-            }));
+            });
         });
-    }
-
-    saveWorkdayBudget(event) {
-        event.preventDefault();
-        this.setState({workdayBudgetBusy: true, workdayBudgetError: null});
-        Todo.workdayRequest('save-budget', {
-            daily_limit: Number(this.state.workdayDailyInput),
-            run_reservation: Number(this.state.workdayReservationInput),
-        })
-            .then(response => {
-                if (!response.success) {
-                    throw new Error(response.error);
-                }
-                this.setState({
-                    workdayBudget: response,
-                    workdayBudgetDirty: false,
-                    workdayDailyInput: String(response.daily_limit),
-                    workdayReservationInput: String(response.run_reservation),
-                });
-            })
-            .catch(error => this.setState({workdayBudgetError: error.message}))
-            .finally(() => this.setState({workdayBudgetBusy: false}));
     }
 
     approveWorkdaySpend(event) {
@@ -864,12 +832,12 @@ class ListIssuesAssigned extends React.Component {
                                     {this.state.workdayBudget && (
                                         <span>
                                             {this.state.workdayBudget.estimate_available
-                                                ? `$${this.state.workdayBudget.estimated_counted_usd.toFixed(2)} / $${this.state.workdayBudget.daily_usd_limit.toFixed(2)} estimated today; $${this.state.workdayBudget.estimated_remaining_usd.toFixed(2)} remaining`
+                                                ? `$${this.state.workdayBudget.estimated_counted_usd.toFixed(2)} / $${this.state.workdayBudget.daily_usd_limit.toFixed(2)} estimated today; ${this.state.workdayBudget.reported_tokens.toLocaleString()} tokens reported; $${this.state.workdayBudget.estimated_remaining_usd.toFixed(2)} remaining`
                                                 : 'Estimate unavailable for the selected model or a saved run; new starts are blocked.'}
                                         </span>
                                     )}
                                     {this.state.workdayBudget && (
-                                        <small>{`Next ${this.state.workdayBudget.next_model} reservation: ${this.state.workdayBudget.next_reservation_usd === null ? 'unpriced' : `$${this.state.workdayBudget.next_reservation_usd.toFixed(2)}`}. The token allowance below also applies.`}</small>
+                                        <small>{`Next ${this.state.workdayBudget.next_model} estimated reservation: ${this.state.workdayBudget.next_reservation_usd === null ? 'unpriced' : `$${this.state.workdayBudget.next_reservation_usd.toFixed(2)}`}.`}</small>
                                     )}
                                     {this.state.workdayBudget &&
                                         this.state.workdayBudget.estimate_available &&
@@ -921,61 +889,9 @@ class ListIssuesAssigned extends React.Component {
                                             </a>
                                         </small>
                                     )}
-                                    <strong>Workday token allowance</strong>
-                                    {this.state.workdayBudget && (
-                                        <span>{` ${this.state.workdayBudget.counted_tokens.toLocaleString()} / ${this.state.workdayBudget.daily_limit.toLocaleString()} counted today; ${this.state.workdayBudget.remaining_tokens.toLocaleString()} remaining`}</span>
-                                    )}
-                                    <form onSubmit={this.saveWorkdayBudget}>
-                                        <label>
-                                            Daily allowance
-                                            <input
-                                                type="number"
-                                                min="100000"
-                                                max="20000000"
-                                                step="1000"
-                                                value={this.state.workdayDailyInput}
-                                                onChange={event =>
-                                                    this.setState({
-                                                        workdayDailyInput: event.target.value,
-                                                        workdayBudgetDirty: true,
-                                                    })
-                                                }
-                                            />
-                                        </label>
-                                        <label>
-                                            Reserve per start
-                                            <input
-                                                type="number"
-                                                min="50000"
-                                                step="1000"
-                                                value={this.state.workdayReservationInput}
-                                                onChange={event =>
-                                                    this.setState({
-                                                        workdayReservationInput: event.target.value,
-                                                        workdayBudgetDirty: true,
-                                                    })
-                                                }
-                                            />
-                                        </label>
-                                        <button
-                                            type="submit"
-                                            className="btn btn-sm"
-                                            disabled={
-                                                this.state.workdayBudgetBusy ||
-                                                !this.state.workdayBudgetDirty
-                                            }
-                                        >
-                                            Save allowance
-                                        </button>
-                                    </form>
                                     {this.state.workdayBudgetError && (
                                         <p role="alert">{this.state.workdayBudgetError}</p>
                                     )}
-                                    <small>
-                                        Tokens are counted from Codex usage reports. A reservation
-                                        blocks new starts when the daily allowance is full; an
-                                        active run can exceed its reservation.
-                                    </small>
                                     {this.state.workdayBudget &&
                                         this.state.workdayBudget.issues.length > 0 && (
                                             <details>
@@ -992,7 +908,7 @@ class ListIssuesAssigned extends React.Component {
                                                                 >
                                                                     {issue.title}
                                                                 </a>
-                                                                {` — ${issue.reported_tokens.toLocaleString()} reported tokens, ${issue.counted_tokens.toLocaleString()} counted; ${issue.estimated_counted_usd === null ? 'estimate unavailable' : `$${issue.estimated_counted_usd.toFixed(2)} estimated`}`}
+                                                                {` — ${issue.reported_tokens.toLocaleString()} reported tokens; ${issue.estimated_counted_usd === null ? 'estimate unavailable' : `$${issue.estimated_counted_usd.toFixed(2)} estimated`}`}
                                                             </li>
                                                         ),
                                                     )}
