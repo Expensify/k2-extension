@@ -105,6 +105,7 @@ class ListIssuesAssigned extends React.Component {
             workdayBudgetDirty: false,
             workdayDailyInput: '',
             workdayReservationInput: '',
+            workdaySpendInput: '',
             workdayRepository: '',
         };
         this.needsYouRequestID = 0;
@@ -115,6 +116,7 @@ class ListIssuesAssigned extends React.Component {
         this.pollWorkday = this.pollWorkday.bind(this);
         this.pollWorkdayBudget = this.pollWorkdayBudget.bind(this);
         this.saveWorkdayBudget = this.saveWorkdayBudget.bind(this);
+        this.approveWorkdaySpend = this.approveWorkdaySpend.bind(this);
         this.startWorkday = this.startWorkday.bind(this);
         this.pauseWorkday = this.pauseWorkday.bind(this);
         this.toggleHeldFilter = this.toggleHeldFilter.bind(this);
@@ -351,6 +353,20 @@ class ListIssuesAssigned extends React.Component {
                     workdayDailyInput: String(response.daily_limit),
                     workdayReservationInput: String(response.run_reservation),
                 });
+            })
+            .catch(error => this.setState({workdayBudgetError: error.message}))
+            .finally(() => this.setState({workdayBudgetBusy: false}));
+    }
+
+    approveWorkdaySpend(event) {
+        event.preventDefault();
+        this.setState({workdayBudgetBusy: true, workdayBudgetError: null});
+        Todo.workdayRequest('approve-spend', {additional_usd: this.state.workdaySpendInput})
+            .then(response => {
+                if (!response.success) {
+                    throw new Error(response.error);
+                }
+                this.setState({workdayBudget: response, workdaySpendInput: ''});
             })
             .catch(error => this.setState({workdayBudgetError: error.message}))
             .finally(() => this.setState({workdayBudgetBusy: false}));
@@ -728,6 +744,67 @@ class ListIssuesAssigned extends React.Component {
                         {this.state.showWorkdayPreview && (
                             <div className="k2-workday-preview-content">
                                 <div className="k2-workday-budget">
+                                    <strong>Estimated Workday usage</strong>
+                                    {this.state.workdayBudget && (
+                                        <span>
+                                            {this.state.workdayBudget.estimate_available
+                                                ? `$${this.state.workdayBudget.estimated_counted_usd.toFixed(2)} / $${this.state.workdayBudget.daily_usd_limit.toFixed(2)} estimated today; $${this.state.workdayBudget.estimated_remaining_usd.toFixed(2)} remaining`
+                                                : 'Estimate unavailable for the selected model or a saved run; new starts are blocked.'}
+                                        </span>
+                                    )}
+                                    {this.state.workdayBudget && (
+                                        <small>{`Next ${this.state.workdayBudget.next_model} reservation: ${this.state.workdayBudget.next_reservation_usd === null ? 'unpriced' : `$${this.state.workdayBudget.next_reservation_usd.toFixed(2)}`}. The token allowance below also applies.`}</small>
+                                    )}
+                                    {this.state.workdayBudget &&
+                                        this.state.workdayBudget.estimate_available &&
+                                        !this.state.workdayBudget.can_start_usd && (
+                                            <small role="status">
+                                                The estimated usage ceiling has no room for another
+                                                run reservation. Approve an increase to allow new
+                                                starts.
+                                            </small>
+                                        )}
+                                    <form onSubmit={this.approveWorkdaySpend}>
+                                        <label>
+                                            Approve additional estimated dollars today
+                                            <input
+                                                type="number"
+                                                min="0.01"
+                                                max="1000"
+                                                step="0.01"
+                                                value={this.state.workdaySpendInput}
+                                                onChange={event =>
+                                                    this.setState({
+                                                        workdaySpendInput: event.target.value,
+                                                    })
+                                                }
+                                            />
+                                        </label>
+                                        <button
+                                            type="submit"
+                                            className="btn btn-sm"
+                                            disabled={
+                                                this.state.workdayBudgetBusy ||
+                                                !this.state.workdaySpendInput
+                                            }
+                                        >
+                                            Approve increase
+                                        </button>
+                                    </form>
+                                    {this.state.workdayBudget && (
+                                        <small>
+                                            This is an API-equivalent token estimate from reported
+                                            tokens, not your Business workspace charge. An active
+                                            run can exceed its reservation.{' '}
+                                            <a
+                                                href={this.state.workdayBudget.price_source}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                            >
+                                                Pricing source
+                                            </a>
+                                        </small>
+                                    )}
                                     <strong>Workday token allowance</strong>
                                     {this.state.workdayBudget && (
                                         <span>{` ${this.state.workdayBudget.counted_tokens.toLocaleString()} / ${this.state.workdayBudget.daily_limit.toLocaleString()} counted today; ${this.state.workdayBudget.remaining_tokens.toLocaleString()} remaining`}</span>
@@ -799,7 +876,7 @@ class ListIssuesAssigned extends React.Component {
                                                                 >
                                                                     {issue.title}
                                                                 </a>
-                                                                {` — ${issue.reported_tokens.toLocaleString()} reported, ${issue.counted_tokens.toLocaleString()} counted`}
+                                                                {` — ${issue.reported_tokens.toLocaleString()} reported tokens, ${issue.counted_tokens.toLocaleString()} counted; ${issue.estimated_counted_usd === null ? 'estimate unavailable' : `$${issue.estimated_counted_usd.toFixed(2)} estimated`}`}
                                                             </li>
                                                         ),
                                                     )}

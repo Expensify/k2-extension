@@ -5,10 +5,11 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from decimal import Decimal
 from pathlib import Path
 from unittest import mock
 
-from workday import Workday, result_from_message
+from workday import Workday, estimated_usd, result_from_message
 
 
 class WorkdayTest(unittest.TestCase):
@@ -21,6 +22,7 @@ class WorkdayTest(unittest.TestCase):
         patches = [
             mock.patch.dict(os.environ, {"K2_WORKDAY_ROOT": str(self.root), "K2_WORKDAY_MODEL": "test-model"}),
             mock.patch("workday.shutil.which", return_value="/usr/bin/codex"),
+            mock.patch.dict("workday.MODEL_RATES", {"test-model": {"input": "0.20", "cached": "0.02", "output": "0.75"}}),
         ]
         for patch in patches:
             patch.start()
@@ -92,6 +94,44 @@ class WorkdayTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "allowance"):
             self.workday.start([{**second, "url": "https://github.com/Expensify/Expensify/issues/103"}])
 
+    def test_estimated_dollars_block_new_starts_until_user_approves_more(self):
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/301", "title": "[BugBot] First", "body": "", "column": "Daily", "state": "Ready for triage"}
+        next_issue = {**issue, "url": "https://github.com/Expensify/Expensify/issues/302"}
+        self.workday.set_budget(2_000_000, 500_000)
+        with mock.patch.dict("workday.MODEL_RATES", {"test-model": {"input": "100", "cached": "100", "output": "100"}}):
+            with mock.patch("workday.threading.Thread.start"):
+                run = self.workday.start([issue])["run"]
+            self.assertEqual(self.workday.budget()["daily_usd_limit"], 75.0)
+            self.assertEqual(self.workday.budget()["estimated_counted_usd"], 50.0)
+            self.workday._update(run["id"], status="complete", input_tokens=600_000, cached_input_tokens=0, output_tokens=0)
+            self.assertEqual(self.workday.budget()["estimated_reported_usd"], 60.0)
+            self.assertFalse(self.workday.budget()["can_start_usd"])
+            with self.assertRaisesRegex(ValueError, "estimated Workday spend"):
+                self.workday.start([next_issue])
+            with self.assertRaisesRegex(ValueError, "whole cents"):
+                self.workday.approve_additional_spend("1.001")
+            budget = self.workday.approve_additional_spend("35.00")
+            self.assertEqual((budget["daily_usd_limit"], budget["can_start_usd"]), (110.0, True))
+            with mock.patch("workday.threading.Thread.start"):
+                self.assertEqual(self.workday.start([next_issue])["run"]["issue_url"], next_issue["url"])
+            self.assertEqual(Workday(self.root / "state").budget()["daily_usd_limit"], 110.0)
+
+    def test_estimate_uses_uncached_cached_and_output_tokens(self):
+        rates = {"input": "0.20", "cached": "0.02", "output": "0.75"}
+        self.assertEqual(estimated_usd(464_466, 376_448, 2_351, rates), Decimal("0.026896"))
+
+    def test_approved_increase_applies_only_to_the_local_day(self):
+        with mock.patch("workday.local_day_key", return_value="2026-12-27"):
+            self.assertEqual(self.workday.approve_additional_spend("25.00")["daily_usd_limit"], 100.0)
+        with mock.patch("workday.local_day_key", return_value="2026-12-28"):
+            self.assertEqual(self.workday.budget()["daily_usd_limit"], 75.0)
+
+    def test_unpriced_model_cannot_start(self):
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/303", "title": "[BugBot] Alert", "body": "", "column": "Daily", "state": "Ready for triage"}
+        with mock.patch.dict(os.environ, {"K2_WORKDAY_MODEL": "unpriced-model"}):
+            with self.assertRaisesRegex(ValueError, "No reviewed estimated price"):
+                self.workday.start([issue])
+
     def test_checkout_is_inferred_from_one_repo_or_explicitly_selected(self):
         parent = self.root / "repos"
         (parent / ".git").mkdir(parents=True)
@@ -160,6 +200,7 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(run["session_id"], "session-1")
         self.assertEqual(run["summary"], "Bug confirmed")
         self.assertEqual(run["result"]["headline"], "Bug confirmed")
+        self.assertEqual(run["estimated_usd"], 0.00005)
         self.assertEqual((run["input_tokens"], run["cached_input_tokens"], run["output_tokens"]), (120, 20, 40))
         self.assertTrue(any("rg receipt" in event["detail"] for event in run["activity"]))
 
@@ -267,6 +308,7 @@ class WorkdayTest(unittest.TestCase):
                 db.execute("INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model, summary) VALUES ('legacy', 'https://github.com/Expensify/Expensify/issues/720031', '[BugBot] Provider error', 'Daily', 'complete', '2026-12-23', 'gpt-6-luna', '**Verdict: Confirmed logging risk**\n\nThe warning stores the provider response.\n\n**Next step:** Inspect the latest event.')")
         migrated = Workday(legacy_dir)
         self.assertEqual(migrated.status()["run"]["result"]["headline"], "Confirmed logging risk")
+        self.assertEqual(json.loads(migrated.status()["run"]["rate_json"])["output"], "0.75")
         self.assertEqual(migrated.history(search="720031")["total"], 1)
 
     def test_simulated_input_handoff_survives_restart_and_rechecks_the_issue(self):

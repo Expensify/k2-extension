@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import threading
 import uuid
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 
 ISSUE_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/issues/\d+$", re.I)
@@ -21,6 +22,12 @@ HISTORY_PAGE_SIZE = 20
 DEFAULT_DAILY_TOKENS = 1_000_000
 DEFAULT_RUN_RESERVATION = 500_000
 MAX_DAILY_TOKENS = 20_000_000
+DEFAULT_DAILY_USD = Decimal("75.00")
+PRICE_SOURCE = "https://developers.openai.com/api/docs/pricing?context-length=long&latest-pricing=standard"
+MODEL_RATES = {
+    # Standard long-context API-equivalent USD per 1M tokens, checked 2026-12-27.
+    "gpt-6-luna": {"input": "0.20", "cached": "0.02", "output": "0.75"},
+}
 
 RESULT_SCHEMA = {
     "type": "object",
@@ -46,6 +53,28 @@ def timestamp():
 def local_day_start():
     local_now = datetime.datetime.now().astimezone()
     return local_now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def local_day_key():
+    return datetime.datetime.now().astimezone().date().isoformat()
+
+
+def estimated_usd(input_tokens, cached_input_tokens, output_tokens, rates):
+    input_count = max(input_tokens or 0, 0)
+    output_count = max(output_tokens or 0, 0)
+    cached = min(max(cached_input_tokens or 0, 0), input_count)
+    amount = (
+        Decimal(input_count - cached) * Decimal(rates["input"])
+        + Decimal(cached) * Decimal(rates["cached"])
+        + Decimal(output_count) * Decimal(rates["output"])
+    ) / Decimal(1_000_000)
+    return amount.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
+
+
+def reserved_usd(tokens, rates):
+    return (Decimal(tokens) * max(Decimal(value) for value in rates.values()) / Decimal(1_000_000)).quantize(
+        Decimal("0.000001"), rounding=ROUND_HALF_UP
+    )
 
 
 def compact_legacy_text(value):
@@ -133,7 +162,16 @@ class Workday:
                 db.execute("ALTER TABLE runs ADD COLUMN reserved_tokens INTEGER")
             if "checkout_name" not in columns:
                 db.execute("ALTER TABLE runs ADD COLUMN checkout_name TEXT")
+            if "rate_json" not in columns:
+                db.execute("ALTER TABLE runs ADD COLUMN rate_json TEXT")
+            for model, rates in MODEL_RATES.items():
+                db.execute("UPDATE runs SET rate_json = ? WHERE model = ? AND rate_json IS NULL",
+                           (json.dumps(rates), model))
             db.execute("CREATE INDEX IF NOT EXISTS runs_issue_url ON runs(issue_url)")
+            db.execute("""CREATE TABLE IF NOT EXISTS spend_approvals (
+                day TEXT NOT NULL, at TEXT NOT NULL, previous_limit_usd TEXT NOT NULL,
+                new_limit_usd TEXT NOT NULL
+            )""")
             db.execute("""CREATE TABLE IF NOT EXISTS decisions (
                 id TEXT PRIMARY KEY, run_id TEXT NOT NULL, issue_url TEXT NOT NULL,
                 title TEXT NOT NULL, question TEXT NOT NULL, proposed_action TEXT NOT NULL,
@@ -177,21 +215,32 @@ class Workday:
             return {"run": self._view_run(db, run, include_activity=True), "paused": bool(paused and paused[0] == "1")}
 
     @staticmethod
-    def _budget(db):
+    def _budget(db, model=None):
         settings = {row["key"]: row["value"] for row in db.execute(
             "SELECT key, value FROM settings WHERE key IN ('daily_token_limit', 'run_token_reservation')"
         )}
         daily_limit = int(settings.get("daily_token_limit", DEFAULT_DAILY_TOKENS))
         run_reservation = int(settings.get("run_token_reservation", DEFAULT_RUN_RESERVATION))
+        approved = db.execute(
+            "SELECT new_limit_usd FROM spend_approvals WHERE day = ? ORDER BY rowid DESC LIMIT 1",
+            (local_day_key(),),
+        ).fetchone()
+        daily_usd_limit = Decimal(approved[0]) if approved else DEFAULT_DAILY_USD
+        model = model or os.environ.get("K2_WORKDAY_MODEL", "gpt-6-luna")
+        next_rates = MODEL_RATES.get(model)
+        next_reservation_usd = reserved_usd(run_reservation, next_rates) if next_rates else None
         rows = db.execute(
             """SELECT id, issue_url, title, model, status, started_at, input_tokens,
-                      cached_input_tokens, output_tokens, reserved_tokens, checkout_name
+                      cached_input_tokens, output_tokens, reserved_tokens, checkout_name, rate_json
                FROM runs WHERE started_at >= ? ORDER BY rowid DESC""",
             (local_day_start(),),
         ).fetchall()
         runs = []
         counted_tokens = 0
         reported_tokens = 0
+        estimated_reported_usd = Decimal(0)
+        estimated_counted_usd = Decimal(0)
+        estimate_available = True
         incomplete_runs = 0
         issues = {}
         for row in rows:
@@ -203,25 +252,55 @@ class Workday:
             run["reported_tokens"] = reported
             run["counted_tokens"] = counted
             run["usage_complete"] = not incomplete
+            rates = json.loads(run["rate_json"]) if run["rate_json"] else MODEL_RATES.get(run["model"])
+            if rates:
+                reported_usd = estimated_usd(run["input_tokens"], run["cached_input_tokens"], run["output_tokens"], rates)
+                counted_usd = max(reported_usd, reserved_usd(reservation, rates)) if incomplete or run["status"] == "running" else reported_usd
+                estimated_reported_usd += reported_usd
+                estimated_counted_usd += counted_usd
+                run["estimated_reported_usd"] = float(reported_usd)
+                run["estimated_counted_usd"] = float(counted_usd)
+            else:
+                estimate_available = False
+                run["estimated_reported_usd"] = None
+                run["estimated_counted_usd"] = None
             counted_tokens += counted
             reported_tokens += reported
             incomplete_runs += int(incomplete)
             runs.append(run)
             issue = issues.setdefault(run["issue_url"], {
                 "issue_url": run["issue_url"], "title": run["title"], "reported_tokens": 0,
-                "counted_tokens": 0, "runs": 0,
+                "counted_tokens": 0, "estimated_reported_usd": 0, "estimated_counted_usd": 0, "runs": 0,
             })
             issue["reported_tokens"] += reported
             issue["counted_tokens"] += counted
             issue["runs"] += 1
+            if rates and issue["estimated_reported_usd"] is not None:
+                issue["estimated_reported_usd"] += float(reported_usd)
+                issue["estimated_counted_usd"] += float(counted_usd)
+            else:
+                issue["estimated_reported_usd"] = None
+                issue["estimated_counted_usd"] = None
+        can_start_tokens = counted_tokens + run_reservation <= daily_limit
+        can_start_usd = estimate_available and next_reservation_usd is not None and estimated_counted_usd + next_reservation_usd <= daily_usd_limit
         return {
             "daily_limit": daily_limit,
             "run_reservation": run_reservation,
             "reported_tokens": reported_tokens,
             "counted_tokens": counted_tokens,
             "remaining_tokens": max(0, daily_limit - counted_tokens),
-            "can_start": counted_tokens + run_reservation <= daily_limit,
+            "can_start": can_start_tokens and can_start_usd,
+            "can_start_tokens": can_start_tokens,
+            "can_start_usd": can_start_usd,
             "over_limit": counted_tokens > daily_limit,
+            "daily_usd_limit": float(daily_usd_limit),
+            "estimated_reported_usd": float(estimated_reported_usd) if estimate_available else None,
+            "estimated_counted_usd": float(estimated_counted_usd) if estimate_available else None,
+            "estimated_remaining_usd": float(max(Decimal(0), daily_usd_limit - estimated_counted_usd)) if estimate_available else None,
+            "next_model": model,
+            "next_reservation_usd": float(next_reservation_usd) if next_reservation_usd is not None else None,
+            "estimate_available": estimate_available and next_rates is not None,
+            "price_source": PRICE_SOURCE,
             "incomplete_runs": incomplete_runs,
             "issues": list(issues.values()),
             "runs": runs,
@@ -244,10 +323,31 @@ class Workday:
             db.execute("INSERT OR REPLACE INTO settings VALUES ('run_token_reservation', ?)", (str(run_reservation),))
             return self._budget(db)
 
+    def approve_additional_spend(self, additional_usd):
+        try:
+            amount = Decimal(str(additional_usd))
+        except (InvalidOperation, ValueError, TypeError):
+            raise ValueError("Additional estimated allowance must be a dollar amount") from None
+        if isinstance(additional_usd, bool) or not amount.is_finite() or amount <= 0 or amount > 1000 or amount != amount.quantize(Decimal("0.01")):
+            raise ValueError("Additional estimated allowance must be $0.01–$1,000.00 in whole cents")
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            prior = db.execute(
+                "SELECT new_limit_usd FROM spend_approvals WHERE day = ? ORDER BY rowid DESC LIMIT 1",
+                (local_day_key(),),
+            ).fetchone()
+            previous = Decimal(prior[0]) if prior else DEFAULT_DAILY_USD
+            new_limit = previous + amount
+            db.execute("INSERT INTO spend_approvals VALUES (?, ?, ?, ?)",
+                       (local_day_key(), timestamp(), str(previous), str(new_limit)))
+            return self._budget(db)
+
     def _view_run(self, db, row, include_activity=False):
         run = dict(row)
         raw_result = run.pop("result_json", None)
         run["result"] = json.loads(raw_result) if raw_result else (result_from_message(run["summary"]) if run["summary"] and run["status"] != "running" else None)
+        rates = json.loads(run["rate_json"]) if run.get("rate_json") else MODEL_RATES.get(run["model"])
+        run["estimated_usd"] = float(estimated_usd(run["input_tokens"], run["cached_input_tokens"], run["output_tokens"], rates)) if rates and run["input_tokens"] is not None and run["output_tokens"] is not None else None
         if include_activity:
             activities = db.execute("SELECT at, detail FROM activity WHERE run_id = ? ORDER BY rowid DESC LIMIT 100", (run["id"],)).fetchall()
             run["activity"] = [dict(item) for item in reversed(activities)]
@@ -497,6 +597,9 @@ class Workday:
         if not root.is_dir():
             raise ValueError(f"Workday checkout does not exist: {root}")
         model = os.environ.get("K2_WORKDAY_MODEL", "gpt-6-luna")
+        rates = MODEL_RATES.get(model)
+        if not rates:
+            raise ValueError(f"No reviewed estimated price for {model}; Workday will not start a paid run")
         with self._lock:
             with self._connect() as db:
                 db.execute("BEGIN IMMEDIATE")
@@ -515,15 +618,17 @@ class Workday:
                 else:
                     checkout = self.state_dir / "triage-workspace"
                     checkout.mkdir(exist_ok=True)
-                budget = self._budget(db)
-                if not budget["can_start"]:
+                budget = self._budget(db, model)
+                if not budget["can_start_tokens"]:
                     raise ValueError("Daily Workday token allowance has no room for another run reservation")
+                if not budget["can_start_usd"]:
+                    raise ValueError("Daily estimated Workday spend allowance has no room for another run reservation")
                 run_id = str(uuid.uuid4())
                 db.execute(
                     """INSERT INTO runs (id, issue_url, title, column_name, status, started_at,
-                       model, reserved_tokens, checkout_name) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?)""",
+                       model, reserved_tokens, checkout_name, rate_json) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)""",
                     (run_id, issue["url"], issue["title"][:500], issue["column"], timestamp(), model,
-                     budget["run_reservation"], checkout.name),
+                     budget["run_reservation"], checkout.name, json.dumps(rates)),
                 )
                 db.execute("INSERT OR REPLACE INTO settings VALUES ('paused', '0')")
             self._activity(run_id, "Started one read-only BugBot investigation" if bugbot else "Started one read-only issue triage")

@@ -10,6 +10,7 @@ const propTypes = {
         input_tokens: PropTypes.number,
         cached_input_tokens: PropTypes.number,
         output_tokens: PropTypes.number,
+        estimated_usd: PropTypes.number,
         result: PropTypes.object,
         summary: PropTypes.string,
         error: PropTypes.string,
@@ -74,6 +75,9 @@ function WorkdayResult({run}) {
             )}
             {run.session_id && <a href={`codex://threads/${run.session_id}`}>Open Codex session</a>}
             <small>{`Requested model: ${run.model} · ${run.input_tokens ?? 'pending'} input tokens (${run.cached_input_tokens ?? 'pending'} cached), ${run.output_tokens ?? 'pending'} output tokens`}</small>
+            {run.estimated_usd !== null && run.estimated_usd !== undefined && (
+                <small>{`API-equivalent estimate: $${run.estimated_usd.toFixed(4)} (not a billed charge)`}</small>
+            )}
             {run.error && <p role="alert">{run.error}</p>}
             {run.summary && !run.summary.trim().startsWith('{') && (
                 <details>
