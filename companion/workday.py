@@ -566,24 +566,26 @@ class Workday:
         root = root.resolve()
         if repository is not None and (not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", repository)):
             raise ValueError("Repository must be a local checkout name, such as App or Auth")
-        child_repositories = [path for path in root.iterdir() if path.is_dir() and (path / ".git").exists()]
-        if (root / ".git").exists() and not child_repositories:
-            if repository and repository.lower() != root.name.lower():
-                raise ValueError(f"Workday root is already the {root.name} checkout")
-            return root
         references = set(re.findall(
             r"https://github\.com/Expensify/([A-Za-z0-9._-]+)/(?:commit|pull|issues|blob|tree)/",
             issue.get("body", ""), re.I,
         ))
+        child_repositories = [path for path in root.iterdir() if path.is_dir() and (path / ".git").exists()]
+        if (root / ".git").exists() and not child_repositories:
+            if repository and repository.lower() != root.name.lower():
+                raise ValueError(f"Workday root is already the {root.name} checkout")
+            if references and root.name.lower() not in {name.lower() for name in references} and not repository:
+                return None
+            return root
         names = [repository] if repository else list(references)
-        candidates = []
+        candidates = set()
         for name in names:
             candidate = (root / name).resolve()
             if candidate.parent == root and candidate.is_dir() and (candidate / ".git").exists():
-                candidates.append(candidate)
-        if len(candidates) != 1:
-            raise ValueError("Choose one local repository for this issue before starting Workday")
-        return candidates[0]
+                candidates.add(candidate)
+        if repository and not candidates:
+            raise ValueError(f"Local checkout {repository} was not found under the Workday root")
+        return next(iter(candidates)) if len(candidates) == 1 else None
 
     def start(self, queue, repository=None, all_issue_types=False):
         if not isinstance(queue, list) or len(queue) > 500:
@@ -613,9 +615,8 @@ class Workday:
                 issue = {**issue, "body": issue.get("body") if isinstance(issue.get("body"), str) else ""}
                 self._snapshot_digest(issue)
                 bugbot = bool(BUGBOT.search(issue["title"]))
-                if bugbot or repository:
-                    checkout = self._select_checkout(root, issue, repository)
-                else:
+                checkout = self._select_checkout(root, issue, repository)
+                if checkout is None:
                     checkout = self.state_dir / "triage-workspace"
                     checkout.mkdir(exist_ok=True)
                 budget = self._budget(db, model)
@@ -631,7 +632,7 @@ class Workday:
                      budget["run_reservation"], checkout.name, json.dumps(rates)),
                 )
                 db.execute("INSERT OR REPLACE INTO settings VALUES ('paused', '0')")
-            self._activity(run_id, "Started one read-only BugBot investigation" if bugbot else "Started one read-only issue triage")
+            self._activity(run_id, "Started one read-only BugBot investigation" if bugbot and (checkout / ".git").exists() else "Started one read-only issue triage")
             threading.Thread(target=self._run, args=(run_id, issue, codex, checkout, model), daemon=True).start()
         return self.status()
 
@@ -649,6 +650,7 @@ class Workday:
 
     def _run(self, run_id, issue, codex, root, model):
         bugbot = bool(BUGBOT.search(issue["title"]))
+        has_checkout = (root / ".git").exists()
         shared_instructions = (
             "Keep all work read-only. Do not edit files, run production queries, post messages, create PRs, "
             "or start other agents. Use only approved read-only sources and report missing access clearly. "
@@ -657,8 +659,21 @@ class Workday:
             "under 20 words, and include at most three concrete findings with evidence links. Set next_owner to user "
             "and fill question only when you need a decision or missing fact from the user.\n\n"
         )
-        if bugbot:
+        if not has_checkout:
+            shared_instructions += (
+                "No local source checkout was identified. Work from the issue snapshot and approved read-only "
+                "sources. Identify a likely repository when evidence supports one; never guess a root cause from "
+                "the issue text alone or search unrelated local checkouts. State what source access is needed for "
+                "deeper investigation.\n\n"
+            )
+        if bugbot and has_checkout:
             task = f"$investigate-bugbot-issue Investigate {issue['url']}. Confirm the alert cause and next step.\n"
+        elif bugbot:
+            task = (
+                f"Triage BugBot report {issue['url']} for the K2 Workday pilot. Identify the signal, likely "
+                "repository, available evidence, and next concrete investigation step. Do not claim a confirmed "
+                "root cause without source or operational evidence.\n"
+            )
         else:
             task = (
                 f"Triage {issue['url']} for the K2 Workday pilot. Identify its issue type, current status, "

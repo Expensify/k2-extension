@@ -39,7 +39,7 @@ class WorkdayTest(unittest.TestCase):
             second = self.workday.start(queue, all_issue_types=True)["run"]
         self.assertEqual(first["id"], second["id"])
         self.assertEqual(first["issue_url"], queue[1]["url"])
-        self.assertEqual(first["checkout_name"], "triage-workspace")
+        self.assertEqual(first["checkout_name"], self.root.name)
         self.assertEqual(first["model"], "test-model")
         self.assertEqual(first["status"], "running")
         self.assertTrue(self.workday.pause()["paused"])
@@ -139,24 +139,26 @@ class WorkdayTest(unittest.TestCase):
             (parent / name / ".git").mkdir(parents=True)
         issue = {"body": "See https://github.com/Expensify/Auth/commit/abc"}
         self.assertEqual(Workday._select_checkout(parent, issue).name, "Auth")
-        with self.assertRaisesRegex(ValueError, "Choose one local repository"):
-            Workday._select_checkout(parent, {"body": "No repository link"})
-        with self.assertRaisesRegex(ValueError, "Choose one local repository"):
-            Workday._select_checkout(parent, {"body": issue["body"] + " https://github.com/Expensify/App/pull/2"})
+        self.assertIsNone(Workday._select_checkout(parent, {"body": "No repository link"}))
+        self.assertIsNone(Workday._select_checkout(parent, {"body": issue["body"] + " https://github.com/Expensify/App/pull/2"}))
         self.assertEqual(Workday._select_checkout(parent, issue, "App").name, "App")
+        with self.assertRaisesRegex(ValueError, "was not found"):
+            Workday._select_checkout(parent, issue, "Missing")
         with self.assertRaisesRegex(ValueError, "Repository must be"):
             Workday._select_checkout(parent, issue, "../Auth")
 
     def test_general_issue_uses_isolated_triage_and_saves_its_type(self):
         issue = {"url": "https://github.com/Expensify/Expensify/issues/104", "title": "Investigate slow query", "body": "A query became slow", "column": "Daily", "state": "Ready for triage"}
-        with mock.patch("workday.threading.Thread.start"):
+        parent = self.root / "repos"
+        (parent / "Auth" / ".git").mkdir(parents=True)
+        with mock.patch.dict(os.environ, {"K2_WORKDAY_ROOT": str(parent)}), mock.patch("workday.threading.Thread.start"):
             run = self.workday.start([issue], all_issue_types=True)["run"]
         self.assertEqual(run["checkout_name"], "triage-workspace")
         fake_codex = self.root / "fake-general-codex"
         result = {"outcome": "triaged", "issue_type": "Query performance", "headline": "Query needs a focused performance check", "findings": ["The issue reports a slow query."], "next_step": "Identify the query and compare timings", "next_owner": "agent", "question": "", "evidence_links": [issue["url"]]}
         fake_codex.write_text(
             f"#!{sys.executable}\nimport json, sys\n"
-            "assert '--skip-git-repo-check' in sys.argv\n"
+            "assert sys.argv.count('--skip-git-repo-check') == 1\n"
             "prompt = sys.stdin.read()\n"
             "assert 'Triage https://github.com/Expensify/Expensify/issues/104' in prompt\n"
             "assert '$investigate-bugbot-issue' not in prompt\n"
@@ -170,6 +172,48 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(saved["status"], "complete")
         self.assertEqual(saved["result"]["issue_type"], "Query performance")
         self.assertEqual(self.workday.decisions()["attention_count"], 0)
+
+    def test_general_issue_selects_one_linked_local_checkout_automatically(self):
+        parent = self.root / "repos"
+        for name in ("Auth", "App"):
+            (parent / name / ".git").mkdir(parents=True)
+        issue = {
+            "url": "https://github.com/Expensify/Expensify/issues/106",
+            "title": "Investigate slow auth request",
+            "body": "Related change: https://github.com/Expensify/Auth/pull/123",
+            "column": "Daily", "state": "Ready for triage",
+        }
+        with mock.patch.dict(os.environ, {"K2_WORKDAY_ROOT": str(parent)}), mock.patch("workday.threading.Thread.start"):
+            run = self.workday.start([issue], all_issue_types=True)["run"]
+        self.assertEqual(run["checkout_name"], "Auth")
+
+    def test_ambiguous_bugbot_starts_with_issue_level_triage(self):
+        parent = self.root / "repos"
+        for name in ("Auth", "App"):
+            (parent / name / ".git").mkdir(parents=True)
+        issue = {
+            "url": "https://github.com/Expensify/Expensify/issues/105",
+            "title": "[BugBot] Alert",
+            "body": "See https://github.com/Expensify/Auth/pull/1 and https://github.com/Expensify/App/pull/2",
+            "column": "Daily", "state": "Ready for triage",
+        }
+        with mock.patch.dict(os.environ, {"K2_WORKDAY_ROOT": str(parent)}), mock.patch("workday.threading.Thread.start"):
+            run = self.workday.start([issue], all_issue_types=True)["run"]
+        self.assertEqual(run["checkout_name"], "triage-workspace")
+        fake_codex = self.root / "fake-bugbot-triage"
+        fake_codex.write_text(
+            f"#!{sys.executable}\nimport json, sys\n"
+            "assert sys.argv.count('--skip-git-repo-check') == 1\n"
+            "prompt = sys.stdin.read()\n"
+            "assert 'Triage BugBot report' in prompt\n"
+            "assert '$investigate-bugbot-issue' not in prompt\n"
+            "assert 'No local source checkout was identified' in prompt\n"
+            "print(json.dumps({'type': 'item.completed', 'item': {'type': 'agent_message', 'text': 'Triage saved'}}))\n"
+            "print(json.dumps({'type': 'turn.completed', 'usage': {'input_tokens': 100, 'cached_input_tokens': 0, 'output_tokens': 30}}))\n"
+        )
+        fake_codex.chmod(0o755)
+        self.workday._run(run["id"], issue, str(fake_codex), self.workday.state_dir / "triage-workspace", "test-model")
+        self.assertEqual(self.workday.status()["run"]["status"], "complete")
 
     def test_collects_session_activity_summary_and_usage_from_codex_events(self):
         fake_codex = self.root / "fake-codex"

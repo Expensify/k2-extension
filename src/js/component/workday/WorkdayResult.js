@@ -6,6 +6,7 @@ const propTypes = {
     run: PropTypes.shape({
         status: PropTypes.string.isRequired,
         model: PropTypes.string.isRequired,
+        checkout_name: PropTypes.string,
         session_id: PropTypes.string,
         input_tokens: PropTypes.number,
         cached_input_tokens: PropTypes.number,
@@ -74,6 +75,13 @@ function WorkdayResult({run}) {
                 <p>{run.status === 'running' ? 'Work in progress' : 'No result saved'}</p>
             )}
             {run.session_id && <a href={`codex://threads/${run.session_id}`}>Open Codex session</a>}
+            {run.checkout_name && (
+                <small>
+                    {run.checkout_name === 'triage-workspace'
+                        ? 'Scope: issue-level triage; no local source checkout selected'
+                        : `Source checkout: ${run.checkout_name}`}
+                </small>
+            )}
             <small>{`Requested model: ${run.model} · ${run.input_tokens ?? 'pending'} input tokens (${run.cached_input_tokens ?? 'pending'} cached), ${run.output_tokens ?? 'pending'} output tokens`}</small>
             {run.estimated_usd !== null && run.estimated_usd !== undefined && (
                 <small>{`API-equivalent estimate: $${run.estimated_usd.toFixed(4)} (not a billed charge)`}</small>

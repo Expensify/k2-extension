@@ -918,7 +918,7 @@ class ListIssuesAssigned extends React.Component {
                                 </div>
                                 <div className="k2-workday-checkout">
                                     <label htmlFor="k2-workday-repository">
-                                        Checkout for next issue (optional for general triage)
+                                        Optional checkout override
                                     </label>
                                     <input
                                         id="k2-workday-repository"
@@ -930,9 +930,9 @@ class ListIssuesAssigned extends React.Component {
                                         }
                                     />
                                     <small>
-                                        Leave blank for isolated general triage. BugBot
-                                        investigations infer a repository from the issue body or
-                                        need a checkout name.
+                                        Leave blank for automatic selection. If K2 cannot identify
+                                        one local checkout, it starts issue-level triage and records
+                                        the source needed for deeper work.
                                     </small>
                                     {nextWorkdayIssue && (
                                         <small>{`Next eligible issue: ${nextWorkdayIssue.issue.title}`}</small>
