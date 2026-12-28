@@ -756,6 +756,15 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(run["qa_fixture_leads"]["local"]["workspace_name"], "Local QA")
         self.assertIn("recheck this local workspace connection", run["qa_handoff"]["next_action"])
 
+        with self.workday._connect() as db:
+            old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=8)).isoformat(timespec="seconds")
+            db.execute("UPDATE qa_fixtures SET verified_at = ? WHERE environment = 'local' AND status = 'available'", (old,))
+            older = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=9)).isoformat(timespec="seconds")
+            db.execute("UPDATE qa_fixtures SET verified_at = ? WHERE environment = 'local' AND status = 'missing'", (older,))
+        run = self.workday.issue(issue["url"])["runs"][0]
+        self.assertEqual(run["qa_fixture_leads"]["local"]["status"], "stale")
+        self.assertIn("search other local fixtures first", run["qa_handoff"]["next_action"])
+
     def test_live_code_result_creates_agent_handoff_and_old_run_can_be_backfilled(self):
         issue = {"url": "https://github.com/Expensify/Expensify/issues/721156", "title": "[BugBot] Missing clientSecret", "body": "Spotnana webhook", "column": "Daily", "state": "Ready for triage"}
         result = {"outcome": "triaged", "issue_type": "Webhook validation", "headline": "Missing input", "findings": [],
