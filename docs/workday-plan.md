@@ -2,6 +2,25 @@
 
 Proposed local pilot. The BugBot launcher and chat chip are the starting point. Each unchecked milestone below is a separately usable change. After each trial, record the date, examples, what went wrong, and whether to keep, revise, or revert. Keep private issue data in the companion.
 
+## Workday TODO
+
+This is the short progress list. The detailed pilot record and test evidence remain below. A checkmark means the behavior has passed its stated pilot check; it does not mean the full Workday workflow is autonomous.
+
+| Status | Step                                                                                                                                      | Next check                                                                                                                                                     |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ✅     | Order Daily, Weekly, and Monthly issues using the K2 board order; park held and waiting items.                                            | Repeat the queue preview check when dispatch becomes automatic.                                                                                                |
+| ✅     | Save one-issue triage, searchable history, **Needs you**, session links, and estimated usage.                                             | Check that history and the $150/day temporary ceiling persist after each companion upgrade.                                                                    |
+| ✅     | Prepare an agent-owned code handoff and save one isolated patch for [issue 721156](https://github.com/Expensify/Expensify/issues/721156). | Preserve its three runs and the blocked status while verification is pending.                                                                                  |
+| ⏳     | Restore the local VM-control service and verify that patch.                                                                               | Use a guarded configuration repair, check the VM pool, then run PHP syntax and focused webhook regression tests. Keep the secondary VM's recovery hold intact. |
+| ☐      | Add **Pause now** and a bounded **Resume workday** flow.                                                                                  | Test interruption, restart, connection loss, stale issue data, and partial usage with fake workers before a live trial.                                        |
+| ☐      | Run an agent-owned QA worker with verified local fixture discovery and staging fallback.                                                  | Recheck the integration and account before browser QA; record the environment and evidence.                                                                    |
+| ☐      | Dispatch the next eligible issue automatically, one worker at a time.                                                                     | Recheck assignment, hold, PR review state, freshness, and the estimated-dollar ceiling before every start.                                                     |
+| ☐      | Expand to two, then up to four issue slots.                                                                                               | Require one lease per VM, one agent per VM, a global slot limit, and shared usage accounting before raising concurrency.                                       |
+| ☐      | Show learned workflows, per-issue notes, and corrections in K2.                                                                           | Pilot one issue type beyond BugBot; ask for guidance on unfamiliar types and replay corrected cases.                                                           |
+| ☐      | Add daily friction summaries and a weekly workflow improvement review.                                                                    | Compare measured time, token use, and outcome quality before keeping an automation change.                                                                     |
+
+**Next user check:** none yet. The agent owns the VM service repair and patch verification. Ask for a K2 or browser test only after a new behavior is built and its local checks pass.
+
 ## What a workday should feel like
 
 Click **Start workday** once. K2 checks every assigned Daily, Weekly, and Monthly issue, including held issues hidden by display filters. A manager picks the first actionable issue in your K2 order. Its worker triages it, consults relevant precedents, and starts the next authorized step. If the worker needs you, it saves the evidence and question, releases the slot, and leaves a link to the session. Other issues continue. Your reply wakes the same issue with its history intact.
