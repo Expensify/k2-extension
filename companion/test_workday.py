@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from decimal import Decimal
 from pathlib import Path
@@ -68,6 +69,63 @@ class WorkdayTest(unittest.TestCase):
         restarted = Workday(self.root / "state")
         with self.assertRaisesRegex(ValueError, "No untried"):
             restarted.start(queue, all_issue_types=True)
+
+    def test_pause_now_stops_streaming_worker_and_resume_rechecks_queue(self):
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/41", "title": "[BugBot] Pause test",
+                 "body": "Synthetic issue", "column": "Daily", "state": "Ready for triage"}
+        fake_codex = self.root / "fake-streaming-codex"
+        fake_codex.write_text(
+            f"#!{sys.executable}\nimport json, sys, time\nsys.stdin.read()\n"
+            "print(json.dumps({'type': 'thread.started', 'thread_id': 'pause-session'}), flush=True)\n"
+            "while True: time.sleep(0.1)\n"
+        )
+        fake_codex.chmod(0o755)
+        with mock.patch("workday.shutil.which", return_value=str(fake_codex)):
+            run = self.workday.start([issue], all_issue_types=True)["run"]
+        for _ in range(150):
+            if self.workday.status()["run"]["session_id"] == "pause-session":
+                break
+            time.sleep(0.02)
+        self.assertEqual(self.workday.status()["run"]["session_id"], "pause-session")
+        self.assertTrue(self.workday.pause_now()["paused"])
+        self.assertTrue(self.workday.pause_now()["paused"])
+        for _ in range(150):
+            if self.workday.status()["run"]["status"] == "interrupted":
+                break
+            time.sleep(0.02)
+        stopped = self.workday.status()["run"]
+        self.assertEqual(stopped["status"], "interrupted")
+        self.assertIn("Paused by you", stopped["error"])
+        self.assertIsNone(self.workday._process)
+        self.assertGreater(self.workday.budget()["estimated_counted_usd"], 0)
+
+        restarted = Workday(self.root / "state")
+        self.assertTrue(restarted.status()["paused"])
+        with self.assertRaisesRegex(ValueError, "No untried"):
+            restarted.next_issue([{**issue, "state": "On hold"}], all_issue_types=True)
+        self.assertEqual(restarted.next_issue([issue], all_issue_types=True)["issue_url"], issue["url"])
+        with mock.patch("workday.threading.Thread.start"):
+            resumed = restarted.start([{**issue, "comments": []}], all_issue_types=True,
+                                      requested_issue_url=issue["url"])["run"]
+        self.assertNotEqual(resumed["id"], run["id"])
+        self.assertFalse(restarted.status()["paused"])
+
+    def test_pause_before_process_spawn_records_no_usage_and_retries_on_resume(self):
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/42", "title": "[BugBot] Before spawn",
+                 "body": "Synthetic issue", "column": "Daily", "state": "Ready for triage"}
+        with mock.patch("workday.threading.Thread.start"):
+            run = self.workday.start([issue], all_issue_types=True)["run"]
+        self.assertTrue(self.workday.pause_now()["paused"])
+        sentinel = self.root / "unexpected-codex-start"
+        fake_codex = self.root / "fake-codex-before-spawn"
+        fake_codex.write_text(f"#!{sys.executable}\nfrom pathlib import Path\nPath({str(sentinel)!r}).touch()\n")
+        fake_codex.chmod(0o755)
+        self.workday._run(run["id"], issue, str(fake_codex), self.root, "test-model")
+        stopped = self.workday.status()["run"]
+        self.assertEqual(stopped["status"], "interrupted")
+        self.assertIn("no tokens spent", stopped["error"])
+        self.assertFalse(sentinel.exists())
+        self.assertEqual(self.workday.next_issue([issue], all_issue_types=True)["issue_url"], issue["url"])
 
     def test_rejects_missing_or_invalid_queue(self):
         with self.assertRaisesRegex(ValueError, "queue must be"):

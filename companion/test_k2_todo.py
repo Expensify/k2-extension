@@ -391,6 +391,9 @@ class ServerTest(CompanionTestCase):
         k2_todo.update_session(SESSION, seen=True, client="vscode", cwd="/repo")
         self.assertEqual([chat["session"] for chat in call("/api/chats", headers=header)[1]["chats"]], [SESSION])
         self.assertEqual(call("/api/workday/status", headers=header)[1]["run"], None)
+        with mock.patch.object(k2_todo.get_workday(), "pause_now", return_value={"paused": True, "run": None}) as pause_now:
+            self.assertEqual(call("/api/workday/pause-now", {}, header), (200, {"paused": True, "run": None}))
+            pause_now.assert_called_once_with()
         self.assertNotIn("daily_limit", call("/api/workday/budget", headers=header)[1])
         self.assertEqual(call("/api/workday/budget", headers=header)[1]["daily_usd_limit"], float(daily_default_usd()))
         self.assertEqual(call("/api/workday/budget", {"daily_limit": 750_000, "run_reservation": 250_000}, header)[0], 404)

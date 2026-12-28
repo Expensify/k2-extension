@@ -69,7 +69,7 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 ## Workday pilot
 
 The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 25 and restart it. Open
+`python3 companion/k2_todo.py install` from this checkout to install companion version 26 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
 the first ready issue of any type in Daily, Weekly, then Monthly order. The older extension remains BugBot-only
 until its unpacked `dist` is reloaded. A `[BugBot]` title match is case insensitive.
@@ -92,8 +92,12 @@ in read-only mode. The default
 requested model is `gpt-6-luna` at low reasoning effort. Set `K2_WORKDAY_MODEL` when starting the companion to
 select another model, and `K2_WORKDAY_ROOT` to select the directory containing local checkouts. The default root is
 `~/Expensidev`. Ambiguous source links leave the worker in issue-level triage.
-One run is capped at 10 minutes or 30 started commands. **Pause** prevents new starts; it lets
-the current investigation finish. The dashboard shows recent activity, the Codex session link, and reported
+One run is capped at 10 minutes or 30 started commands. **Pause now** stops the active Codex
+process group, including child commands, and prevents new starts. A stopped run remains in history as
+interrupted. **Resume workday** refreshes the assigned issues and recent comments, rechecks hold state,
+queue order, and the estimated-dollar allowance, then starts at most one eligible read-only triage. It may
+retry a run stopped by Pause now, so the new run uses more tokens. A partially reported run retains its
+reported usage; a run without usage retains the conservative reservation. The dashboard shows recent activity, the Codex session link, and reported
 input, cached input, and output tokens. These are usage counts, not actual charges. If Codex does not report
 usage, the dashboard shows it as pending. The local run history is in `~/.k2-todo/workday.sqlite`; raw Codex
 events are in `~/.k2-todo/workday-traces`.

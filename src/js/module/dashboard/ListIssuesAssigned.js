@@ -520,9 +520,14 @@ class ListIssuesAssigned extends React.Component {
     }
 
     pauseWorkday() {
-        Todo.workdayRequest('pause').then(response => {
+        Todo.workdayRequest('pause-now').then(response => {
             if (response.success) {
-                this.setState({workdayStatus: response});
+                this.setState({
+                    workdayStatus: response,
+                    workdayError: null,
+                    workdayStartError: null,
+                });
+                this.pollWorkdayBudget();
             } else {
                 this.setState({
                     workdayError: response.error,
@@ -747,6 +752,12 @@ class ListIssuesAssigned extends React.Component {
         } else if (workdayVisibleError) {
             workdayState = 'error';
             workdayStateText = `${this.state.workdayStartError ? 'Start failed' : 'Workday error'} — ${workdayVisibleError}`;
+        } else if (this.state.workdayStatus && this.state.workdayStatus.paused) {
+            workdayState = 'idle';
+            workdayStateText =
+                workdayRun && workdayRun.status === 'running'
+                    ? `Stopping worker — ${workdayRun.title}`
+                    : 'Paused — no worker is running. Resume workday rechecks the queue before starting one issue.';
         } else if (workdayRunToday && workdayRun.status === 'running') {
             workdayState = 'running';
             workdayStateText = `Running — ${workdayRun.title}`;
@@ -1007,24 +1018,28 @@ class ListIssuesAssigned extends React.Component {
                                         }
                                         onClick={this.startWorkday}
                                     >
-                                        Start workday
+                                        {this.state.workdayStatus && this.state.workdayStatus.paused
+                                            ? 'Resume workday'
+                                            : 'Start workday'}
                                     </button>
                                     <button
                                         type="button"
                                         className="btn btn-sm"
+                                        disabled={
+                                            this.state.workdayStatus &&
+                                            this.state.workdayStatus.paused
+                                        }
                                         onClick={this.pauseWorkday}
                                     >
-                                        Pause
+                                        Pause now
                                     </button>
                                     <small>
                                         One read-only issue per start, capped at 10 minutes or 30
                                         commands. BugBot uses its investigation skill; other issues
-                                        receive focused triage. Pause lets the active run finish.
+                                        receive focused triage. Pause now stops the active worker;
+                                        Resume rechecks priority, issue status, and the daily
+                                        allowance.
                                     </small>
-                                    {this.state.workdayStatus &&
-                                        this.state.workdayStatus.paused && (
-                                            <span>Paused after the current issue</span>
-                                        )}
                                 </div>
                                 <div
                                     className={`k2-workday-state k2-workday-state-${workdayState}`}

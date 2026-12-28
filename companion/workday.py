@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import signal
 import shutil
 import sqlite3
 import subprocess
@@ -156,6 +157,9 @@ class Workday:
         self.database = self.state_dir / "workday.sqlite"
         self._lock = threading.Lock()
         self._process = None
+        self._process_run_id = None
+        self._pause_requested = set()
+        self._pause_force_timer = None
         self._init_db()
 
     @contextlib.contextmanager
@@ -692,12 +696,13 @@ class Workday:
             )
             run = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
             if run and run["run_kind"] == "implementation":
-                code_status = ((result or {}).get("implementation_status") or "blocked") if fields.get("status") == "complete" else "failed"
+                code_status = ((result or {}).get("implementation_status") or "blocked") if fields.get("status") == "complete" else "interrupted" if fields.get("status") == "interrupted" else "failed"
                 next_action = {
                     "patch_ready": "Review the child run's patch and tests before any PR action.",
                     "blocked": "Review the blocked child run and answer any specific request in Needs you.",
                     "no_change": "Review the child run's no-change conclusion.",
                     "failed": "Inspect the failed child run. One guarded retry is available only without changes or reported usage.",
+                    "interrupted": "Agent: inspect the partial isolated patch and usage before any retry.",
                 }.get(code_status, "Review the child run before continuing.")
                 if code_status == "blocked" and not ((result or {}).get("question") or "").strip():
                     next_action = "Agent: inspect the blocker and verify the saved patch. No user input requested."
@@ -814,9 +819,43 @@ class Workday:
             db.execute("INSERT OR REPLACE INTO settings VALUES ('paused', '1')")
         return self.status()
 
+    @staticmethod
+    def _signal_worker(process, sig):
+        try:
+            os.killpg(process.pid, sig)
+        except ProcessLookupError:
+            pass
+
+    def _force_pause(self, process, run_id):
+        with self._lock:
+            if self._process is process and self._process_run_id == run_id:
+                self._signal_worker(process, signal.SIGKILL)
+
+    def pause_now(self):
+        """Persist a pause and stop the active worker, including its child commands."""
+        with self._lock:
+            with self._connect() as db:
+                db.execute("INSERT OR REPLACE INTO settings VALUES ('paused', '1')")
+                active = db.execute("SELECT id FROM runs WHERE status = 'running' LIMIT 1").fetchone()
+            if active:
+                run_id = active["id"]
+                self._pause_requested.add(run_id)
+                process = self._process if self._process_run_id == run_id else None
+                if process:
+                    try:
+                        self._signal_worker(process, signal.SIGTERM)
+                    except OSError as error:
+                        raise ValueError(f"Could not stop the active worker: {error}") from error
+                    if self._pause_force_timer:
+                        self._pause_force_timer.cancel()
+                    self._pause_force_timer = threading.Timer(3, self._force_pause, args=(process, run_id))
+                    self._pause_force_timer.daemon = True
+                    self._pause_force_timer.start()
+        return self.status()
+
     def shutdown(self):
-        if self._process and self._process.poll() is None:
-            self._process.kill()
+        if self._process:
+            self._signal_worker(self._process, signal.SIGKILL)
 
     @staticmethod
     def _select_checkout(root, issue, repository=None):
@@ -1070,6 +1109,14 @@ class Workday:
                        or len(comment["body"]) > 5000 for comment in comments)):
             raise ValueError("Recent issue comments are missing or invalid; no worker started")
 
+    @staticmethod
+    def _tried_today(db, allow_paused_retry):
+        rows = db.execute("SELECT issue_url, status, error FROM runs WHERE started_at >= ?", (local_day_start(),))
+        return {row["issue_url"] for row in rows if not (
+            allow_paused_retry and row["status"] == "interrupted" and
+            (row["error"] or "").startswith("Paused by you")
+        )}
+
     def next_issue(self, queue, all_issue_types=False):
         """Read-only selection for K2 to fetch only the next issue's comments."""
         if not isinstance(queue, list) or len(queue) > 500 or type(all_issue_types) is not bool:
@@ -1077,7 +1124,8 @@ class Workday:
         with self._connect() as db:
             if db.execute("SELECT 1 FROM runs WHERE status = 'running' LIMIT 1").fetchone():
                 return {"active": True, "issue_url": None}
-            prior = {row[0] for row in db.execute("SELECT issue_url FROM runs WHERE started_at >= ?", (local_day_start(),))}
+            paused = db.execute("SELECT value FROM settings WHERE key = 'paused'").fetchone()
+            prior = self._tried_today(db, bool(paused and paused["value"] == "1"))
             issue = next((item for item in queue if self._eligible(item, all_issue_types) and item["url"] not in prior), None)
             if not issue:
                 raise ValueError("No untried issue ready for triage in the queue")
@@ -1109,7 +1157,8 @@ class Workday:
                 active = db.execute("SELECT id FROM runs WHERE status = 'running' LIMIT 1").fetchone()
                 if active:
                     return self.status()
-                prior = {row[0] for row in db.execute("SELECT issue_url FROM runs WHERE started_at >= ?", (local_day_start(),))}
+                paused = db.execute("SELECT value FROM settings WHERE key = 'paused'").fetchone()
+                prior = self._tried_today(db, bool(paused and paused["value"] == "1"))
                 issue = next((item for item in queue if self._eligible(item, all_issue_types) and item["url"] not in prior), None)
                 if not issue:
                     raise ValueError("No untried issue ready for triage in the queue")
@@ -1263,20 +1312,36 @@ class Workday:
         if not (root / ".git").exists():
             command.insert(4, "--skip-git-repo-check")
         timed_out = False
+        paused_by_user = False
         try:
             with (trace_dir / f"{run_id}.stderr").open("w") as stderr, (trace_dir / f"{run_id}.jsonl").open("w") as trace:
-                process = subprocess.Popen(
-                    command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, text=True,
-                    env={**os.environ, "K2_WORKDAY_RUN": run_id, "K2_WORKDAY_TITLE": issue["title"][:500]},
-                )
-                self._process = process
-                timer = threading.Timer(MAX_SECONDS, process.kill)
+                with self._lock:
+                    with self._connect() as db:
+                        paused_before_start = db.execute("SELECT value FROM settings WHERE key = 'paused'").fetchone()
+                    if not paused_before_start or paused_before_start["value"] != "1":
+                        process = subprocess.Popen(
+                            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, text=True,
+                            start_new_session=True,
+                            env={**os.environ, "K2_WORKDAY_RUN": run_id, "K2_WORKDAY_TITLE": issue["title"][:500]},
+                        )
+                        self._process = process
+                        self._process_run_id = run_id
+                if paused_before_start and paused_before_start["value"] == "1":
+                    with self._lock:
+                        self._pause_requested.discard(run_id)
+                    self._finish_run(run_id, {"status": "interrupted", "ended_at": timestamp(),
+                                              "error": "Paused by you before the worker started; no tokens spent"}, issue)
+                    self._activity(run_id, "Paused before Codex started")
+                    return
+                timer = threading.Timer(MAX_SECONDS, self._signal_worker, args=(process, signal.SIGKILL))
+                timer.daemon = True
                 timer.start()
-                process.stdin.write(prompt)
-                process.stdin.close()
                 command_count = 0
                 last_message = None
+                turn_completed = False
                 try:
+                    process.stdin.write(prompt)
+                    process.stdin.close()
                     for line in process.stdout:
                         trace.write(line)
                         trace.flush()
@@ -1293,11 +1358,12 @@ class Workday:
                             command_count += 1
                             self._activity(run_id, "Checking source: " + str(item.get("command", ""))[:250])
                             if command_count > MAX_COMMANDS:
-                                process.kill()
+                                self._signal_worker(process, signal.SIGKILL)
                                 self._activity(run_id, "Stopped at the pilot command limit")
                         elif kind == "item.completed" and item.get("type") == "agent_message":
                             last_message = str(item.get("text", ""))[:12000]
                         elif kind == "turn.completed":
+                            turn_completed = True
                             usage = event.get("usage") or {}
                             self._update(run_id, input_tokens=usage.get("input_tokens"), cached_input_tokens=usage.get("cached_input_tokens"), output_tokens=usage.get("output_tokens"))
                         elif kind in ("turn.failed", "error"):
@@ -1311,15 +1377,25 @@ class Workday:
                     if process.stdout:
                         process.stdout.close()
                     if process.poll() is None:
-                        process.kill()
+                        self._signal_worker(process, signal.SIGKILL)
                         process.wait()
-                    self._process = None
+                    with self._lock:
+                        paused_by_user = run_id in self._pause_requested
+                        self._pause_requested.discard(run_id)
+                        if self._pause_force_timer:
+                            self._pause_force_timer.cancel()
+                            self._pause_force_timer = None
+                        if self._process is process:
+                            self._process = None
+                            self._process_run_id = None
+            complete = code == 0 and (not paused_by_user or (last_message and turn_completed))
             fields = {
-                "status": "complete" if code == 0 else "failed",
+                "status": "complete" if complete else "interrupted" if paused_by_user else "failed",
                 "ended_at": timestamp(),
-                "error": None if code == 0 else ("Stopped at the time limit" if timed_out else f"Codex exited with status {code}; see local trace"),
+                "error": None if complete else ("Paused by you; partial usage may be unavailable" if paused_by_user else
+                                                 "Stopped at the time limit" if timed_out else f"Codex exited with status {code}; see local trace"),
             }
-            if code == 0 and last_message:
+            if complete and last_message:
                 fields["summary"] = last_message
                 result = result_from_message(last_message)
                 fields["result_json"] = json.dumps(result)
@@ -1333,16 +1409,24 @@ class Workday:
                         result["implementation_status"] = "blocked"
                         result["next_step"] = "Worker reported a patch, but the isolated worktree has no changed files. Review the session."
                     fields["result_json"] = json.dumps(result)
-            self._finish_run(run_id, fields, issue, result if code == 0 else None)
-            self._activity(run_id, "Implementation finished" if implementation and code == 0 else
-                           "Investigation finished" if code == 0 else "Worker stopped")
+            self._finish_run(run_id, fields, issue, result if complete else None)
+            with self._lock:
+                self._pause_requested.discard(run_id)
+            self._activity(run_id, "Implementation finished" if implementation and complete else
+                           "Investigation finished" if complete else "Paused by you" if paused_by_user else "Worker stopped")
         except (OSError, ValueError) as error:
-            self._update(run_id, status="failed", ended_at=timestamp(), error=str(error)[:500])
+            with self._lock:
+                paused_by_user = paused_by_user or run_id in self._pause_requested
+                self._pause_requested.discard(run_id)
+            self._update(run_id, status="interrupted" if paused_by_user else "failed", ended_at=timestamp(),
+                         error="Paused by you; partial usage may be unavailable" if paused_by_user else str(error)[:500])
             if implementation:
                 with self._connect() as db:
-                    db.execute("""UPDATE code_handoffs SET status = 'failed',
-                                  next_action = 'Inspect the failed child run before retrying.', updated_at = ?
-                                  WHERE worker_run_id = ?""", (timestamp(), run_id))
+                    db.execute("""UPDATE code_handoffs SET status = ?, next_action = ?, updated_at = ?
+                                  WHERE worker_run_id = ?""",
+                               ("interrupted" if paused_by_user else "failed",
+                                "Agent: inspect the partial isolated patch and usage before any retry." if paused_by_user else
+                                "Inspect the failed child run before retrying.", timestamp(), run_id))
             self._activity(run_id, "Could not start Codex")
 
     @staticmethod
