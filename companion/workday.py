@@ -253,6 +253,19 @@ class Workday:
             db.execute("""UPDATE code_handoffs SET next_action =
                           'Inspect the failed child run. One guarded retry is available only without changes or reported usage.'
                           WHERE status = 'failed' AND next_action LIKE 'Agent: %'""")
+            blocked = db.execute("""SELECT h.run_id, r.result_json FROM code_handoffs h
+                                    JOIN runs r ON r.id = h.worker_run_id
+                                    WHERE h.status = 'blocked' AND h.next_action =
+                                    'Review the blocked child run and answer any specific request in Needs you.'""").fetchall()
+            for handoff in blocked:
+                try:
+                    result = json.loads(handoff["result_json"]) if handoff["result_json"] else {}
+                except (TypeError, ValueError):
+                    continue
+                if isinstance(result, dict) and not (result.get("question") or "").strip():
+                    db.execute("""UPDATE code_handoffs SET next_action =
+                                  'Agent: inspect the blocker and verify the saved patch. No user input requested.'
+                                  WHERE run_id = ?""", (handoff["run_id"],))
             db.execute("UPDATE runs SET status = 'interrupted', ended_at = ?, error = 'Companion restarted during this run' WHERE status = 'running'", (timestamp(),))
             db.execute("""UPDATE code_handoffs SET status = 'interrupted',
                           next_action = 'Inspect the interrupted worker run and its worktree before starting more work.', updated_at = ?
@@ -686,6 +699,8 @@ class Workday:
                     "no_change": "Review the child run's no-change conclusion.",
                     "failed": "Inspect the failed child run. One guarded retry is available only without changes or reported usage.",
                 }.get(code_status, "Review the child run before continuing.")
+                if code_status == "blocked" and not ((result or {}).get("question") or "").strip():
+                    next_action = "Agent: inspect the blocker and verify the saved patch. No user input requested."
                 db.execute("UPDATE code_handoffs SET status = ?, next_action = ?, updated_at = ? WHERE worker_run_id = ?",
                            (code_status, next_action, timestamp(), run_id))
                 if not result or result.get("next_owner") != "user" or not (result.get("question") or "").strip():

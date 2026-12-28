@@ -69,7 +69,7 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 ## Workday pilot
 
 The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 24 and restart it. Open
+`python3 companion/k2_todo.py install` from this checkout to install companion version 25 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
 the first ready issue of any type in Daily, Weekly, then Monthly order. The older extension remains BugBot-only
 until its unpacked `dist` is reloaded. A `[BugBot]` title match is case insensitive.
@@ -127,6 +127,8 @@ Version 22 adds a no-cost **agent implementation preflight** when a completed re
 Version 23 pilots that worker. On a ready implementation preflight, **Start isolated code worker** refreshes the issue and recent comments, then checks hold state, Pause, daily estimated usage, and the selected checkout. It fetches `origin/main` and creates a detached worktree under `~/.k2-todo/worktrees/<repo>/<run ID>` without changing the original checkout. One Codex CLI worker runs there with workspace write access, a ten-minute and 30-command cap, and the existing estimated usage reservation. The worker starts without the user's MCP configuration or web search. Its instructions forbid commits, pushes, PR creation, external messages, production queries, and changes outside the worktree. The saved run shows the Codex session, base revision, worktree path, changed files, reported tests, and estimated usage. A `patch_ready` label requires changed files; review the diff and tests before using it. This is an explicit launch for the pilot. Automatic dispatch from a ready handoff and PR creation are later steps.
 
 Version 24 corrects the implementation worker's strict Codex output schema. Its first live launch failed at schema validation before any code changes or reported usage. K2 keeps that failed child run in history and offers one guarded retry from the same handoff only when the failed run has no reported usage or result and its worktree is clean. The failed run's conservative estimated usage reservation remains until a reliable usage report exists.
+
+Version 25 labels a blocked code worker without a question as an agent follow-up. K2 keeps the saved patch and run history. It does not add a **Needs you** request when the worker has not asked for input. The agent must inspect the blocker and complete verification before a pull request.
 
 For a completed issue-level triage that names exactly one available local checkout, history offers **Continue
 source inspection in [checkout]**. This pilot control refreshes the assigned issue, checks its hold/state and

@@ -661,6 +661,33 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(self.workday.issue(issue["url"])["runs"][2]["code_handoff"]["status"], "running")
         self.assertFalse(self.workday.issue(issue["url"])["runs"][2]["can_start_code"])
 
+    def test_blocked_code_worker_without_question_keeps_followup_with_agent(self):
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/721156", "title": "[BugBot] Missing clientSecret", "body": "Spotnana webhook", "column": "Daily", "state": "Ready for triage"}
+        result = {"outcome": "blocked", "issue_type": "Webhook validation", "headline": "Patch needs PHP tests", "findings": [],
+                  "next_step": "Run PHP syntax and regression tests", "next_owner": "user", "question": "",
+                  "evidence_links": [], "implementation_status": "blocked", "changed_files": ["partners/spotnana/webhook.php"],
+                  "tests": ["php -l unavailable"]}
+        with self.workday._connect() as db:
+            db.execute("INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model, run_kind) VALUES ('blocked-worker', ?, ?, 'Daily', 'running', '2026-12-28', 'test-model', 'implementation')",
+                       (issue["url"], issue["title"]))
+            db.execute("""INSERT INTO code_handoffs
+                       (run_id, issue_url, source_checkout, status, next_action, snapshot_digest, created_at, updated_at, worker_run_id)
+                       VALUES ('parent', ?, 'Web-Expensify', 'running', 'Old action', ?, '2026-12-28', '2026-12-28', 'blocked-worker')""",
+                       (issue["url"], Workday._snapshot_digest(issue)))
+        self.workday._finish_run("blocked-worker", {"status": "complete", "result_json": json.dumps(result)}, issue, result)
+        self.assertEqual(self.workday.decisions()["attention_count"], 0)
+        with self.workday._connect() as db:
+            action = db.execute("SELECT next_action FROM code_handoffs WHERE run_id = 'parent'").fetchone()[0]
+        self.assertIn("No user input requested", action)
+        with self.workday._connect() as db:
+            db.execute("""UPDATE code_handoffs SET next_action =
+                       'Review the blocked child run and answer any specific request in Needs you.'
+                       WHERE run_id = 'parent'""")
+        restarted = Workday(self.root / "state")
+        with restarted._connect() as db:
+            action = db.execute("SELECT next_action FROM code_handoffs WHERE run_id = 'parent'").fetchone()[0]
+        self.assertIn("No user input requested", action)
+
     def test_worker_result_without_a_user_question_does_not_create_a_request(self):
         issue = {"url": "https://github.com/Expensify/Expensify/issues/3", "title": "[BugBot] Receipt", "body": "Details", "column": "Daily", "state": "Ready for triage"}
         with self.workday._connect() as db:

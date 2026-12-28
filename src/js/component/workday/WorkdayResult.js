@@ -54,6 +54,18 @@ const CODE_STATUS_LABELS = {
 function WorkdayResult({run}) {
     const result = run.result;
     const agentHandoff = run.qa_handoff || run.code_handoff;
+    const agentBlockedFollowup =
+        run.run_kind === 'implementation' &&
+        result &&
+        result.implementation_status === 'blocked' &&
+        !result.question;
+    let nextOwnerLabel = result && NEXT_OWNER_LABELS[result.next_owner];
+    if (agentHandoff) {
+        nextOwnerLabel = 'Agent (preflight only)';
+    }
+    if (agentBlockedFollowup) {
+        nextOwnerLabel = 'Agent (blocked follow-up)';
+    }
     return (
         <div className="k2-workday-result">
             <span className="k2-workday-result-status">{run.status}</span>
@@ -78,13 +90,13 @@ function WorkdayResult({run}) {
                             <strong>Next step:</strong> {result.next_step}
                         </p>
                     )}
-                    {NEXT_OWNER_LABELS[result.next_owner] && (
+                    {nextOwnerLabel && (
                         <p>
-                            <strong>Next owner:</strong>{' '}
-                            {agentHandoff
-                                ? 'Agent (preflight only)'
-                                : NEXT_OWNER_LABELS[result.next_owner]}
+                            <strong>Next owner:</strong> {nextOwnerLabel}
                         </p>
+                    )}
+                    {agentBlockedFollowup && (
+                        <p>The agent must inspect the blocker; it did not ask you for input.</p>
                     )}
                     {result.question && !agentHandoff && (
                         <p>
