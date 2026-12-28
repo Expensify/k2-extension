@@ -52,6 +52,43 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(self.workday.decisions()["attention_count"], 0)
         self.assertEqual(self.workday.next_issue(queue, True)["issue_url"], url)
 
+    def test_routed_followup_uses_fresh_evidence_once(self):
+        issue = {"url": "https://github.com/Expensify/App/issues/123", "title": "Mileage pilot",
+                 "body": "Mileage fix", "state": "Ready for triage", "column": "Daily", "comments": []}
+        result = {"outcome": "needs_user", "next_owner": "user", "question": "Confirm it stopped after PR #12 merged?",
+                  "next_step": "Check impact", "headline": "Fix merged", "findings": [], "evidence_links": []}
+        with mock.patch("workday.threading.Thread.start"):
+            parent = self.workday.start([issue], all_issue_types=True)["run"]
+            self.workday._finish_run(parent["id"], {"status": "complete", "result_json": json.dumps(result)}, issue, result)
+            decision = self.workday.decisions()["decisions"][0]
+            self.assertEqual(decision["status"], "ready")
+            self.assertEqual(decision["routing"]["owner"], "agent")
+            self.assertEqual(self.workday.decisions()["attention_count"], 0)
+            self.assertEqual(self.workday.next_issue([issue], True)["issue_url"], issue["url"])
+            self.assertTrue(self.workday.next_issue([{**issue, "state": "On hold"}], True, True)["exhausted"])
+            self.workday.handoff(issue["url"], reason="Handled elsewhere")
+            self.assertTrue(self.workday.next_issue([issue], True, True)["exhausted"])
+            self.workday.handoff(issue["url"], undo=True)
+            self.workday.pause()
+            with self.assertRaisesRegex(ValueError, "paused"):
+                self.workday.start([issue], all_issue_types=True, followup_id=decision["id"])
+            with self.workday._connect() as db:
+                db.execute("UPDATE settings SET value='0' WHERE key='paused'")
+            renewed = {**issue, "body": "Fresh retest comment"}
+            child = self.workday.start([renewed], all_issue_types=True, followup_id=decision["id"])["run"]
+            self.assertEqual(child["parent_run_id"], parent["id"])
+            self.workday._finish_run(child["id"], {"status": "complete", "result_json": json.dumps(result)}, renewed, result)
+            self.assertEqual(self.workday.decisions()["attention_count"], 1)
+            self.assertTrue(self.workday.next_issue([renewed], True, True)["exhausted"])
+            closed = next(d for d in self.workday.decisions()["decisions"] if d["id"] == decision["id"])
+            self.assertIn("follow-up complete", closed["check_result"])
+            self.assertTrue(any("Issue changed" in e["detail"] for e in closed["events"]))
+
+    def test_query_approval_stays_with_user_even_when_evidence_language_matches(self):
+        from workday import evidence_route
+        route = evidence_route("Can the operator run the cohort query?", "Check if it stopped after PR #8 merged")
+        self.assertEqual(route["owner"], "user")
+
     def test_local_verification_pins_source_and_persists_without_dispatch(self):
         repo = self.root / "Web-Expensify"
         path = "_tests/integration/examples/SampleTest.php"

@@ -1,5 +1,14 @@
 # K2 Workday implementation plan
 
+## Evidence-first routing and follow-ups (companion v38)
+
+**Ready for a single live follow-up.** Needs you previews the proposed owner and reason for each open worker question. The first reviewed rule sends an agent to check dated post-fix evidence, source reachability or evidence of an expected lookup miss. The dashboard links matching past corrections. Revised guidance stays scoped to its original issue. A correction does not authorize new production access, external actions or a general change of policy.
+
+A normal batch can pick up eligible evidence work, including saved agent guidance. The single-run button refreshes the issue and comments and starts just one child. History links the child to the prior triage. Decision activity records the reason, a changed snapshot and the outcome. The first bounded follow-up hands an unresolved question back to the user. Paused, parked and held work stays out of single-run dispatch.
+
+**Acceptance check.** Replay the ten pending questions locally. Test one eligible issue from Needs you, inspect its child in history, and verify that it cites a dated observation or names the observation still missing. Compare the next batch's new human questions with actual decisions or access needed. Broader rule suggestions and promotion across new categories remain future work.
+
+
 Proposed local pilot. The BugBot launcher and chat chip are the starting point. Each unchecked milestone below is a separately usable change. After each trial, record the date, examples, what went wrong, and whether to keep, revise, or revert. Keep private issue data in the companion.
 
 ## Workday TODO

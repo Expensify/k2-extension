@@ -1,6 +1,7 @@
 import React from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
+import * as API from '../../lib/api';
 import * as Todo from '../../lib/actions/Todo';
 
 const propTypes = {
@@ -21,6 +22,7 @@ class WorkdayNeedsYou extends React.Component {
         this.state = {
             decisions: [],
             reviews: [],
+            examples: [],
             attentionCount: null,
             guidance: {},
             dismissReasons: {},
@@ -51,6 +53,7 @@ class WorkdayNeedsYou extends React.Component {
             }
             this.setState({
                 decisions: response.decisions,
+                examples: response.routing_examples || [],
                 reviews: response.handoff_reviews || [],
                 attentionCount: Number.isInteger(response.attention_count)
                     ? response.attention_count
@@ -145,6 +148,31 @@ class WorkdayNeedsYou extends React.Component {
             .finally(() => this.setState({busy: false}));
     }
 
+    async runEvidenceCheck(decision) {
+        this.setState({busy: true, error: null});
+        try {
+            const issue = await this.props.getIssueSnapshot(decision.issue_url);
+            if (!issue || issue.state !== 'Ready for triage') {
+                throw new Error('This issue is no longer ready on your board. Refresh requests.');
+            }
+            const comments = await API.getIssueCommentsForWorkday(issue.url);
+            const response = await Todo.workdayRequest('start', {
+                followup_id: decision.id,
+                requested_issue_url: issue.url,
+                queue: [{...issue, comments}],
+                all_issue_types: true,
+            });
+            if (!response.success) {
+                throw new Error(response.error);
+            }
+            this.loadDecisions();
+        } catch (error) {
+            this.setState({error: error.message});
+        } finally {
+            this.setState({busy: false});
+        }
+    }
+
     renderDecision(decision) {
         const pending = decision.status === 'pending';
         const snoozed = decision.status === 'snoozed';
@@ -198,6 +226,25 @@ class WorkdayNeedsYou extends React.Component {
                     <a href={`codex://threads/${decision.session_id}`}>
                         Open original Codex session
                     </a>
+                )}
+                {decision.routing && (
+                    <div>
+                        <strong>
+                            Routing replay ·{' '}
+                            {decision.routing.owner === 'agent' ? 'Agent first' : 'You'}
+                        </strong>
+                        <p>{decision.routing.reason}</p>
+                        {decision.routing.owner === 'agent' && (
+                            <button
+                                type="button"
+                                className="btn btn-sm"
+                                disabled={this.state.busy}
+                                onClick={() => this.runEvidenceCheck(decision)}
+                            >
+                                Run one read-only follow-up
+                            </button>
+                        )}
+                    </div>
                 )}
                 {decision.check_result && <p>{decision.check_result}</p>}
                 {decision.chosen_owner && (
@@ -392,10 +439,22 @@ class WorkdayNeedsYou extends React.Component {
             <section className="k2-workday-needs-you">
                 <h3>{`Needs you (${this.state.attentionCount === null ? '?' : this.state.attentionCount})`}</h3>
                 <p>
-                    Worker questions appear here automatically. You can also create a test request
-                    from a saved run. Responses are saved, but this pilot does not resume Codex,
-                    send messages, or execute a query.
+                    Workday checks whether an agent can gather more evidence before asking you.
+                    Eligible read-only follow-ups run during Workday or individually from this list.
                 </p>
+                <details>
+                    <summary>Evidence-first routing · past corrections</summary>
+                    <p>
+                        Issue guidance applies to that issue. These corrections match a reviewed
+                        rule for gathering evidence before asking you.
+                    </p>
+                    {_.map(this.state.examples, (example, index) => (
+                        <p key={index}>
+                            <a href={example.issue_url}>#{example.issue_url.split('/').pop()}</a>{' '}
+                            {example.reason}
+                        </p>
+                    ))}
+                </details>
                 <div className="k2-workday-needs-you-controls">
                     <button
                         type="button"

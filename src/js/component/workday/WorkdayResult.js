@@ -12,6 +12,7 @@ const propTypes = {
         cached_input_tokens: PropTypes.number,
         output_tokens: PropTypes.number,
         estimated_usd: PropTypes.number,
+        evidence_step: PropTypes.string,
         result: PropTypes.object,
         summary: PropTypes.string,
         error: PropTypes.string,
@@ -73,6 +74,9 @@ function WorkdayResult({run, notes}) {
     if (agentHandoff) {
         nextOwnerLabel = 'Agent (preflight only)';
     }
+    if (run.evidence_step) {
+        nextOwnerLabel = 'Agent (read-only follow-up)';
+    }
     if (agentBlockedFollowup) {
         nextOwnerLabel = 'Agent (blocked follow-up)';
     }
@@ -95,9 +99,9 @@ function WorkdayResult({run, notes}) {
                             ))}
                         </ul>
                     )}
-                    {result.next_step && (
+                    {(run.evidence_step || result.next_step) && (
                         <p>
-                            <strong>Next step:</strong> {result.next_step}
+                            <strong>Next step:</strong> {run.evidence_step || result.next_step}
                         </p>
                     )}
                     {nextOwnerLabel && (
@@ -108,12 +112,12 @@ function WorkdayResult({run, notes}) {
                     {agentBlockedFollowup && (
                         <p>The agent must inspect the blocker; it did not ask you for input.</p>
                     )}
-                    {result.question && !agentHandoff && (
+                    {result.question && !agentHandoff && !run.evidence_step && (
                         <p>
                             <strong>Question for you:</strong> {result.question}
                         </p>
                     )}
-                    {result.question && agentHandoff && (
+                    {result.question && (agentHandoff || run.evidence_step) && (
                         <details>
                             <summary>Original triage question</summary>
                             <p>{result.question}</p>
