@@ -678,6 +678,23 @@ class WorkdayTest(unittest.TestCase):
         restarted._finish_run("qa-run", {"status": "complete"}, issue, result)
         self.assertEqual(restarted.issue(issue["url"])["runs"][0]["qa_handoff"]["status"], "fixture_check")
 
+    def test_pilot_retester_step_is_agent_qa_but_access_request_stays_with_user(self):
+        issue = {"url": "https://github.com/Expensify/App/issues/110457", "title": "Vendor duplication",
+                 "body": "DualEntry scenario", "column": "Daily", "state": "Ready for triage"}
+        result = {"outcome": "needs_user", "issue_type": "Vendor duplication regression", "headline": "Retest needed",
+                  "findings": [], "next_step": "Have the pilot retester verify duplication where vendor selection is available",
+                  "next_owner": "user", "question": "Can you confirm who should own the K2 retest?", "evidence_links": []}
+        with self.workday._connect() as db:
+            db.execute("INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model) "
+                       "VALUES ('pilot-retest', ?, ?, 'Daily', 'running', '2026-12-28', 'test-model')",
+                       (issue["url"], issue["title"]))
+        self.workday._finish_run("pilot-retest", {"status": "complete", "result_json": json.dumps(result)}, issue, result)
+        self.assertEqual(self.workday.decisions()["attention_count"], 0)
+        self.assertEqual(self.workday.issue(issue["url"])["runs"][0]["qa_handoff"]["required_integration"], "DualEntry")
+
+        gated = {**result, "question": "Can you provide access to the staging account for this retest?"}
+        self.assertFalse(Workday._is_qa_step(gated))
+
     def test_verified_fixture_memory_and_saved_run_qa_handoff(self):
         issue = {"url": "https://github.com/Expensify/App/issues/110457", "title": "Vendor duplication", "body": "DualEntry scenario", "column": "Daily", "state": "Ready for triage"}
         result = {"outcome": "needs_user", "issue_type": "Vendor duplication", "headline": "Retest needed", "findings": [],

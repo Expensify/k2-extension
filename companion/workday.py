@@ -17,7 +17,8 @@ from pathlib import Path
 
 ISSUE_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/issues/\d+$", re.I)
 BUGBOT = re.compile(r"\[bugbot\]", re.I)
-QA_STEP = re.compile(r"\b(?:retest|manual(?:ly)? test|qa test|browser test)\b", re.I)
+QA_STEP = re.compile(r"\b(?:retest(?:er|ing)?|manual(?:ly)? test|qa test|browser test)\b", re.I)
+QA_USER_GATE = re.compile(r"\b(?:authoriz(?:e|ation)|permission|approv(?:e|al)|credentials?|access)\b", re.I)
 CODE_STEP = re.compile(r"^\s*(?:implement|fix|patch|modify (?:the )?code|add (?:a |an )?(?:guard|validation|test))\b", re.I)
 MAX_SECONDS = 600
 MAX_COMMANDS = 30
@@ -519,7 +520,9 @@ class Workday:
 
     @staticmethod
     def _is_qa_step(result):
-        return bool(result and result.get("next_owner") in ("agent", "user") and QA_STEP.search(result.get("next_step") or ""))
+        return bool(result and result.get("next_owner") in ("agent", "user")
+                    and QA_STEP.search(result.get("next_step") or "")
+                    and not QA_USER_GATE.search(result.get("question") or ""))
 
     @staticmethod
     def _is_code_step(result):
@@ -1290,7 +1293,9 @@ class Workday:
             "under 20 words, and include at most three concrete findings with evidence links. Set next_owner to user "
             "and fill question only when you need a decision or missing fact from the user. "
             "If coding or QA is the next step and the agent can prepare it, set next_owner to agent even though "
-            "this read-only triage turn cannot do the work. Do not assign agent-executable work to the user.\n\n"
+            "this read-only triage turn cannot do the work. Workday already owns agent QA: do not ask the user "
+            "to choose a tester or run a retest. Ask for access only after checking available local and staging "
+            "fixtures. Do not assign agent-executable work to the user.\n\n"
         )
         if implementation:
             with self._connect() as db:
@@ -1372,8 +1377,10 @@ class Workday:
                 f"Triage {issue['url']} for the K2 Workday pilot. Identify its issue type, current status, "
                 "relevant linked work, next concrete step, and who owns that step. Use the supplied issue snapshot "
                 "first; make only focused read-only checks needed to clarify it. If the next action requires a new "
-                "workflow, sensitive access, code change, external message, or user judgment, propose that step and "
-                "ask a specific question instead of taking it. Do not investigate beyond triage.\n"
+                "workflow, sensitive access, code change, external message, or user judgment, propose that step. "
+                "Ask a specific question only for a decision or access that the agent cannot supply. Route code "
+                "and QA to an agent-owned handoff; the handoff will enforce its own gates. Do not investigate "
+                "beyond triage.\n"
             )
         prompt = (
             task + shared_instructions + f"Issue title: {issue['title'][:500]}\n"

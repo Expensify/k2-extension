@@ -68,8 +68,8 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 
 ## Workday pilot
 
-The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 28 and restart it. Open
+The local K2 dashboard has a bounded Workday pilot. After loading the unpacked `dist` extension, run
+`python3 companion/k2_todo.py install` from this checkout to install companion version 29 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
 the first ready issue of any type in Daily, Weekly, then Monthly order. A Workday start now opens a durable
 four-issue batch. K2 starts one worker at a time, refreshing the assigned-issue list and recent comments before
