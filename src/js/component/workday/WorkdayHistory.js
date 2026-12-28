@@ -7,6 +7,7 @@ import WorkdayResult from './WorkdayResult';
 const propTypes = {
     onContinueSource: PropTypes.func.isRequired,
     onRecheckComments: PropTypes.func.isRequired,
+    onPrepareQA: PropTypes.func.isRequired,
     latestRun: PropTypes.shape({
         id: PropTypes.string,
         status: PropTypes.string,
@@ -38,16 +39,20 @@ class WorkdayHistory extends React.Component {
             needsPermission: false,
             continuingRunID: null,
             continuationMessage: null,
+            qaFixtures: [],
+            fixtureError: null,
         };
         this.historyRequestID = 0;
         this.issueRequestID = 0;
         this.loadHistory = this.loadHistory.bind(this);
         this.loadIssue = this.loadIssue.bind(this);
         this.search = this.search.bind(this);
+        this.loadFixtures = this.loadFixtures.bind(this);
     }
 
     componentDidMount() {
         this.loadHistory();
+        this.loadFixtures();
     }
 
     componentDidUpdate(prevProps) {
@@ -137,10 +142,41 @@ class WorkdayHistory extends React.Component {
         this.loadHistory(0, search);
     }
 
+    loadFixtures() {
+        Todo.workdayRequest('qa-fixtures').then(response => {
+            if (!response.success) {
+                this.setState({fixtureError: response.error});
+                return;
+            }
+            this.setState({qaFixtures: response.fixtures, fixtureError: null});
+        });
+    }
+
     render() {
         return (
             <section className="k2-workday-history">
                 <h3>Workday history</h3>
+                <details>
+                    <summary>{`QA fixture memory (${this.state.qaFixtures.length})`}</summary>
+                    <p>
+                        Verified workspace metadata only. Recheck a connection before live QA; no
+                        credentials are stored here.
+                    </p>
+                    <button type="button" className="btn btn-sm" onClick={this.loadFixtures}>
+                        Refresh fixtures
+                    </button>
+                    {this.state.fixtureError && <p role="alert">{this.state.fixtureError}</p>}
+                    {!this.state.qaFixtures.length && <p>No verified QA fixtures recorded yet.</p>}
+                    <ul>
+                        {_.map(this.state.qaFixtures, fixture => (
+                            <li
+                                key={`${fixture.environment}-${fixture.account}-${fixture.workspace_id}-${fixture.integration}`}
+                            >
+                                {`${fixture.environment} · ${fixture.integration} · ${fixture.workspace_name} (${fixture.account}) · ${fixture.status} · checked ${formatTime(fixture.verified_at)} via ${fixture.source}`}
+                            </li>
+                        ))}
+                    </ul>
+                </details>
                 <form onSubmit={this.search}>
                     <input
                         type="search"
@@ -231,6 +267,41 @@ class WorkdayHistory extends React.Component {
                             <div key={run.id} className="k2-workday-history-run">
                                 <small>{formatTime(run.started_at)}</small>
                                 <WorkdayResult run={run} />
+                                {run.can_prepare_qa && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        disabled={!!this.state.continuingRunID}
+                                        onClick={() => {
+                                            this.setState({
+                                                continuingRunID: run.id,
+                                                error: null,
+                                                continuationMessage: null,
+                                            });
+                                            this.props
+                                                .onPrepareQA(run)
+                                                .then(() => {
+                                                    this.setState({
+                                                        continuationMessage:
+                                                            'Agent QA preflight saved. No worker started or tokens spent.',
+                                                    });
+                                                    this.loadIssue(run.issue_url);
+                                                    this.loadHistory();
+                                                    this.loadFixtures();
+                                                })
+                                                .catch(error =>
+                                                    this.setState({error: error.message}),
+                                                )
+                                                .finally(() =>
+                                                    this.setState({continuingRunID: null}),
+                                                );
+                                        }}
+                                    >
+                                        {this.state.continuingRunID === run.id
+                                            ? 'Checking QA handoff…'
+                                            : 'Prepare agent QA preflight'}
+                                    </button>
+                                )}
                                 {run.status === 'complete' && run.source_checkout && (
                                     <button
                                         type="button"

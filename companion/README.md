@@ -69,7 +69,7 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 ## Workday pilot
 
 The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 20 and restart it. Open
+`python3 companion/k2_todo.py install` from this checkout to install companion version 21 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
 the first ready issue of any type in Daily, Weekly, then Monthly order. The older extension remains BugBot-only
 until its unpacked `dist` is reloaded. A `[BugBot]` title match is case insensitive.
@@ -98,7 +98,7 @@ input, cached input, and output tokens. These are usage counts, not actual charg
 usage, the dashboard shows it as pending. The local run history is in `~/.k2-todo/workday.sqlite`; raw Codex
 events are in `~/.k2-todo/workday-traces`.
 Preview workday shows reported token usage beside the estimated dollars and in the per-issue breakdown.
-The only daily usage start gate is the default **$75/day estimated usage ceiling**. The companion computes an
+The only daily usage start gate is the **estimated usage ceiling**: $150/day from December 28 through December 31, 2026, as authorized for live pilot testing, then $75/day again on January 1. The companion computes an
 API-equivalent estimate for `gpt-6-luna` from reported uncached input, cached input, and output tokens using
 [published Standard long-context rates](https://developers.openai.com/api/docs/pricing?context-length=long&latest-pricing=standard).
 This is not the actual Business workspace charge: included usage, workspace credits, tool charges, and other
@@ -106,7 +106,7 @@ activity may differ. The next run reserves a conservative $0.375 estimate before
 on a fixed internal 500,000-token planning amount at the highest rate. Missing usage keeps that estimate
 reserved. Unknown model rates block new starts.
 Use **Approve increase** in K2 to explicitly add estimated dollars to today's ceiling; the default returns
-to $75 on the next local day. The estimate is a start gate, not a hard cap on an active Codex turn.
+to the date's default on the next local day. The estimate is a start gate, not a hard cap on an active Codex turn.
 Workday launched chats use a fixed status line, so linking them does not make the companion's usual Claude
 summary call.
 
@@ -119,6 +119,8 @@ open it to see every saved run, the full report, the Codex session link, and tok
 keeps the command trace available when needed. New runs produce a structured result with a headline, up to
 three findings, evidence links, next step, and next owner. Older runs remain readable through a summary of
 their saved report.
+
+Version 21 adds a no-cost **agent QA preflight** record for completed results whose next step explicitly says to retest or run browser QA. Future qualifying results create the record automatically instead of making a user-owned test request. For an older saved result, open it in **Workday history** and click **Prepare agent QA preflight**. K2 refreshes the assigned issue, stores the required integration and a local fixture lookup, and removes a pending request from **Needs you** for that run. The preflight appears in the run's history, including whether the issue changed. **QA fixture memory** in history lists verified account and workspace metadata with the source and check time; it contains no credentials. A stored fixture is at most a lead and must be rechecked before live testing. This slice does not start a QA worker, interact with a browser, or consume model tokens. The next slice will execute the agent-owned QA task.
 
 For a completed issue-level triage that names exactly one available local checkout, history offers **Continue
 source inspection in [checkout]**. This pilot control refreshes the assigned issue, checks its hold/state and

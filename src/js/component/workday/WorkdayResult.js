@@ -16,9 +16,22 @@ const propTypes = {
         summary: PropTypes.string,
         error: PropTypes.string,
         activity: PropTypes.arrayOf(PropTypes.object),
+        qa_handoff: PropTypes.shape({
+            status: PropTypes.string,
+            required_integration: PropTypes.string,
+            account: PropTypes.string,
+            workspace_name: PropTypes.string,
+            fixture_verified_at: PropTypes.string,
+            next_action: PropTypes.string,
+        }),
     }).isRequired,
 };
 const NEXT_OWNER_LABELS = {user: 'You', other: 'Someone else', agent: 'Agent'};
+const QA_STATUS_LABELS = {
+    ready: 'Verified local fixture recorded',
+    review_changed: 'Issue changed; agent review needed',
+    fixture_check: 'Fixture lookup needed',
+};
 
 function WorkdayResult({run}) {
     const result = run.result;
@@ -73,6 +86,17 @@ function WorkdayResult({run}) {
                 </div>
             ) : (
                 <p>{run.status === 'running' ? 'Work in progress' : 'No result saved'}</p>
+            )}
+            {run.qa_handoff && (
+                <div className="k2-workday-qa-handoff">
+                    <strong>Agent QA preflight</strong>
+                    <p>{`Status: ${QA_STATUS_LABELS[run.qa_handoff.status] || 'Fixture lookup needed'}. No QA worker started.`}</p>
+                    <p>{`Required integration: ${run.qa_handoff.required_integration}`}</p>
+                    {run.qa_handoff.account && (
+                        <p>{`Local fixture: ${run.qa_handoff.workspace_name} (${run.qa_handoff.account}); last verified ${new Date(run.qa_handoff.fixture_verified_at).toLocaleString()}`}</p>
+                    )}
+                    <p>{run.qa_handoff.next_action}</p>
+                </div>
             )}
             {run.session_id && <a href={`codex://threads/${run.session_id}`}>Open Codex session</a>}
             {run.checkout_name && (

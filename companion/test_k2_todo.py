@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import k2_todo
+from workday import daily_default_usd
 
 SESSION = "8e522fdb-8848-4b49-b6ff-a3849b15dc65"
 HANDLE_PROMPT = k2_todo.handle_prompt
@@ -391,11 +392,16 @@ class ServerTest(CompanionTestCase):
         self.assertEqual([chat["session"] for chat in call("/api/chats", headers=header)[1]["chats"]], [SESSION])
         self.assertEqual(call("/api/workday/status", headers=header)[1]["run"], None)
         self.assertNotIn("daily_limit", call("/api/workday/budget", headers=header)[1])
-        self.assertEqual(call("/api/workday/budget", headers=header)[1]["daily_usd_limit"], 75.0)
+        self.assertEqual(call("/api/workday/budget", headers=header)[1]["daily_usd_limit"], float(daily_default_usd()))
         self.assertEqual(call("/api/workday/budget", {"daily_limit": 750_000, "run_reservation": 250_000}, header)[0], 404)
-        self.assertEqual(call("/api/workday/spend-approval", {"additional_usd": "25.00"}, header)[1]["daily_usd_limit"], 100.0)
+        self.assertEqual(call("/api/workday/spend-approval", {"additional_usd": "25.00"}, header)[1]["daily_usd_limit"], float(daily_default_usd()) + 25.0)
         self.assertEqual(call("/api/workday/spend-approval", {"additional_usd": "0.001"}, header)[0], 400)
         self.assertEqual(call("/api/workday/continue-source", {"run_id": "missing", "issue": {}}, header)[0], 400)
+        fixture = {"environment": "local", "account": "qa@example.com", "workspace_id": "ABC123",
+                   "workspace_name": "QA Workspace", "integration": "DualEntry", "status": "available", "source": "local_db"}
+        self.assertEqual(call("/api/workday/qa/fixture", fixture, header)[0], 200)
+        self.assertEqual(call("/api/workday/qa/fixtures", headers=header)[1]["fixtures"][0]["account"], "qa@example.com")
+        self.assertEqual(call("/api/workday/qa/prepare", {"run_id": "missing", "issue": {}}, header)[0], 400)
         self.assertEqual(call("/api/workday/history?search=receipt&offset=0", headers=header)[1]["issues"], [])
         self.assertEqual(call("/api/workday/issue?url=invalid", headers=header)[0], 400)
         self.assertEqual(call("/api/workday/decisions", headers=header)[1]["decisions"], [])

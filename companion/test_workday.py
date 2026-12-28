@@ -1,4 +1,5 @@
 import contextlib
+import datetime
 import json
 import os
 import sqlite3
@@ -9,7 +10,7 @@ from decimal import Decimal
 from pathlib import Path
 from unittest import mock
 
-from workday import Workday, estimated_usd, result_from_message
+from workday import Workday, daily_default_usd, estimated_usd, result_from_message
 
 
 class WorkdayTest(unittest.TestCase):
@@ -21,12 +22,21 @@ class WorkdayTest(unittest.TestCase):
         self.workday = Workday(self.root / "state")
         patches = [
             mock.patch.dict(os.environ, {"K2_WORKDAY_ROOT": str(self.root), "K2_WORKDAY_MODEL": "test-model"}),
+            mock.patch("workday.local_day_key", return_value="2026-12-28"),
             mock.patch("workday.shutil.which", return_value="/usr/bin/codex"),
             mock.patch.dict("workday.MODEL_RATES", {"test-model": {"input": "0.20", "cached": "0.02", "output": "0.75"}}),
         ]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
+
+    def test_temporary_estimated_daily_ceiling_returns_to_75_on_january_first(self):
+        with mock.patch("workday.local_day_key", return_value="2026-12-28"):
+            self.assertEqual(daily_default_usd(), Decimal("150.00"))
+            self.assertEqual(self.workday.budget()["daily_usd_limit"], 150.0)
+        with mock.patch("workday.local_day_key", return_value="2027-01-01"):
+            self.assertEqual(daily_default_usd(), Decimal("75.00"))
+            self.assertEqual(self.workday.budget()["daily_usd_limit"], 75.0)
 
     def test_picks_first_ready_issue_in_queue_order_and_does_not_start_it_twice(self):
         queue = [
@@ -162,20 +172,20 @@ class WorkdayTest(unittest.TestCase):
         with mock.patch.dict("workday.MODEL_RATES", {"test-model": {"input": "100", "cached": "100", "output": "100"}}):
             with mock.patch("workday.threading.Thread.start"):
                 run = self.workday.start([issue])["run"]
-            self.assertEqual(self.workday.budget()["daily_usd_limit"], 75.0)
+            self.assertEqual(self.workday.budget()["daily_usd_limit"], 150.0)
             self.assertEqual(self.workday.budget()["estimated_counted_usd"], 50.0)
-            self.workday._update(run["id"], status="complete", input_tokens=600_000, cached_input_tokens=0, output_tokens=0)
-            self.assertEqual(self.workday.budget()["estimated_reported_usd"], 60.0)
+            self.workday._update(run["id"], status="complete", input_tokens=1_100_000, cached_input_tokens=0, output_tokens=0)
+            self.assertEqual(self.workday.budget()["estimated_reported_usd"], 110.0)
             self.assertFalse(self.workday.budget()["can_start_usd"])
             with self.assertRaisesRegex(ValueError, "estimated Workday spend"):
                 self.workday.start([next_issue])
             with self.assertRaisesRegex(ValueError, "whole cents"):
                 self.workday.approve_additional_spend("1.001")
             budget = self.workday.approve_additional_spend("35.00")
-            self.assertEqual((budget["daily_usd_limit"], budget["can_start_usd"]), (110.0, True))
+            self.assertEqual((budget["daily_usd_limit"], budget["can_start_usd"]), (185.0, True))
             with mock.patch("workday.threading.Thread.start"):
                 self.assertEqual(self.workday.start([next_issue])["run"]["issue_url"], next_issue["url"])
-            self.assertEqual(Workday(self.root / "state").budget()["daily_usd_limit"], 110.0)
+            self.assertEqual(Workday(self.root / "state").budget()["daily_usd_limit"], 185.0)
 
     def test_estimate_uses_uncached_cached_and_output_tokens(self):
         rates = {"input": "0.20", "cached": "0.02", "output": "0.75"}
@@ -185,7 +195,7 @@ class WorkdayTest(unittest.TestCase):
         with mock.patch("workday.local_day_key", return_value="2026-12-27"):
             self.assertEqual(self.workday.approve_additional_spend("25.00")["daily_usd_limit"], 100.0)
         with mock.patch("workday.local_day_key", return_value="2026-12-28"):
-            self.assertEqual(self.workday.budget()["daily_usd_limit"], 75.0)
+            self.assertEqual(self.workday.budget()["daily_usd_limit"], 150.0)
 
     def test_unpriced_model_cannot_start(self):
         issue = {"url": "https://github.com/Expensify/Expensify/issues/303", "title": "[BugBot] Alert", "body": "", "column": "Daily", "state": "Ready for triage"}
@@ -311,7 +321,7 @@ class WorkdayTest(unittest.TestCase):
                 self.workday.continue_source(parent["id"], issue)
             with self.workday._connect() as db:
                 db.execute("INSERT OR REPLACE INTO settings VALUES ('paused', '0')")
-            with mock.patch.dict("workday.MODEL_RATES", {"test-model": {"input": "200", "cached": "200", "output": "200"}}):
+            with mock.patch.dict("workday.MODEL_RATES", {"test-model": {"input": "400", "cached": "400", "output": "400"}}):
                 with self.assertRaisesRegex(ValueError, "estimated Workday spend"):
                     self.workday.continue_source(parent["id"], issue)
             child = self.workday.continue_source(parent["id"], issue)["run"]
@@ -477,6 +487,60 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(restarted.decisions()["decisions"][0]["id"], decision["id"])
         restarted._finish_run("worker-run", {"status": "complete"}, issue, result)
         self.assertEqual((restarted.decisions()["attention_count"], len(restarted.decisions()["decisions"])), (1, 1))
+
+    def test_retest_worker_creates_durable_agent_qa_preflight_without_user_request(self):
+        issue = {"url": "https://github.com/Expensify/App/issues/110457", "title": "Preserve selected vendor", "body": "Retest in DualEntry", "column": "Daily", "state": "Ready for triage"}
+        result = {"outcome": "needs_user", "issue_type": "Vendor duplication regression", "headline": "Retest the fix", "findings": [],
+                  "next_step": "Retest the DualEntry create-and-duplicate flow", "next_owner": "user",
+                  "question": "Can you retest it?", "evidence_links": []}
+        events = [{"type": "item.completed", "item": {"type": "agent_message", "text": json.dumps(result)}},
+                  {"type": "turn.completed", "usage": {"input_tokens": 100, "cached_input_tokens": 0, "output_tokens": 30}}]
+        fake_codex = self.root / "fake-codex-qa"
+        fake_codex.write_text(f"#!{sys.executable}\nimport json, sys\nsys.stdin.read()\nfor event in {events!r}: print(json.dumps(event))\n")
+        fake_codex.chmod(0o755)
+        with self.workday._connect() as db:
+            db.execute("INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model) VALUES ('qa-run', ?, ?, 'Daily', 'running', '2026-12-27', 'test-model')", (issue["url"], issue["title"]))
+        self.workday._run("qa-run", issue, str(fake_codex), self.root, "test-model")
+        run = self.workday.status()["run"]
+        self.assertEqual(run["qa_handoff"]["required_integration"], "DualEntry")
+        self.assertEqual(run["qa_handoff"]["status"], "fixture_check")
+        self.assertEqual(self.workday.decisions()["attention_count"], 0)
+        self.assertIsNone(run["qa_handoff"]["account"])
+        restarted = Workday(self.root / "state")
+        self.assertEqual(restarted.issue(issue["url"])["runs"][0]["qa_handoff"]["status"], "fixture_check")
+        restarted._finish_run("qa-run", {"status": "complete"}, issue, result)
+        self.assertEqual(restarted.issue(issue["url"])["runs"][0]["qa_handoff"]["status"], "fixture_check")
+
+    def test_verified_fixture_memory_and_saved_run_qa_handoff(self):
+        issue = {"url": "https://github.com/Expensify/App/issues/110457", "title": "Vendor duplication", "body": "DualEntry scenario", "column": "Daily", "state": "Ready for triage"}
+        result = {"outcome": "needs_user", "issue_type": "Vendor duplication", "headline": "Retest needed", "findings": [],
+                  "next_step": "Retest the original scenario", "next_owner": "user", "question": "Can you test?", "evidence_links": []}
+        with self.workday._connect() as db:
+            db.execute("""INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model,
+                       result_json, snapshot_digest) VALUES ('older-run', ?, ?, 'Daily', 'complete', '2026-12-27',
+                       'test-model', ?, ?)""", (issue["url"], issue["title"], json.dumps(result), Workday._snapshot_digest(issue)))
+        self.assertTrue(self.workday.issue(issue["url"])["runs"][0]["can_prepare_qa"])
+        with self.assertRaisesRegex(ValueError, "only reviewed metadata"):
+            self.workday.record_qa_fixture({"environment": "local", "api_key": "secret"})
+        observed = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)).isoformat(timespec="seconds")
+        self.workday.record_qa_fixture({"environment": "local", "account": "qa@example.com", "workspace_id": "ABC123",
+                                        "workspace_name": "QA Workspace", "integration": "DualEntry", "status": "available", "source": "local_db",
+                                        "verified_at": observed})
+        self.assertEqual(len(self.workday.qa_fixtures()["fixtures"]), 1)
+        self.assertEqual(self.workday.qa_fixtures()["fixtures"][0]["verified_at"], observed)
+        handoff = self.workday.prepare_qa("older-run", issue)["qa_handoff"]
+        self.assertEqual((handoff["status"], handoff["account"], handoff["workspace_id"]), ("ready", "qa@example.com", "ABC123"))
+        self.assertEqual(self.workday.prepare_qa("older-run", issue)["qa_handoff"]["run_id"], "older-run")
+        self.assertEqual(self.workday.decisions()["attention_count"], 0)
+        self.assertFalse(self.workday.issue(issue["url"])["runs"][0]["can_prepare_qa"])
+        with self.workday._connect() as db:
+            db.execute("DELETE FROM qa_handoffs WHERE run_id = 'older-run'")
+        changed = self.workday.prepare_qa("older-run", {**issue, "body": "New evidence"})["qa_handoff"]
+        self.assertEqual(changed["status"], "review_changed")
+        with self.workday._connect() as db:
+            db.execute("DELETE FROM qa_handoffs WHERE run_id = 'older-run'")
+        held = self.workday.prepare_qa("older-run", {**issue, "state": "On hold"})["qa_handoff"]
+        self.assertEqual(held["status"], "review_changed")
 
     def test_worker_result_without_a_user_question_does_not_create_a_request(self):
         issue = {"url": "https://github.com/Expensify/Expensify/issues/3", "title": "[BugBot] Receipt", "body": "Details", "column": "Daily", "state": "Ready for triage"}

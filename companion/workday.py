@@ -16,11 +16,15 @@ from pathlib import Path
 
 ISSUE_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/issues/\d+$", re.I)
 BUGBOT = re.compile(r"\[bugbot\]", re.I)
+QA_STEP = re.compile(r"\b(?:retest|manual(?:ly)? test|qa test|browser test)\b", re.I)
 MAX_SECONDS = 600
 MAX_COMMANDS = 30
 HISTORY_PAGE_SIZE = 20
 DEFAULT_RUN_RESERVATION = 500_000
 DEFAULT_DAILY_USD = Decimal("75.00")
+TEMPORARY_DAILY_USD = Decimal("150.00")
+TEMPORARY_DAILY_USD_FROM = datetime.date(2026, 12, 28)
+TEMPORARY_DAILY_USD_THROUGH = datetime.date(2026, 12, 31)
 PRICE_SOURCE = "https://developers.openai.com/api/docs/pricing?context-length=long&latest-pricing=standard"
 MODEL_RATES = {
     # Standard long-context API-equivalent USD per 1M tokens, checked 2026-12-27.
@@ -55,6 +59,12 @@ def local_day_start():
 
 def local_day_key():
     return datetime.datetime.now().astimezone().date().isoformat()
+
+
+def daily_default_usd():
+    """Temporary user-approved ceiling through 2026-12-31; returns to $75 on January 1."""
+    today = datetime.date.fromisoformat(local_day_key())
+    return TEMPORARY_DAILY_USD if TEMPORARY_DAILY_USD_FROM <= today <= TEMPORARY_DAILY_USD_THROUGH else DEFAULT_DAILY_USD
 
 
 def estimated_usd(input_tokens, cached_input_tokens, output_tokens, rates):
@@ -196,6 +206,18 @@ class Workday:
             if "source" not in decision_columns:
                 db.execute("ALTER TABLE decisions ADD COLUMN source TEXT NOT NULL DEFAULT 'demo'")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS worker_decision_for_run ON decisions(run_id) WHERE source = 'worker'")
+            db.execute("""CREATE TABLE IF NOT EXISTS qa_fixtures (
+                environment TEXT NOT NULL, account TEXT NOT NULL, workspace_id TEXT NOT NULL,
+                workspace_name TEXT NOT NULL, integration TEXT NOT NULL, status TEXT NOT NULL,
+                verified_at TEXT NOT NULL, source TEXT NOT NULL,
+                PRIMARY KEY (environment, account, workspace_id, integration)
+            )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS qa_handoffs (
+                run_id TEXT PRIMARY KEY, issue_url TEXT NOT NULL, required_integration TEXT NOT NULL,
+                status TEXT NOT NULL, environment TEXT NOT NULL, account TEXT, workspace_id TEXT,
+                workspace_name TEXT, fixture_verified_at TEXT, next_action TEXT NOT NULL,
+                snapshot_digest TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            )""")
             db.execute("UPDATE runs SET status = 'interrupted', ended_at = ?, error = 'Companion restarted during this run' WHERE status = 'running'", (timestamp(),))
 
     def _activity(self, run_id, detail):
@@ -224,7 +246,7 @@ class Workday:
             "SELECT new_limit_usd FROM spend_approvals WHERE day = ? ORDER BY rowid DESC LIMIT 1",
             (local_day_key(),),
         ).fetchone()
-        daily_usd_limit = Decimal(approved[0]) if approved else DEFAULT_DAILY_USD
+        daily_usd_limit = max(Decimal(approved[0]), daily_default_usd()) if approved else daily_default_usd()
         model = model or os.environ.get("K2_WORKDAY_MODEL", "gpt-6-luna")
         next_rates = MODEL_RATES.get(model)
         next_reservation_usd = reserved_usd(run_reservation, next_rates) if next_rates else None
@@ -317,7 +339,7 @@ class Workday:
                 "SELECT new_limit_usd FROM spend_approvals WHERE day = ? ORDER BY rowid DESC LIMIT 1",
                 (local_day_key(),),
             ).fetchone()
-            previous = Decimal(prior[0]) if prior else DEFAULT_DAILY_USD
+            previous = max(Decimal(prior[0]), daily_default_usd()) if prior else daily_default_usd()
             new_limit = previous + amount
             db.execute("INSERT INTO spend_approvals VALUES (?, ?, ?, ?)",
                        (local_day_key(), timestamp(), str(previous), str(new_limit)))
@@ -327,6 +349,9 @@ class Workday:
         run = dict(row)
         raw_result = run.pop("result_json", None)
         run["result"] = json.loads(raw_result) if raw_result else (result_from_message(run["summary"]) if run["summary"] and run["status"] != "running" else None)
+        handoff = db.execute("SELECT * FROM qa_handoffs WHERE run_id = ?", (run["id"],)).fetchone()
+        run["qa_handoff"] = dict(handoff) if handoff else None
+        run["can_prepare_qa"] = bool(run["status"] == "complete" and not handoff and self._is_qa_step(run["result"]))
         run["source_checkout"] = None
         run["can_recheck_comments"] = bool(
             run["status"] == "complete" and run["result"] and run.get("checkout_name") != "comment-recheck"
@@ -387,6 +412,95 @@ class Workday:
             raise ValueError("Invalid refreshed issue snapshot")
         relevant = [issue["url"], issue["title"], issue["body"], issue["state"], issue["column"]]
         return hashlib.sha256(json.dumps(relevant, ensure_ascii=False).encode()).hexdigest()
+
+    @staticmethod
+    def _is_qa_step(result):
+        return bool(result and result.get("next_owner") in ("agent", "user") and QA_STEP.search(result.get("next_step") or ""))
+
+    @staticmethod
+    def _qa_integration(issue, result):
+        text = " ".join(str(value or "") for value in (issue.get("title"), issue.get("body"), result.get("next_step")))
+        for name in ("DualEntry", "Sage Intacct", "NetSuite", "QuickBooks Online", "Xero"):
+            if re.search(r"\b" + re.escape(name) + r"\b", text, re.I):
+                return name
+        return "Unspecified"
+
+    def record_qa_fixture(self, fixture):
+        """Stores verified fixture metadata only; credentials are never accepted."""
+        required = {"environment", "account", "workspace_id", "workspace_name", "integration", "status", "source"}
+        if not isinstance(fixture, dict) or not required.issubset(fixture) or set(fixture) - required - {"verified_at"}:
+            raise ValueError("Fixture must contain only reviewed metadata fields")
+        if fixture["environment"] not in ("local", "staging") or fixture["status"] not in ("available", "missing") or fixture["source"] not in ("local_app", "local_db", "staging_app"):
+            raise ValueError("Invalid fixture environment, status, or source")
+        for key in ("account", "workspace_id", "workspace_name", "integration"):
+            if not isinstance(fixture[key], str) or not fixture[key].strip() or len(fixture[key]) > 200:
+                raise ValueError("Invalid fixture metadata")
+        now = datetime.datetime.now(datetime.timezone.utc)
+        if "verified_at" in fixture:
+            try:
+                observed = datetime.datetime.fromisoformat(fixture["verified_at"])
+            except (TypeError, ValueError):
+                raise ValueError("Invalid fixture verification time") from None
+            if observed.tzinfo is None or observed > now or observed < now - datetime.timedelta(days=30):
+                raise ValueError("Fixture verification time must be recent and in the past")
+            verified_at = observed.astimezone(datetime.timezone.utc).isoformat(timespec="seconds")
+        else:
+            verified_at = now.isoformat(timespec="seconds")
+        with self._lock, self._connect() as db:
+            db.execute("""INSERT OR REPLACE INTO qa_fixtures VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                       (fixture["environment"], fixture["account"].strip(), fixture["workspace_id"].strip(),
+                        fixture["workspace_name"].strip(), fixture["integration"].strip(), fixture["status"], verified_at, fixture["source"]))
+        return {"verified_at": verified_at}
+
+    def qa_fixtures(self):
+        with self._connect() as db:
+            return {"fixtures": [dict(row) for row in db.execute("SELECT * FROM qa_fixtures ORDER BY verified_at DESC LIMIT 100")]}
+
+    def _prepare_qa_in_db(self, db, run, issue, result, changed=False):
+        existing = db.execute("SELECT * FROM qa_handoffs WHERE run_id = ?", (run["id"],)).fetchone()
+        if existing:
+            return dict(existing)
+        integration = self._qa_integration(issue, result)
+        cutoff = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=7)).isoformat(timespec="seconds")
+        fixture = db.execute("""SELECT * FROM qa_fixtures WHERE environment = 'local' AND integration = ?
+                                AND status = 'available' AND verified_at >= ? ORDER BY verified_at DESC LIMIT 1""",
+                             (integration, cutoff)).fetchone()
+        status = "review_changed" if changed else ("ready" if fixture else "fixture_check")
+        next_action = ("Agent: review the changed issue before using this QA plan or fixture." if changed else
+                       "Agent: recheck the local connection and run browser QA." if fixture else
+                       "Agent: query local integration fixtures, then check staging. Ask for access only if both are unavailable.")
+        now = timestamp()
+        db.execute("""INSERT INTO qa_handoffs VALUES (?, ?, ?, ?, 'local', ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   (run["id"], run["issue_url"], integration, status,
+                    fixture["account"] if fixture else None, fixture["workspace_id"] if fixture else None,
+                    fixture["workspace_name"] if fixture else None, fixture["verified_at"] if fixture else None,
+                    next_action, self._snapshot_digest(issue), now, now))
+        return dict(db.execute("SELECT * FROM qa_handoffs WHERE run_id = ?", (run["id"],)).fetchone())
+
+    def prepare_qa(self, run_id, issue):
+        """Backfills an agent-owned QA preflight from a completed saved run; no worker starts."""
+        if not isinstance(run_id, str) or len(run_id) > 100:
+            raise ValueError("Invalid Workday run ID")
+        digest = self._snapshot_digest(issue)
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            run = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if not run or run["status"] != "complete" or run["issue_url"] != issue["url"]:
+                raise ValueError("Completed Workday run not found for this issue")
+            result = json.loads(run["result_json"]) if run["result_json"] else result_from_message(run["summary"])
+            if not self._is_qa_step(result):
+                raise ValueError("This run does not propose a QA step")
+            changed = issue["state"] != "Ready for triage" or bool(run["snapshot_digest"] and digest != run["snapshot_digest"])
+            handoff = self._prepare_qa_in_db(db, run, issue, result, changed)
+            now = timestamp()
+            decisions = db.execute("SELECT id FROM decisions WHERE run_id = ? AND status IN ('pending', 'snoozed')", (run_id,)).fetchall()
+            for decision in decisions:
+                db.execute("""UPDATE decisions SET status = 'dismissed', response_kind = 'qa_handoff',
+                           updated_at = ?, check_result = 'Agent-owned QA preflight prepared; no worker started'
+                           WHERE id = ?""", (now, decision["id"]))
+                db.execute("INSERT INTO decision_events VALUES (?, ?, ?)",
+                           (decision["id"], now, "Routed to agent-owned QA preflight; no worker started"))
+            return {"qa_handoff": handoff}
 
     @staticmethod
     def _decision_view(db, row):
@@ -465,6 +579,10 @@ class Workday:
                 "UPDATE runs SET " + ", ".join(f"{key} = ?" for key in fields) + " WHERE id = ?",
                 (*fields.values(), run_id),
             )
+            if fields.get("status") == "complete" and self._is_qa_step(result):
+                run = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+                self._prepare_qa_in_db(db, run, issue, result)
+                return
             if fields.get("status") != "complete" or not result or result.get("next_owner") != "user" or not result.get("question", "").strip():
                 return
             digest = self._snapshot_digest(issue)
