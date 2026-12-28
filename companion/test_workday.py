@@ -942,6 +942,20 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(detail["runs"][1]["result"]["next_step"], "Inspect the latest event.")
         self.assertEqual(detail["runs"][1]["activity"][0]["detail"], "Checking source: rg logger")
 
+    def test_issue_notes_are_local_append_only_and_survive_restart(self):
+        url = "https://github.com/Expensify/App/issues/110457"
+        other = "https://github.com/Expensify/App/issues/110458"
+        first = self.workday.add_issue_note(url, "The local fixture is missing DualEntry.")["note"]
+        second = self.workday.add_issue_note(url, "Correction: check other local workspaces.")["note"]
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertEqual(first["issue_url"], url)
+        self.assertEqual([note["body"] for note in Workday(self.root / "state").issue(url)["notes"]],
+                         [second["body"], first["body"]])
+        self.assertEqual(self.workday.issue(other)["notes"], [])
+        for bad_url, bad_body in [("invalid", "Note"), (url, " "), (url, "x" * 2001)]:
+            with self.assertRaises(ValueError):
+                self.workday.add_issue_note(bad_url, bad_body)
+
     def test_structured_result_preserves_the_short_decision_fields(self):
         result = result_from_message('{"outcome":"needs_user","headline":"Provider response may contain sensitive data","findings":["The logger stores the full response"],"next_step":"Inspect a sanitized sample","next_owner":"user","question":"Can you share the response shape?","evidence_links":["https://github.com/Expensify/Auth/commit/123"]}')
         self.assertEqual(result["next_owner"], "user")

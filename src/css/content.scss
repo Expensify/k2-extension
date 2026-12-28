@@ -355,6 +355,28 @@ $color-dark-yellow: #daa520;
     margin-top: 10px;
     padding-top: 10px;
 }
+.k2dashboard .k2-workday-issue-notes {
+    border-top: 1px solid var(--borderColor-muted, #d0d7de);
+    padding-top: 8px;
+
+    h5 {
+        margin: 0 0 4px;
+    }
+
+    p {
+        margin: 4px 0 8px;
+    }
+
+    textarea {
+        display: block;
+        min-height: 70px;
+        width: min(100%, 600px);
+    }
+
+    li {
+        margin-top: 8px;
+    }
+}
 .k2dashboard .k2-workday-history-run {
     border-top: 1px solid var(--borderColor-muted, #d0d7de);
     margin-top: 8px;

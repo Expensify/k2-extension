@@ -417,6 +417,12 @@ class ServerTest(CompanionTestCase):
         self.assertEqual(call("/api/workday/code/start", {"run_id": "missing", "issue": {}}, header)[0], 400)
         self.assertEqual(call("/api/workday/history?search=receipt&offset=0", headers=header)[1]["issues"], [])
         self.assertEqual(call("/api/workday/issue?url=invalid", headers=header)[0], 400)
+        note_issue = "https://github.com/Expensify/App/issues/110457"
+        note = call("/api/workday/notes", {"issue_url": note_issue, "body": "Check other local workspaces."}, header)
+        self.assertEqual(note[0], 200)
+        self.assertEqual(note[1]["note"]["body"], "Check other local workspaces.")
+        self.assertEqual(call(f"/api/workday/issue?url={note_issue}", headers=header)[1]["notes"][0]["id"], note[1]["note"]["id"])
+        self.assertEqual(call("/api/workday/notes", {"issue_url": note_issue, "body": ""}, header)[0], 400)
         self.assertEqual(call("/api/workday/decisions", headers=header)[1]["decisions"], [])
         self.assertEqual(call("/api/workday/decision/demo", {"run_id": "missing", "issue": {}}, header)[0], 400)
 

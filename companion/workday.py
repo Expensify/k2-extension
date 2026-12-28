@@ -247,6 +247,11 @@ class Workday:
                 workspace_name TEXT, fixture_verified_at TEXT, next_action TEXT NOT NULL,
                 snapshot_digest TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS issue_notes (
+                id TEXT PRIMARY KEY, issue_url TEXT NOT NULL, body TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )""")
+            db.execute("CREATE INDEX IF NOT EXISTS issue_notes_issue_url ON issue_notes(issue_url)")
             db.execute("""CREATE TABLE IF NOT EXISTS code_handoffs (
                 run_id TEXT PRIMARY KEY, issue_url TEXT NOT NULL, source_checkout TEXT NOT NULL,
                 status TEXT NOT NULL, next_action TEXT NOT NULL, snapshot_digest TEXT NOT NULL,
@@ -511,7 +516,22 @@ class Workday:
         with self._connect() as db:
             total = db.execute("SELECT COUNT(*) FROM runs WHERE issue_url = ?", (url,)).fetchone()[0]
             rows = db.execute("SELECT * FROM runs WHERE issue_url = ? ORDER BY rowid DESC LIMIT ? OFFSET ?", (url, HISTORY_PAGE_SIZE, offset)).fetchall()
-            return {"runs": [self._view_run(db, row, include_activity=True) for row in rows], "total": total, "next_offset": offset + len(rows)}
+            notes = db.execute("SELECT * FROM issue_notes WHERE issue_url = ? ORDER BY rowid DESC LIMIT 50", (url,)).fetchall()
+            return {"runs": [self._view_run(db, row, include_activity=True) for row in rows], "total": total,
+                    "next_offset": offset + len(rows), "notes": [dict(note) for note in notes]}
+
+    def add_issue_note(self, issue_url, body):
+        """Save a local, append-only note or correction for one issue; no worker receives it yet."""
+        if not isinstance(issue_url, str) or not ISSUE_URL.fullmatch(issue_url):
+            raise ValueError("Invalid issue URL")
+        if not isinstance(body, str) or not 1 <= len(body.strip()) <= 2000:
+            raise ValueError("Note must contain 1 to 2000 characters")
+        note_id = str(uuid.uuid4())
+        with self._lock, self._connect() as db:
+            db.execute("INSERT INTO issue_notes VALUES (?, ?, ?, ?)",
+                       (note_id, issue_url, body.strip(), timestamp()))
+            note = db.execute("SELECT * FROM issue_notes WHERE id = ?", (note_id,)).fetchone()
+            return {"note": dict(note)}
 
     @staticmethod
     def _snapshot_digest(issue):

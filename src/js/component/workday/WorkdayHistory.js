@@ -41,6 +41,10 @@ class WorkdayHistory extends React.Component {
             issueTotal: 0,
             issueOffset: 0,
             selectedURL: null,
+            notes: [],
+            noteDraft: '',
+            noteSaving: false,
+            noteError: null,
             runs: [],
             runTotal: 0,
             runOffset: 0,
@@ -59,6 +63,7 @@ class WorkdayHistory extends React.Component {
         this.loadIssue = this.loadIssue.bind(this);
         this.search = this.search.bind(this);
         this.loadFixtures = this.loadFixtures.bind(this);
+        this.saveNote = this.saveNote.bind(this);
     }
 
     componentDidMount() {
@@ -122,6 +127,10 @@ class WorkdayHistory extends React.Component {
             error: null,
             issueLoading: true,
             runs: offset ? prevState.runs : [],
+            notes: prevState.selectedURL === url ? prevState.notes : [],
+            noteDraft: prevState.selectedURL === url ? prevState.noteDraft : '',
+            noteSaving: prevState.selectedURL === url && prevState.noteSaving,
+            noteError: null,
         }));
         Todo.workdayRequest('issue', {url, offset}).then(response => {
             if (requestID !== this.issueRequestID) {
@@ -141,15 +150,55 @@ class WorkdayHistory extends React.Component {
                 runs: offset ? [...prevState.runs, ...response.runs] : response.runs,
                 runTotal: response.total,
                 runOffset: response.next_offset,
+                notes: response.notes || [],
             }));
         });
+    }
+
+    saveNote(event) {
+        event.preventDefault();
+        const issueURL = this.state.selectedURL;
+        const body = this.state.noteDraft.trim();
+        if (!body) {
+            this.setState({noteError: 'Enter a note before saving.'});
+            return;
+        }
+        this.setState({noteSaving: true, noteError: null});
+        Todo.workdayRequest('note-add', {issue_url: issueURL, body})
+            .then(response => {
+                if (this.state.selectedURL !== issueURL) {
+                    return;
+                }
+                if (!response.success) {
+                    this.setState({noteSaving: false, noteError: response.error});
+                    return;
+                }
+                this.setState(prevState => ({
+                    noteSaving: false,
+                    noteDraft: '',
+                    notes: [response.note, ...prevState.notes],
+                }));
+            })
+            .catch(error => {
+                if (this.state.selectedURL !== issueURL) {
+                    return;
+                }
+                this.setState({noteSaving: false, noteError: error.message});
+            });
     }
 
     search(event) {
         event.preventDefault();
         const search = this.state.searchInput.trim();
         this.issueRequestID += 1;
-        this.setState({search, selectedURL: null, runs: []});
+        this.setState({
+            search,
+            selectedURL: null,
+            runs: [],
+            notes: [],
+            noteDraft: '',
+            noteSaving: false,
+        });
         this.loadHistory(0, search);
     }
 
@@ -255,7 +304,12 @@ class WorkdayHistory extends React.Component {
                             className="btn btn-sm"
                             onClick={() => {
                                 this.issueRequestID += 1;
-                                this.setState({selectedURL: null});
+                                this.setState({
+                                    selectedURL: null,
+                                    notes: [],
+                                    noteDraft: '',
+                                    noteSaving: false,
+                                });
                             }}
                         >
                             Close details
@@ -269,6 +323,42 @@ class WorkdayHistory extends React.Component {
                                 {this.state.selectedURL}
                             </a>
                         </h4>
+                        <section className="k2-workday-issue-notes">
+                            <h5>Local notes</h5>
+                            <p>
+                                Saved on this computer. These notes are not sent to workers or
+                                GitHub.
+                            </p>
+                            <form onSubmit={this.saveNote}>
+                                <textarea
+                                    aria-label="Add an issue note or correction"
+                                    placeholder="Add a note or correction"
+                                    maxLength={2000}
+                                    value={this.state.noteDraft}
+                                    onChange={event =>
+                                        this.setState({noteDraft: event.target.value})
+                                    }
+                                />
+                                <button
+                                    type="submit"
+                                    className="btn btn-sm"
+                                    disabled={this.state.noteSaving}
+                                >
+                                    {this.state.noteSaving ? 'Saving…' : 'Save note'}
+                                </button>
+                            </form>
+                            {this.state.noteError && <p role="alert">{this.state.noteError}</p>}
+                            {this.state.notes.length > 0 && (
+                                <ul>
+                                    {_.map(this.state.notes, note => (
+                                        <li key={note.id}>
+                                            <small>{formatTime(note.created_at)}</small>
+                                            <p style={{whiteSpace: 'pre-wrap'}}>{note.body}</p>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </section>
                         {this.state.error && <p role="alert">{this.state.error}</p>}
                         {this.state.continuationMessage && (
                             <p role="status">{this.state.continuationMessage}</p>

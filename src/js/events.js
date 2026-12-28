@@ -400,6 +400,7 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 'dispatch-stop': '/api/workday/dispatch/stop',
                 history: `/api/workday/history?search=${encodeURIComponent(data.search || '')}&offset=${encodeURIComponent(data.offset || 0)}`,
                 issue: `/api/workday/issue?url=${encodeURIComponent(data.url || '')}&offset=${encodeURIComponent(data.offset || 0)}`,
+                'note-add': '/api/workday/notes',
                 decisions: '/api/workday/decisions',
                 'decision-demo': '/api/workday/decision/demo',
                 'decision-respond': '/api/workday/decision/respond',
@@ -425,6 +426,7 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     'code-start',
                     'decision-demo',
                     'decision-respond',
+                    'note-add',
                 ].includes(request.command)
             ) {
                 body = data;
