@@ -145,7 +145,10 @@ function WorkdayResult({run}) {
             {run.code_handoff && (
                 <div className="k2-workday-code-handoff">
                     <strong>Agent implementation preflight</strong>
-                    <p>{`Status: ${CODE_STATUS_LABELS[run.code_handoff.status] || 'Source checkout needed'}. No code worker started.`}</p>
+                    <p>{`Status: ${CODE_STATUS_LABELS[run.code_handoff.status] || 'Source checkout needed'}.`}</p>
+                    {['ready', 'checkout_check', 'review_changed'].includes(
+                        run.code_handoff.status,
+                    ) && <p>No code worker started.</p>}
                     <p>{`Source checkout: ${run.code_handoff.source_checkout}`}</p>
                     <p>{run.code_handoff.next_action}</p>
                 </div>

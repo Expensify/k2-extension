@@ -11,7 +11,7 @@ from decimal import Decimal
 from pathlib import Path
 from unittest import mock
 
-from workday import Workday, daily_default_usd, estimated_usd, result_from_message
+from workday import Workday, daily_default_usd, estimated_usd, result_from_message, RESULT_SCHEMA, IMPLEMENTATION_RESULT_SCHEMA
 
 
 class WorkdayTest(unittest.TestCase):
@@ -38,6 +38,10 @@ class WorkdayTest(unittest.TestCase):
         with mock.patch("workday.local_day_key", return_value="2027-01-01"):
             self.assertEqual(daily_default_usd(), Decimal("75.00"))
             self.assertEqual(self.workday.budget()["daily_usd_limit"], 75.0)
+
+    def test_codex_output_schemas_require_every_property(self):
+        for schema in (RESULT_SCHEMA, IMPLEMENTATION_RESULT_SCHEMA):
+            self.assertEqual(set(schema["required"]), set(schema["properties"]))
 
     def test_picks_first_ready_issue_in_queue_order_and_does_not_start_it_twice(self):
         queue = [
@@ -620,6 +624,42 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(finished["result"]["changed_files"], ["partners/spotnana/webhook.php"])
         self.assertEqual(self.workday.issue(issue["url"])["runs"][1]["code_handoff"]["status"], "patch_ready")
         self.assertEqual(self.workday.decisions()["attention_count"], 0)
+
+    def test_failed_code_worker_with_no_usage_or_changes_can_retry_once(self):
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/721156", "title": "[BugBot] Missing clientSecret", "body": "Spotnana webhook", "column": "Daily", "state": "Ready for triage"}
+        result = {"outcome": "triaged", "issue_type": "Webhook validation", "headline": "Missing input", "findings": [],
+                  "next_step": "Implement branch-specific input validation", "next_owner": "agent", "question": "", "evidence_links": []}
+        source = self.root / "Web-Expensify"
+        (source / ".git").mkdir(parents=True)
+        old_worktree = self.root / "old-worktree"
+        old_worktree.mkdir()
+        with self.workday._connect() as db:
+            db.execute("INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model, checkout_name, result_json, snapshot_digest) VALUES ('retry-parent', ?, ?, 'Daily', 'complete', '2026-12-28', 'test-model', 'Web-Expensify', ?, ?)",
+                       (issue["url"], issue["title"], json.dumps(result), Workday._snapshot_digest(issue)))
+        self.workday.prepare_code("retry-parent", issue)
+        with self.workday._connect() as db:
+            db.execute("""INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model,
+                       checkout_name, parent_run_id, run_kind, worktree_path)
+                       VALUES ('failed-code', ?, ?, 'Daily', 'failed', '2026-12-28', 'test-model',
+                       'Web-Expensify', 'retry-parent', 'implementation', ?)""",
+                       (issue["url"], issue["title"], str(old_worktree)))
+            db.execute("UPDATE code_handoffs SET status = 'failed', worker_run_id = 'failed-code' WHERE run_id = 'retry-parent'")
+        self.assertTrue(self.workday.issue(issue["url"])["runs"][1]["can_start_code"])
+        with mock.patch("workday.shutil.which", side_effect=lambda name: "/usr/bin/git" if name == "git" else "/usr/bin/codex"), \
+             mock.patch("workday.subprocess.run", return_value=subprocess.CompletedProcess([], 0, " M changed.php\n", "")):
+            with self.assertRaisesRegex(ValueError, "left local changes"):
+                self.workday.start_code("retry-parent", issue)
+        git_calls = [subprocess.CompletedProcess([], 0, "", ""),
+                     subprocess.CompletedProcess([], 0, "", ""),
+                     subprocess.CompletedProcess([], 0, "a" * 40 + "\n", ""),
+                     subprocess.CompletedProcess([], 0, "", "")]
+        with mock.patch("workday.shutil.which", side_effect=lambda name: "/usr/bin/git" if name == "git" else "/usr/bin/codex"), \
+             mock.patch("workday.subprocess.run", side_effect=git_calls), \
+             mock.patch("workday.threading.Thread.start"):
+            child = self.workday.start_code("retry-parent", issue)["run"]
+        self.assertEqual(child["parent_run_id"], "failed-code")
+        self.assertEqual(self.workday.issue(issue["url"])["runs"][2]["code_handoff"]["status"], "running")
+        self.assertFalse(self.workday.issue(issue["url"])["runs"][2]["can_start_code"])
 
     def test_worker_result_without_a_user_question_does_not_create_a_request(self):
         issue = {"url": "https://github.com/Expensify/Expensify/issues/3", "title": "[BugBot] Receipt", "body": "Details", "column": "Daily", "state": "Ready for triage"}

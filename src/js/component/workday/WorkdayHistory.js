@@ -22,6 +22,15 @@ function formatTime(value) {
     return new Date(value).toLocaleString();
 }
 
+function codeWorkerButtonLabel(run, busy) {
+    if (busy) {
+        return 'Refreshing source and issue…';
+    }
+    return run.code_handoff && run.code_handoff.status === 'failed'
+        ? 'Retry isolated code worker'
+        : 'Start isolated code worker';
+}
+
 class WorkdayHistory extends React.Component {
     constructor(props) {
         super(props);
@@ -367,9 +376,10 @@ class WorkdayHistory extends React.Component {
                                                 );
                                         }}
                                     >
-                                        {this.state.continuingRunID === run.id
-                                            ? 'Refreshing source and issue…'
-                                            : 'Start isolated code worker'}
+                                        {codeWorkerButtonLabel(
+                                            run,
+                                            this.state.continuingRunID === run.id,
+                                        )}
                                     </button>
                                 )}
                                 {run.status === 'complete' && run.source_checkout && (

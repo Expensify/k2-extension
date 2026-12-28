@@ -43,12 +43,19 @@ RESULT_SCHEMA = {
         "next_owner": {"type": "string", "enum": ["agent", "user", "other", "none", "unknown"]},
         "question": {"type": "string"},
         "evidence_links": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["outcome", "issue_type", "headline", "findings", "next_step", "next_owner", "question", "evidence_links"],
+    "additionalProperties": False,
+}
+IMPLEMENTATION_RESULT_SCHEMA = {
+    **RESULT_SCHEMA,
+    "properties": {
+        **RESULT_SCHEMA["properties"],
         "implementation_status": {"type": "string", "enum": ["patch_ready", "blocked", "no_change"]},
         "changed_files": {"type": "array", "items": {"type": "string"}},
         "tests": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["outcome", "issue_type", "headline", "findings", "next_step", "next_owner", "question", "evidence_links"],
-    "additionalProperties": False,
+    "required": [*RESULT_SCHEMA["required"], "implementation_status", "changed_files", "tests"],
 }
 
 
@@ -243,8 +250,12 @@ class Workday:
             handoff_columns = {row[1] for row in db.execute("PRAGMA table_info(code_handoffs)")}
             if "worker_run_id" not in handoff_columns:
                 db.execute("ALTER TABLE code_handoffs ADD COLUMN worker_run_id TEXT")
+            db.execute("""UPDATE code_handoffs SET next_action =
+                          'Inspect the failed child run. One guarded retry is available only without changes or reported usage.'
+                          WHERE status = 'failed' AND next_action LIKE 'Agent: %'""")
             db.execute("UPDATE runs SET status = 'interrupted', ended_at = ?, error = 'Companion restarted during this run' WHERE status = 'running'", (timestamp(),))
-            db.execute("""UPDATE code_handoffs SET status = 'interrupted', updated_at = ?
+            db.execute("""UPDATE code_handoffs SET status = 'interrupted',
+                          next_action = 'Inspect the interrupted worker run and its worktree before starting more work.', updated_at = ?
                           WHERE worker_run_id IN (SELECT id FROM runs WHERE status = 'interrupted') AND status = 'running'""", (timestamp(),))
 
     def _activity(self, run_id, detail):
@@ -382,7 +393,10 @@ class Workday:
         code_handoff = db.execute("SELECT * FROM code_handoffs WHERE run_id = ?", (run["id"],)).fetchone()
         run["code_handoff"] = dict(code_handoff) if code_handoff else None
         run["can_prepare_code"] = bool(run["status"] == "complete" and not code_handoff and self._is_code_step(run["result"]))
-        run["can_start_code"] = bool(code_handoff and code_handoff["status"] == "ready" and not code_handoff["worker_run_id"])
+        run["can_start_code"] = bool(code_handoff and (
+            (code_handoff["status"] == "ready" and not code_handoff["worker_run_id"])
+            or self._code_retryable(db, code_handoff)
+        ))
         run["source_checkout"] = None
         run["can_recheck_comments"] = bool(
             run["status"] == "complete" and run["result"] and run.get("checkout_name") != "comment-recheck"
@@ -459,6 +473,15 @@ class Workday:
     def _code_checkout(run):
         checkout = run["checkout_name"]
         return checkout if checkout and checkout not in ("triage-workspace", "comment-recheck") else "unknown"
+
+    @staticmethod
+    def _code_retryable(db, handoff):
+        if handoff["status"] != "failed" or not handoff["worker_run_id"]:
+            return False
+        previous = db.execute("SELECT * FROM runs WHERE id = ?", (handoff["worker_run_id"],)).fetchone()
+        return bool(previous and previous["status"] == "failed" and previous["parent_run_id"] == handoff["run_id"]
+                    and previous["input_tokens"] is None and previous["output_tokens"] is None
+                    and previous["summary"] is None)
 
     def _prepare_code_in_db(self, db, run, issue, changed=False):
         existing = db.execute("SELECT * FROM code_handoffs WHERE run_id = ?", (run["id"],)).fetchone()
@@ -657,8 +680,14 @@ class Workday:
             run = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
             if run and run["run_kind"] == "implementation":
                 code_status = ((result or {}).get("implementation_status") or "blocked") if fields.get("status") == "complete" else "failed"
-                db.execute("UPDATE code_handoffs SET status = ?, updated_at = ? WHERE worker_run_id = ?",
-                           (code_status, timestamp(), run_id))
+                next_action = {
+                    "patch_ready": "Review the child run's patch and tests before any PR action.",
+                    "blocked": "Review the blocked child run and answer any specific request in Needs you.",
+                    "no_change": "Review the child run's no-change conclusion.",
+                    "failed": "Inspect the failed child run. One guarded retry is available only without changes or reported usage.",
+                }.get(code_status, "Review the child run before continuing.")
+                db.execute("UPDATE code_handoffs SET status = ?, next_action = ?, updated_at = ? WHERE worker_run_id = ?",
+                           (code_status, next_action, timestamp(), run_id))
                 if not result or result.get("next_owner") != "user" or not (result.get("question") or "").strip():
                     return
             if fields.get("status") == "complete" and self._is_qa_step(result):
@@ -842,11 +871,13 @@ class Workday:
             handoff = db.execute("SELECT * FROM code_handoffs WHERE run_id = ?", (parent_run_id,)).fetchone()
             if not parent or parent["status"] != "complete" or parent["issue_url"] != issue["url"] or not handoff:
                 raise ValueError("Choose a completed implementation preflight for this issue")
-            if handoff["worker_run_id"] or handoff["status"] != "ready":
+            retry = self._code_retryable(db, handoff)
+            if not retry and (handoff["worker_run_id"] or handoff["status"] != "ready"):
                 raise ValueError("This implementation preflight is not ready for a new worker")
             if handoff["snapshot_digest"] != digest:
                 raise ValueError("The issue changed since preflight; refresh its investigation before continuing")
-            if db.execute("SELECT 1 FROM runs WHERE parent_run_id = ?", (parent_run_id,)).fetchone():
+            previous_id = handoff["worker_run_id"] if retry else None
+            if not retry and db.execute("SELECT 1 FROM runs WHERE parent_run_id = ?", (parent_run_id,)).fetchone():
                 raise ValueError("A follow-up already exists for this run")
             if db.execute("SELECT 1 FROM runs WHERE status = 'running' LIMIT 1").fetchone():
                 raise ValueError("Another Workday run is active")
@@ -859,6 +890,18 @@ class Workday:
             source = (root / handoff["source_checkout"]).resolve()
             if source.parent != root or not (source / ".git").exists():
                 raise ValueError("The selected source checkout is unavailable; no worker started")
+            if retry:
+                previous = db.execute("SELECT worktree_path FROM runs WHERE id = ?", (previous_id,)).fetchone()
+                old_worktree = Path(previous["worktree_path"] or "")
+                if not old_worktree.is_dir():
+                    raise ValueError("The failed worker checkout is unavailable; inspect it before retrying")
+                try:
+                    changed = subprocess.run([git, "-C", str(old_worktree), "status", "--porcelain"],
+                                             check=True, capture_output=True, text=True, timeout=10).stdout
+                except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                    raise ValueError("Could not inspect the failed worker checkout; no retry started") from error
+                if changed.strip():
+                    raise ValueError("The failed worker left local changes; review them before retrying")
             run_id = str(uuid.uuid4())
             worktree = self.state_dir / "worktrees" / source.name / run_id
             worktree.parent.mkdir(parents=True, exist_ok=True)
@@ -879,9 +922,10 @@ class Workday:
                        VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, 'implementation', ?, ?)""",
                        (run_id, issue["url"], issue["title"][:500], issue["column"], timestamp(), model,
                         budget["run_reservation"], source.name, json.dumps(rates), digest,
-                        parent_run_id, str(worktree), base_sha))
-            db.execute("UPDATE code_handoffs SET status = 'running', worker_run_id = ?, updated_at = ? WHERE run_id = ?",
-                       (run_id, timestamp(), parent_run_id))
+                        previous_id or parent_run_id, str(worktree), base_sha))
+            db.execute("""UPDATE code_handoffs SET status = 'running', worker_run_id = ?,
+                          next_action = 'Worker active in an isolated worktree; inspect the child run for progress.', updated_at = ?
+                          WHERE run_id = ?""", (run_id, timestamp(), parent_run_id))
         self._activity(run_id, f"Started isolated implementation worker in {source.name} at {base_sha[:12]}")
         threading.Thread(target=self._run, args=(run_id, issue, codex, worktree, model),
                          kwargs={"implementation": True}, daemon=True).start()
@@ -1107,8 +1151,9 @@ class Workday:
         )
         if implementation:
             with self._connect() as db:
-                saved = db.execute("SELECT base_sha, parent_run_id FROM runs WHERE id = ?", (run_id,)).fetchone()
-                parent = db.execute("SELECT * FROM runs WHERE id = ?", (saved["parent_run_id"],)).fetchone()
+                saved = db.execute("SELECT base_sha FROM runs WHERE id = ?", (run_id,)).fetchone()
+                handoff = db.execute("SELECT run_id FROM code_handoffs WHERE worker_run_id = ?", (run_id,)).fetchone()
+                parent = db.execute("SELECT * FROM runs WHERE id = ?", (handoff["run_id"],)).fetchone()
                 prior_result = self._view_run(db, parent)["result"] or {}
             task = (
                 f"Prepare a focused patch for {issue['url']} in this isolated worktree. "
@@ -1196,7 +1241,7 @@ class Workday:
         trace_dir = self.state_dir / "workday-traces"
         trace_dir.mkdir(parents=True, exist_ok=True)
         schema_path = trace_dir / f"{run_id}.schema.json"
-        schema_path.write_text(json.dumps(RESULT_SCHEMA))
+        schema_path.write_text(json.dumps(IMPLEMENTATION_RESULT_SCHEMA if implementation else RESULT_SCHEMA))
         command = [codex, "-a", "never", "exec", "--json", "--output-schema", str(schema_path), "--sandbox", "workspace-write" if implementation else "read-only", "-c", "model_reasoning_effort=low", "-m", model, "-C", str(root), "-"]
         if implementation:
             command[4:4] = ["--ignore-user-config", "--web-search", "disabled", "--no-subagents"]
@@ -1280,7 +1325,9 @@ class Workday:
             self._update(run_id, status="failed", ended_at=timestamp(), error=str(error)[:500])
             if implementation:
                 with self._connect() as db:
-                    db.execute("UPDATE code_handoffs SET status = 'failed', updated_at = ? WHERE worker_run_id = ?", (timestamp(), run_id))
+                    db.execute("""UPDATE code_handoffs SET status = 'failed',
+                                  next_action = 'Inspect the failed child run before retrying.', updated_at = ?
+                                  WHERE worker_run_id = ?""", (timestamp(), run_id))
             self._activity(run_id, "Could not start Codex")
 
     @staticmethod
