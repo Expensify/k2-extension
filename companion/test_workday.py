@@ -52,6 +52,41 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(self.workday.decisions()["attention_count"], 0)
         self.assertEqual(self.workday.next_issue(queue, True)["issue_url"], url)
 
+    def test_local_verification_pins_source_and_persists_without_dispatch(self):
+        repo = self.root / "Web-Expensify"
+        path = "_tests/integration/examples/SampleTest.php"
+        fixture = repo / path
+        fixture.parent.mkdir(parents=True)
+        fixture.write_text("<?php\nclass SampleTest {\n public function testOldCase() {}\n}\n")
+        def git(*args):
+            return subprocess.check_output(["git", "-C", str(repo), *args], stderr=subprocess.PIPE).decode().strip()
+        git("init", "-q")
+        git("add", ".")
+        git("-c", "user.email=a@example.com", "-c", "user.name=Test", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture")
+        sha = git("rev-parse", "HEAD")
+        fixture.write_text("<?php\nclass SampleTest {\n public function testNewCase() {}\n}\n")
+        git("-c", "user.email=a@example.com", "-c", "user.name=Test", "-c", "commit.gpgsign=false", "commit", "-qam", "updated")
+        url = "https://github.com/example/demo/issues/1"
+        issue = {"url": url, "title": "Flaky fixture", "body": "", "state": "Ready for triage", "column": "Daily"}
+        result = {"next_owner": "agent", "evidence_links": [f"https://github.com/Expensify/Web-Expensify/blob/{sha}/{path}#L2"]}
+        with self.workday._connect() as db:
+            db.execute("""INSERT INTO runs(id, issue_url,title,column_name,status,started_at,model,checkout_name,
+                       parent_run_id,result_json,snapshot_digest) VALUES ('child',?,'Fixture','Daily','complete',
+                       '2026-12-28','test-model','Web-Expensify','parent',?,?)""",
+                       (url,json.dumps(result),self.workday._snapshot_digest(issue)))
+        self.assertTrue(self.workday.issue(url)["runs"][0]["can_verify_local"])
+        report = self.workday.verify_local("child", issue)["local_verification"]
+        self.assertEqual(report["methods"], ["testOldCase"])
+        self.assertFalse(report["same_fixture_at_head"])
+        self.assertFalse(report["test_executed"])
+        self.assertEqual(Workday(self.root / "state").issue(url)["runs"][0]["local_verification"], report)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            self.workday.verify_local("child", {**issue, "body":"changed"})
+        self.workday.handoff(url, reason="Parked")
+        with self.assertRaisesRegex(ValueError, "parked"):
+            self.workday.verify_local("child", issue)
+        self.assertEqual(self.workday.issue(url)["total"], 1)
+
     def test_temporary_estimated_daily_ceiling_returns_to_75_on_january_first(self):
         with mock.patch("workday.local_day_key", return_value="2026-12-28"):
             self.assertEqual(daily_default_usd(), Decimal("150.00"))

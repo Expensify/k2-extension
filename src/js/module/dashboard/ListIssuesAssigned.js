@@ -628,13 +628,13 @@ class ListIssuesAssigned extends React.Component {
             });
     }
 
-    prepareWorkdayQA(run) {
+    prepareWorkdayQA(run, command = 'qa-prepare') {
         return this.getWorkdayIssueSnapshot(run.issue_url)
             .then(issue => {
                 if (!issue) {
                     throw new Error('The issue is no longer in your assigned Workday queue.');
                 }
-                return Todo.workdayRequest('qa-prepare', {run_id: run.id, issue});
+                return Todo.workdayRequest(command, {run_id: run.id, issue});
             })
             .then(response => {
                 if (!response.success) {
@@ -1269,6 +1269,7 @@ class ListIssuesAssigned extends React.Component {
                                 latestRun={workdayRun}
                                 onContinueSource={this.continueWorkdaySource}
                                 onRecheckComments={run => this.recheckWorkdayComments(run)}
+                                onVerifyLocal={run => this.prepareWorkdayQA(run, 'verify-local')}
                                 onPrepareQA={run => this.prepareWorkdayQA(run)}
                                 onPrepareCode={run => this.prepareWorkdayCode(run)}
                                 onStartCode={run => this.startWorkdayCode(run)}

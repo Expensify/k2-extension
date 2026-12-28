@@ -16,6 +16,7 @@ const propTypes = {
         summary: PropTypes.string,
         error: PropTypes.string,
         activity: PropTypes.arrayOf(PropTypes.object),
+        local_verification: PropTypes.object,
         qa_handoff: PropTypes.shape({
             status: PropTypes.string,
             required_integration: PropTypes.string,
@@ -151,6 +152,32 @@ function WorkdayResult({run, notes}) {
                 </div>
             ) : (
                 <p>{run.status === 'running' ? 'Work in progress' : 'No result saved'}</p>
+            )}
+            {run.local_verification && (
+                <section>
+                    <strong>Local verification</strong>
+                    <p>
+                        {run.local_verification.source_verified
+                            ? 'Fixture found at cited revision'
+                            : 'Fixture check incomplete'}{' '}
+                        · PHPUnit not run
+                    </p>
+                    <p>
+                        {run.local_verification.path} ·{' '}
+                        {run.local_verification.revision.slice(0, 12)}
+                    </p>
+                    {typeof run.local_verification.same_fixture_at_head === 'boolean' && (
+                        <p>
+                            {run.local_verification.same_fixture_at_head
+                                ? 'The committed fixture at local HEAD matches the cited version.'
+                                : 'The committed fixture at local HEAD differs from the cited version.'}
+                        </p>
+                    )}
+                    {run.local_verification.methods.length > 0 && (
+                        <p>Test methods: {run.local_verification.methods.join(', ')}</p>
+                    )}
+                    <p>{run.local_verification.next_action}</p>
+                </section>
             )}
             {run.qa_handoff && (
                 <div className="k2-workday-qa-handoff">

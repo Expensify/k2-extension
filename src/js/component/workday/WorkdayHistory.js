@@ -8,6 +8,7 @@ const propTypes = {
     renderHandoff: PropTypes.func.isRequired,
     onContinueSource: PropTypes.func.isRequired,
     onRecheckComments: PropTypes.func.isRequired,
+    onVerifyLocal: PropTypes.func.isRequired,
     onPrepareQA: PropTypes.func.isRequired,
     onPrepareCode: PropTypes.func.isRequired,
     onStartCode: PropTypes.func.isRequired,
@@ -460,6 +461,40 @@ class WorkdayHistory extends React.Component {
                             <div key={run.id} className="k2-workday-history-run">
                                 <small>{formatTime(run.started_at)}</small>
                                 <WorkdayResult run={run} notes={this.state.notes} />
+                                {run.can_verify_local && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        disabled={!!this.state.continuingRunID}
+                                        onClick={() => {
+                                            this.setState({
+                                                continuingRunID: run.id,
+                                                error: null,
+                                                continuationMessage: null,
+                                            });
+                                            this.props
+                                                .onVerifyLocal(run)
+                                                .then(() => {
+                                                    this.setState({
+                                                        continuationMessage:
+                                                            'Local verification saved.',
+                                                    });
+                                                    this.loadIssue(run.issue_url);
+                                                    this.loadHistory();
+                                                })
+                                                .catch(error =>
+                                                    this.setState({error: error.message}),
+                                                )
+                                                .finally(() =>
+                                                    this.setState({continuingRunID: null}),
+                                                );
+                                        }}
+                                    >
+                                        {this.state.continuingRunID === run.id
+                                            ? 'Checking local fixture…'
+                                            : 'Check local verification'}
+                                    </button>
+                                )}
                                 {run.can_prepare_qa && (
                                     <button
                                         type="button"

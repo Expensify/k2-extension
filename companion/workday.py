@@ -19,6 +19,12 @@ ISSUE_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/issues/\d+$", re.I)
 BUGBOT = re.compile(r"\[bugbot\]", re.I)
 QA_STEP = re.compile(r"\b(?:retest(?:er|ing)?|manual(?:ly)? test|qa test|browser test|pilot retester)\b", re.I)
 CODE_STEP = re.compile(r"^\s*(?:implement|fix|patch|modify (?:the )?code|add (?:a |an )?(?:guard|validation|test))\b", re.I)
+# Reviewed Web runner target policy. A newer policy needs a fresh capability check.
+WEB_TARGET_POLICY_SHA256 = "16f664042b4a8ae93725d94624ef48838f8a13e74c05f3f0cf06ecfaab2d9ac9"
+WEB_INTEGRATION_LINK = re.compile(
+    r"https://github\.com/Expensify/Web-Expensify/blob/([a-f0-9]{40})/"
+    r"(_tests/integration/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_]+Test\.php)(?:#L\d+(?:-L\d+)?)?$"
+)
 MAX_SECONDS = 600
 MAX_COMMANDS = 30
 HISTORY_PAGE_SIZE = 20
@@ -248,6 +254,9 @@ class Workday:
                 workspace_name TEXT NOT NULL, integration TEXT NOT NULL, status TEXT NOT NULL,
                 verified_at TEXT NOT NULL, source TEXT NOT NULL,
                 PRIMARY KEY (environment, account, workspace_id, integration)
+            )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS local_verifications (
+                run_id TEXT PRIMARY KEY, report_json TEXT NOT NULL
             )""")
             db.execute("""CREATE TABLE IF NOT EXISTS qa_handoffs (
                 run_id TEXT PRIMARY KEY, issue_url TEXT NOT NULL, required_integration TEXT NOT NULL,
@@ -510,6 +519,13 @@ class Workday:
                     run["qa_handoff"]["next_action"] = "Agent: search other local fixtures first; then recheck this staging connection if local QA is unavailable."
                 elif leads["local"]["status"] == "missing":
                     run["qa_handoff"]["next_action"] = "Agent: this local workspace lacks the integration. Search other local workspaces, then check staging."
+        report = db.execute("SELECT report_json FROM local_verifications WHERE run_id=?", (run["id"],)).fetchone()
+        run["local_verification"] = json.loads(report[0]) if report else None
+        run["can_verify_local"] = bool(self._verification_target(run) and
+                                       db.execute("SELECT id FROM runs WHERE issue_url=? ORDER BY rowid DESC LIMIT 1",
+                                                  (run["issue_url"],)).fetchone()[0] == run["id"] and
+                                       not db.execute("SELECT 1 FROM personal_handoffs WHERE issue_url=?",
+                                                      (run["issue_url"],)).fetchone())
         run["can_prepare_qa"] = bool(run["status"] == "complete" and not handoff and self._is_qa_step(run["result"]))
         code_handoff = db.execute("SELECT * FROM code_handoffs WHERE run_id = ?", (run["id"],)).fetchone()
         run["code_handoff"] = dict(code_handoff) if code_handoff else None
@@ -621,6 +637,76 @@ class Workday:
             raise ValueError("Invalid refreshed issue snapshot")
         relevant = [issue["url"], issue["title"], issue["body"], issue["state"], issue["column"]]
         return hashlib.sha256(json.dumps(relevant, ensure_ascii=False).encode()).hexdigest()
+
+    @staticmethod
+    def _verification_target(run):
+        result = run.get("result") or {}
+        if (run["status"] != "complete" or run["checkout_name"] != "Web-Expensify"
+                or not run["parent_run_id"] or result.get("next_owner") != "agent"):
+            return None
+        links = result.get("evidence_links") or []
+        targets = {match.groups() for link in links if isinstance(link, str)
+                   for match in [WEB_INTEGRATION_LINK.fullmatch(link)] if match}
+        return next(iter(targets)) if len(targets) == 1 else None
+
+    @staticmethod
+    def _check_local_fixture(root, sha, path):
+        repo = root / "Web-Expensify"
+        report = {"at": timestamp(), "revision": sha, "path": path, "methods": [],
+                  "test_executed": False, "source_verified": False}
+        def git(*args):
+            return subprocess.run(["git", "--no-replace-objects", "-C", str(repo), *args], capture_output=True,
+                                  timeout=4, check=True).stdout
+        try:
+            if repo.resolve().parent != root.resolve() or not (repo / ".git").exists():
+                raise ValueError("checkout unavailable")
+            spec = f"{sha}:{path}"
+            if not 0 < int(git("cat-file", "-s", spec)) <= 250000:
+                raise ValueError("fixture exceeds inspection limit")
+            source = git("cat-file", "blob", spec).decode("utf-8")
+            report["methods"] = list(dict.fromkeys(re.findall(
+                r"^\s*public\s+function\s+(test[A-Za-z0-9_]+)\s*\(", source, re.M)))[:30]
+            report["source_verified"] = True
+            report["checkout_head"] = git("rev-parse", "HEAD").decode().strip()
+            report["same_fixture_at_head"] = git("rev-parse", spec) == git("rev-parse", f"HEAD:{path}")
+        except (OSError, subprocess.SubprocessError, ValueError):
+            report["next_action"] = "Check local availability of the cited fixture and its revision before a runtime test."
+            return report
+        policy = root / "tools/dev-env/vm_mcp_web_target.py"
+        try:
+            known_policy = hashlib.sha256(policy.read_bytes()).hexdigest() == WEB_TARGET_POLICY_SHA256
+        except OSError:
+            known_policy = False
+        fixed_integration_files = {"_tests/integration/lib/Chronos/HoursPluginTest.php",
+                                   "_tests/integration/script/bwm/ProcessAgentZeroRequestTest.php"}
+        if known_policy and path not in fixed_integration_files:
+            report["next_action"] = "Local Web runner does not support this fixture. Use an approved integration runner that accepts this file."
+        else:
+            report["next_action"] = "Check the runner's current method and dataset support before submitting a local job."
+        return report
+
+    def verify_local(self, run_id, issue):
+        digest = self._snapshot_digest(issue)
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            run = db.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
+            if not run or run["issue_url"] != issue["url"]:
+                raise ValueError("Select a completed source inspection for this issue")
+            self._require_unparked(db, run["issue_url"])
+            if issue["state"] != "Ready for triage" or digest != run["snapshot_digest"]:
+                raise ValueError("Issue changed. Refresh its triage before checking the local fixture.")
+            latest = db.execute("SELECT id FROM runs WHERE issue_url=? ORDER BY rowid DESC LIMIT 1",
+                                (run["issue_url"],)).fetchone()
+            if latest[0] != run_id:
+                raise ValueError("Use the latest source inspection for this issue")
+            view = self._view_run(db, run)
+            target = self._verification_target(view)
+            if not target:
+                raise ValueError("No unique revision-pinned local integration fixture in this source inspection")
+            root = Path(os.environ.get("K2_WORKDAY_ROOT", Path.home() / "Expensidev"))
+            report = self._check_local_fixture(root, *target)
+            db.execute("INSERT OR REPLACE INTO local_verifications VALUES (?,?)", (run_id, json.dumps(report)))
+            return {"local_verification": report}
 
     @staticmethod
     def _is_qa_step(result):

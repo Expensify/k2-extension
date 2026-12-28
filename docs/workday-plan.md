@@ -162,4 +162,6 @@ For premium escalation, show what the default model already tried, the precise u
 
 **Example experiment:** if BugBot workers repeatedly fetch unchanged PR history, count the extra reads and tokens. Trial reusing the last snapshot, verify a new review comment is still detected, and compare usage on the next matching issues. Save the result even if the experiment fails. Shared skills, integrations, and approval rules change only after review.
 
-**Next session:** review how the four agent-owned results route into bounded follow-ups, then test one before increasing the dispatch cap.
+**Local verification pilot (v35).** Confirmed the #721475 source follow-up and original triage both appeared in history. For the latest agent-owned Web source inspection with one revision-pinned integration test link, K2 can now inspect the committed fixture locally, list declared test methods, compare it with local HEAD, and save runner availability beside the run. This operation uses Git objects, takes no VM lease, and makes no model call. The current Web runner excludes the notifications fixture for #721475. Its history must continue to show PHPUnit as unexecuted. A runtime reproduction requires a supported integration runner for that fixture.
+
+**Next live check:** open #721475's latest Web-Expensify history entry and click **Check local verification**. Confirm the fixture, methods, and execution blocker persist after reopening history. Keep expected fixture blockers agent-owned and continue eligible board work.
