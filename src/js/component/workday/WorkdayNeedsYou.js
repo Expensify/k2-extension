@@ -4,6 +4,7 @@ import PropTypes from 'prop-types';
 import * as Todo from '../../lib/actions/Todo';
 
 const propTypes = {
+    renderHandoff: PropTypes.func.isRequired,
     latestRun: PropTypes.shape({
         id: PropTypes.string,
         issue_url: PropTypes.string,
@@ -19,6 +20,7 @@ class WorkdayNeedsYou extends React.Component {
         super(props);
         this.state = {
             decisions: [],
+            reviews: [],
             attentionCount: null,
             guidance: {},
             dismissReasons: {},
@@ -49,6 +51,7 @@ class WorkdayNeedsYou extends React.Component {
             }
             this.setState({
                 decisions: response.decisions,
+                reviews: response.handoff_reviews || [],
                 attentionCount: Number.isInteger(response.attention_count)
                     ? response.attention_count
                     : null,
@@ -165,6 +168,7 @@ class WorkdayNeedsYou extends React.Component {
                         {decision.source === 'worker' ? 'Worker request' : 'Test request'}
                     </span>
                 </div>
+                {this.props.renderHandoff(decision.issue_url)}
                 <p>
                     <strong>Question:</strong> {decision.question}
                 </p>
@@ -420,6 +424,12 @@ class WorkdayNeedsYou extends React.Component {
                     </button>
                 )}
                 {!this.state.decisions.length && <p>No input requests yet.</p>}
+                {_.map(this.state.reviews, row => (
+                    <section key={row.url}>
+                        <strong>Review handoff</strong> <a href={row.url}>{row.title}</a>
+                        {this.props.renderHandoff(row.url)}
+                    </section>
+                ))}
                 <ul>{_.map(this.state.decisions, decision => this.renderDecision(decision))}</ul>
             </section>
         );

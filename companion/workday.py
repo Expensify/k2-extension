@@ -185,6 +185,13 @@ class Workday:
                 run_id TEXT NOT NULL, at TEXT NOT NULL, detail TEXT NOT NULL
             )""")
             db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            db.execute("""CREATE TABLE IF NOT EXISTS personal_handoffs (
+                issue_url TEXT PRIMARY KEY, owner TEXT NOT NULL, reason TEXT NOT NULL,
+                follow_up TEXT NOT NULL, revision TEXT NOT NULL, created_at TEXT NOT NULL
+            )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS board_checks (
+                day TEXT PRIMARY KEY, checked_at TEXT NOT NULL, rows_json TEXT NOT NULL
+            )""")
             columns = {row[1] for row in db.execute("PRAGMA table_info(runs)")}
             if "result_json" not in columns:
                 db.execute("ALTER TABLE runs ADD COLUMN result_json TEXT")
@@ -448,7 +455,7 @@ class Workday:
                 if run["ended_at"]:
                     elapsed_seconds += max(0, int((datetime.datetime.fromisoformat(run["ended_at"]) -
                                                    datetime.datetime.fromisoformat(run["started_at"])).total_seconds()))
-            pending_questions = db.execute("SELECT COUNT(*) FROM decisions WHERE status IN ('pending', 'stale', 'waiting_user')").fetchone()[0]
+            pending_questions = db.execute("SELECT COUNT(*) FROM decisions WHERE issue_url NOT IN (SELECT issue_url FROM personal_handoffs) AND status IN ('pending', 'stale', 'waiting_user')").fetchone()[0]
             questions_today = db.execute("SELECT COUNT(*) FROM decisions WHERE created_at >= ? AND source = 'worker'", (local_day_start(),)).fetchone()[0]
             qa_fixture_checks = db.execute("SELECT COUNT(*) FROM qa_handoffs WHERE created_at >= ? AND status = 'fixture_check'", (local_day_start(),)).fetchone()[0]
             blocked_code = db.execute("SELECT COUNT(*) FROM code_handoffs WHERE updated_at >= ? AND status = 'blocked'", (local_day_start(),)).fetchone()[0]
@@ -813,11 +820,13 @@ class Workday:
                 )
                 db.execute("INSERT INTO decision_events VALUES (?, ?, ?)",
                            (item["id"], now, "Snooze ended; input request is pending again"))
-            rows = db.execute("SELECT * FROM decisions ORDER BY rowid DESC LIMIT 30").fetchall()
+            rows = db.execute("SELECT * FROM decisions WHERE issue_url NOT IN (SELECT issue_url FROM personal_handoffs) ORDER BY rowid DESC LIMIT 30").fetchall()
             attention_count = db.execute(
-                "SELECT COUNT(*) FROM decisions WHERE status IN ('pending', 'stale', 'waiting_user')"
+                "SELECT COUNT(*) FROM decisions WHERE issue_url NOT IN (SELECT issue_url FROM personal_handoffs) AND status IN ('pending', 'stale', 'waiting_user')"
             ).fetchone()[0]
-            return {"decisions": [self._decision_view(db, row) for row in rows], "attention_count": attention_count}
+            decisions = [self._decision_view(db, row) for row in rows]
+        reviews = [row for row in self.coverage()["rows"] if row["disposition"] == "Review handoff"]
+        return {"decisions": decisions, "handoff_reviews": reviews, "attention_count": attention_count + len(reviews)}
 
     def create_demo_decision(self, run_id, issue):
         """Creates a local input handoff attached to an existing completed run; never starts a worker."""
@@ -927,6 +936,7 @@ class Workday:
             row = db.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()
             if not row:
                 raise ValueError("Decision not found")
+            self._require_unparked(db, row["issue_url"])
             if choice == "dismiss":
                 if row["status"] not in ("pending", "snoozed"):
                     raise ValueError("Only a pending or snoozed request can be dismissed")
@@ -1099,6 +1109,7 @@ class Workday:
             raise ValueError(f"No reviewed estimated price for {model}; Workday will not start a paid run")
         with self._lock, self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            self._require_unparked(db, issue["url"])
             parent = db.execute("SELECT * FROM runs WHERE id = ?", (parent_run_id,)).fetchone()
             handoff = db.execute("SELECT * FROM code_handoffs WHERE run_id = ?", (parent_run_id,)).fetchone()
             if not parent or parent["status"] != "complete" or parent["issue_url"] != issue["url"] or not handoff:
@@ -1183,6 +1194,7 @@ class Workday:
             raise ValueError(f"No reviewed estimated price for {model}; Workday will not start a paid run")
         with self._lock, self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            self._require_unparked(db, issue["url"])
             parent = db.execute("SELECT * FROM runs WHERE id = ?", (parent_run_id,)).fetchone()
             if not parent or parent["status"] != "complete" or parent["issue_url"] != issue["url"] or parent["parent_run_id"] or parent["checkout_name"] != "triage-workspace":
                 raise ValueError("Choose a completed issue-level triage run for this issue")
@@ -1248,6 +1260,7 @@ class Workday:
         root = self.state_dir / "triage-workspace"
         with self._lock, self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            self._require_unparked(db, issue["url"])
             parent = db.execute("SELECT * FROM runs WHERE id = ?", (parent_run_id,)).fetchone()
             if not parent or parent["status"] != "complete" or parent["issue_url"] != issue["url"]:
                 raise ValueError("Choose a completed investigation for this issue")
@@ -1304,7 +1317,93 @@ class Workday:
             (row["error"] or "").startswith("Paused by you")
         )}
 
-    def next_issue(self, queue, all_issue_types=False):
+    @staticmethod
+    def _waiting_urls(db):
+        return {r[0] for r in db.execute("""SELECT issue_url FROM personal_handoffs UNION
+            SELECT issue_url FROM decisions WHERE source = 'worker' AND status IN
+            ('pending','waiting_user','stale','snoozed')""")}
+
+    @staticmethod
+    def _require_unparked(db, url):
+        if db.execute("SELECT 1 FROM personal_handoffs WHERE issue_url=?", (url,)).fetchone():
+            raise ValueError("This issue is parked. Undo its handoff before continuing.")
+
+    def handoff(self, url, owner="", reason="", follow_up="", undo=False):
+        if not isinstance(url, str) or not ISSUE_URL.fullmatch(url) or type(undo) is not bool:
+            raise ValueError("Invalid handoff")
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if undo:
+                db.execute("DELETE FROM personal_handoffs WHERE issue_url=?", (url,))
+                return {"parked": False}
+            if not all(isinstance(t, str) for t in (owner, reason, follow_up)):
+                raise ValueError("Invalid handoff fields")
+            if not 1 <= len(reason.strip()) <= 500 or len(owner.strip()) > 80:
+                raise ValueError("Enter a reason (up to 500 characters) and an optional owner (up to 80)")
+            if follow_up and datetime.date.fromisoformat(follow_up).isoformat() != follow_up:
+                raise ValueError("Use YYYY-MM-DD for the follow-up date")
+            if db.execute("SELECT 1 FROM runs WHERE issue_url=? AND status='running'", (url,)).fetchone():
+                raise ValueError("Pause the active worker before parking this issue")
+            board = db.execute("SELECT rows_json FROM board_checks ORDER BY day DESC LIMIT 1").fetchone()
+            revision = next((r["revision"] for r in json.loads(board[0]) if r["url"] == url), "") if board else ""
+            db.execute("INSERT OR REPLACE INTO personal_handoffs VALUES (?,?,?,?,?,?)",
+                       (url, owner.strip(), reason.strip(), follow_up, revision, timestamp()))
+            return {"parked": True}
+
+    def coverage(self, queue=None):
+        day = local_day_key()
+        with self._connect() as db:
+            if queue is not None:
+                if not isinstance(queue, list) or len(queue) > 500:
+                    raise ValueError("Invalid Workday queue")
+                rows = {}
+                for issue in queue:
+                    if not isinstance(issue, dict) or not isinstance(issue.get("url"), str) or not ISSUE_URL.fullmatch(issue["url"]):
+                        raise ValueError("Invalid issue in coverage")
+                    if issue.get("column") not in ("Daily", "Weekly", "Monthly"):
+                        raise ValueError("Invalid priority column")
+                    if not all(isinstance(issue.get(k), str) and len(issue[k]) <= 500 for k in ("title","state")):
+                        raise ValueError("Invalid board fields")
+                    rows.setdefault(issue["url"], {k: issue[k] for k in ("url","title","column","state")})
+                    rows[issue["url"]]["revision"] = str(issue.get("updatedAt") or "")[:50]
+                db.execute("INSERT OR REPLACE INTO board_checks VALUES (?,?,?)",
+                           (day, timestamp(), json.dumps(list(rows.values()))))
+            board = db.execute("SELECT * FROM board_checks WHERE day=?", (day,)).fetchone()
+            rows = json.loads(board["rows_json"]) if board else []
+            handoffs = {r["issue_url"]: dict(r) for r in db.execute("SELECT * FROM personal_handoffs")}
+            latest = {r["issue_url"]: r["status"] for r in db.execute(
+                "SELECT issue_url,status FROM runs WHERE started_at>=? OR status='running' ORDER BY rowid", (local_day_start(),))}
+            waiting = self._waiting_urls(db)
+            paused = db.execute("SELECT value FROM settings WHERE key = 'paused'").fetchone()
+            tried = self._tried_today(db, bool(paused and paused[0] == "1"))
+            counts = {}
+            for row in rows:
+                url = row["url"]
+                h = handoffs.get(url)
+                status = latest.get(url)
+                if h:
+                    if not h["revision"] and row["revision"]:
+                        db.execute("UPDATE personal_handoffs SET revision=? WHERE issue_url=? AND revision=''",
+                                   (row["revision"], url))
+                    due = h["follow_up"] and h["follow_up"] <= day
+                    changed = h["revision"] and row["revision"] and row["revision"] != h["revision"]
+                    disposition = "Review handoff" if due or changed else "Parked"
+                elif status == "running":
+                    disposition = "Running"
+                elif row["state"] != "Ready for triage":
+                    disposition = row["state"]
+                elif url in waiting:
+                    disposition = "Waiting for input"
+                elif url in tried:
+                    disposition = "Triaged today" if status == "complete" else "Attempted today"
+                else:
+                    disposition = "Queued"
+                row["disposition"] = disposition
+                counts[disposition] = counts.get(disposition, 0) + 1
+            return {"day": day, "checked_at": board["checked_at"] if board else None,
+                    "rows": rows, "counts": counts, "handoffs": handoffs}
+
+    def next_issue(self, queue, all_issue_types=False, allow_empty=False):
         """Read-only selection for K2 to fetch only the next issue's comments."""
         if not isinstance(queue, list) or len(queue) > 500 or type(all_issue_types) is not bool:
             raise ValueError("Invalid Workday queue")
@@ -1312,9 +1411,11 @@ class Workday:
             if db.execute("SELECT 1 FROM runs WHERE status = 'running' LIMIT 1").fetchone():
                 return {"active": True, "issue_url": None}
             paused = db.execute("SELECT value FROM settings WHERE key = 'paused'").fetchone()
-            prior = self._tried_today(db, bool(paused and paused["value"] == "1"))
+            prior = self._tried_today(db, bool(paused and paused["value"] == "1")) | self._waiting_urls(db)
             issue = next((item for item in queue if self._eligible(item, all_issue_types) and item["url"] not in prior), None)
             if not issue:
+                if allow_empty is True:
+                    return {"active": False, "issue_url": None, "exhausted": True}
                 raise ValueError("No untried issue ready for triage in the queue")
             budget = self._budget(db)
             if not budget["can_start_usd"]:
@@ -1365,7 +1466,7 @@ class Workday:
                         raise ValueError("The completed Workday run changed before automatic follow-up; no worker started")
                 elif dispatch_state.get("active"):
                     raise ValueError("Workday is already dispatching; use Pause now before starting a new batch")
-                prior = self._tried_today(db, bool(paused and paused["value"] == "1"))
+                prior = self._tried_today(db, bool(paused and paused["value"] == "1")) | self._waiting_urls(db)
                 issue = next((item for item in queue if self._eligible(item, all_issue_types) and item["url"] not in prior), None)
                 if not issue:
                     raise ValueError("No untried issue ready for triage in the queue")
@@ -1428,6 +1529,8 @@ class Workday:
             "Return the final answer in the output schema. Name the issue_type in a few words, keep the headline "
             "under 20 words, and include at most three concrete findings with evidence links. Set next_owner to user "
             "and fill question only when you need a decision or missing fact from the user. "
+            "If a handoff would unblock work, suggest a contributor only when linked work verifies their handle "
+            "and relevant experience. Cite that work, explain why, and ask the user to decide. "
             "If coding or QA is the next step and the agent can prepare it, set next_owner to agent even though "
             "this read-only triage turn cannot do the work. Workday already owns agent QA: do not ask the user "
             "to choose a tester or run a retest. Ask for access only after checking available local and staging "

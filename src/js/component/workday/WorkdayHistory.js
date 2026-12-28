@@ -5,6 +5,7 @@ import * as Todo from '../../lib/actions/Todo';
 import WorkdayResult from './WorkdayResult';
 
 const propTypes = {
+    renderHandoff: PropTypes.func.isRequired,
     onContinueSource: PropTypes.func.isRequired,
     onRecheckComments: PropTypes.func.isRequired,
     onPrepareQA: PropTypes.func.isRequired,
@@ -402,6 +403,7 @@ class WorkdayHistory extends React.Component {
                                 {this.state.selectedURL}
                             </a>
                         </h4>
+                        {this.props.renderHandoff(this.state.selectedURL)}
                         <section className="k2-workday-issue-notes">
                             <h5>Local notes</h5>
                             <p>

@@ -32,6 +32,26 @@ class WorkdayTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
+    def test_handoff_survives_restart_and_gates_selection_and_start(self):
+        first, second = [{"url": f"https://github.com/example/app/issues/{i}", "title": "Retest",
+                          "column": "Daily", "state": "Ready for triage", "updatedAt": "v1"} for i in (1, 2)]
+        queue = [first, first, second]
+        url = first["url"]
+        self.assertEqual(self.workday.coverage(queue)["counts"], {"Queued": 2})
+        self.assertEqual(self.workday.next_issue(queue, True)["issue_url"], url)
+        self.workday.handoff(url, "Pilot tester", "Needs integration")
+        self.workday = Workday(self.root / "state")
+        self.assertEqual(self.workday.next_issue(queue, True)["issue_url"], second["url"])
+        with self.assertRaisesRegex(ValueError, "queue changed"):
+            self.workday.start(queue, all_issue_types=True, requested_issue_url=url)
+        self.assertEqual(self.workday.coverage()["counts"], {"Parked": 1, "Queued": 1})
+        first["updatedAt"] = "v2"
+        self.assertEqual(self.workday.coverage(queue)["rows"][0]["disposition"], "Review handoff")
+        self.assertEqual(self.workday.decisions()["attention_count"], 1)
+        self.workday.handoff(url, undo=True)
+        self.assertEqual(self.workday.decisions()["attention_count"], 0)
+        self.assertEqual(self.workday.next_issue(queue, True)["issue_url"], url)
+
     def test_temporary_estimated_daily_ceiling_returns_to_75_on_january_first(self):
         with mock.patch("workday.local_day_key", return_value="2026-12-28"):
             self.assertEqual(daily_default_usd(), Decimal("150.00"))

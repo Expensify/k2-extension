@@ -18,6 +18,7 @@ import extractQuotedTitleTerms from '../../lib/extractQuotedTitleTerms';
 import * as WorkdayPreview from '../../lib/workdayPreview';
 import workdayAutoDispatch from '../../lib/workdayAutoDispatch';
 import readWorkdayPriorities from '../../lib/workdayPriorities';
+import WorkdayCoverage, {Handoff} from '../../component/workday/WorkdayCoverage';
 import WorkdayHistory from '../../component/workday/WorkdayHistory';
 import WorkdayNeedsYou from '../../component/workday/WorkdayNeedsYou';
 import WorkdayResult from '../../component/workday/WorkdayResult';
@@ -97,6 +98,8 @@ class ListIssuesAssigned extends React.Component {
             showWorkdayHistory: false,
             showWorkdayNeedsYou: false,
             needsYouCount: null,
+            coverage: null,
+            handoffVersion: 0,
             workdayCheckedAt: null,
             workdayError: null,
             workdayStartError: null,
@@ -139,6 +142,7 @@ class ListIssuesAssigned extends React.Component {
     componentDidMount() {
         this.fetch();
         this.pollNeedsYouCount();
+        this.refreshCoverage().catch(() => {});
         this.pollWorkday();
         this.needsYouInterval = setInterval(this.pollNeedsYouCount, 30000);
         this.workdayInterval = setInterval(() => {
@@ -157,6 +161,7 @@ class ListIssuesAssigned extends React.Component {
             this.pollWorkday();
             if (this.state.showWorkdayPreview) {
                 this.pollWorkdayBudget();
+                this.refreshCoverage().catch(error => this.setState({workdayError: error.message}));
             }
         }, 5000);
         if (!this.props.pollInterval || this.interval) {
@@ -245,16 +250,24 @@ class ListIssuesAssigned extends React.Component {
         });
         this.pollWorkday();
         this.pollWorkdayBudget();
-        Issues.getAllAssigned(true).then(
-            issues => {
-                if (!issues) {
-                    this.setState({workdayError: 'Could not refresh assigned issues. Try again.'});
-                    return;
-                }
-                this.setState({workdayCheckedAt: new Date(), workdayError: null});
-            },
-            () => this.setState({workdayError: 'Could not refresh assigned issues. Try again.'}),
-        );
+        Promise.all([Issues.getAllAssigned(true), readWorkdayPriorities()])
+            .then(
+                async ([issues, priorities]) => {
+                    if (!issues) {
+                        this.setState({
+                            workdayError: 'Could not refresh assigned issues. Try again.',
+                        });
+                        return;
+                    }
+                    await this.refreshCoverage(
+                        this.coverageRows(this.buildWorkdayRows(issues, priorities)),
+                    );
+                    this.setState({workdayCheckedAt: new Date(), workdayError: null});
+                },
+                () =>
+                    this.setState({workdayError: 'Could not refresh assigned issues. Try again.'}),
+            )
+            .catch(error => this.setState({workdayError: error.message}));
     }
 
     buildWorkdayRows(issues, savedPriorities = null) {
@@ -310,6 +323,50 @@ class ListIssuesAssigned extends React.Component {
                 : null;
         });
     }
+
+    coverageRows(rows) {
+        return _.map(rows, ({issue, column, state}) => ({
+            url: issue.url,
+            title: issue.title,
+            column,
+            state,
+            updatedAt: issue.updatedAt,
+        }));
+    }
+
+    async refreshCoverage(queue) {
+        const id = (this.coverageRequestID || 0) + 1;
+        this.coverageRequestID = id;
+        const response = queue
+            ? await Todo.workdayRequest('coverage-save', {queue})
+            : await Todo.workdayRequest('coverage');
+        if (!response.success) {
+            throw new Error(response.error);
+        }
+        if (id === this.coverageRequestID) {
+            this.setState({coverage: response});
+        }
+    }
+
+    saveHandoff = async data => {
+        const response = await Todo.workdayRequest('handoff', data);
+        if (!response.success) {
+            throw new Error(response.error);
+        }
+        await this.refreshCoverage();
+        this.setState(previous => ({handoffVersion: previous.handoffVersion + 1}));
+        this.pollNeedsYouCount();
+    };
+
+    renderHandoff = url =>
+        this.state.coverage && (
+            <Handoff
+                key={url}
+                url={url}
+                saved={this.state.coverage.handoffs[url]}
+                save={this.saveHandoff}
+            />
+        );
 
     pollNeedsYouCount() {
         const requestID = ++this.needsYouRequestID;
@@ -410,11 +467,12 @@ class ListIssuesAssigned extends React.Component {
                 : 'Starting a durable four-issue Workday batch.',
         });
         Promise.all([Issues.getAllAssigned(true), readWorkdayPriorities()])
-            .then(([issues, savedPriorities]) => {
+            .then(async ([issues, savedPriorities]) => {
                 if (!issues) {
                     throw new Error('Could not refresh assigned issues. No worker started.');
                 }
                 const rows = this.buildWorkdayRows(issues, savedPriorities);
+                await this.refreshCoverage(this.coverageRows(rows));
                 const queue = _.map(rows, row => ({
                     url: row.issue.url,
                     title: row.issue.title,
@@ -423,38 +481,47 @@ class ListIssuesAssigned extends React.Component {
                     state: row.state,
                 }));
                 this.setState({workdayCheckedAt: new Date(), workdayStartStage: 'selecting'});
-                return Todo.workdayRequest('next', {queue, all_issue_types: true}).then(
-                    selection => {
-                        if (!selection.success) {
-                            throw new Error(selection.error);
-                        }
-                        if (selection.active) {
-                            return Todo.workdayRequest('status').then(status => ({
-                                ...status,
-                                alreadyActive: true,
-                            }));
-                        }
-                        this.setState({workdayStartStage: 'comments'});
-                        return API.getIssueCommentsForWorkday(selection.issue_url).then(
-                            comments => {
-                                const selectedQueue = _.map(queue, issue =>
-                                    issue.url === selection.issue_url
-                                        ? {...issue, comments}
-                                        : issue,
-                                );
-                                this.setState({workdayStartStage: 'starting'});
-                                return Todo.workdayRequest('start', {
-                                    repository: this.state.workdayRepository.trim() || null,
-                                    all_issue_types: true,
-                                    automatic_after_run_id: automaticAfterRunID,
-                                    dispatch: !automaticAfterRunID,
-                                    requested_issue_url: selection.issue_url,
-                                    queue: selectedQueue,
-                                });
-                            },
+                return Todo.workdayRequest('next', {
+                    queue,
+                    all_issue_types: true,
+                    allow_empty: true,
+                }).then(selection => {
+                    if (!selection.success) {
+                        throw new Error(selection.error);
+                    }
+                    if (selection.exhausted) {
+                        const reason = 'Board checked. No eligible issues remain today.';
+                        const status = automaticAfterRunID
+                            ? Todo.workdayRequest('dispatch-stop', {
+                                  dispatch_id: dispatchID,
+                                  expected_run_id: automaticAfterRunID,
+                                  reason,
+                              })
+                            : Todo.workdayRequest('status');
+                        return status.then(result => ({...result, queueMessage: reason}));
+                    }
+                    if (selection.active) {
+                        return Todo.workdayRequest('status').then(status => ({
+                            ...status,
+                            alreadyActive: true,
+                        }));
+                    }
+                    this.setState({workdayStartStage: 'comments'});
+                    return API.getIssueCommentsForWorkday(selection.issue_url).then(comments => {
+                        const selectedQueue = _.map(queue, issue =>
+                            issue.url === selection.issue_url ? {...issue, comments} : issue,
                         );
-                    },
-                );
+                        this.setState({workdayStartStage: 'starting'});
+                        return Todo.workdayRequest('start', {
+                            repository: this.state.workdayRepository.trim() || null,
+                            all_issue_types: true,
+                            automatic_after_run_id: automaticAfterRunID,
+                            dispatch: !automaticAfterRunID,
+                            requested_issue_url: selection.issue_url,
+                            queue: selectedQueue,
+                        });
+                    });
+                });
             })
             .then(response => {
                 if (!response.success) {
@@ -466,9 +533,10 @@ class ListIssuesAssigned extends React.Component {
                     workdayNeedsPermission: false,
                     workdayRepository: '',
                     workdayAutoMessage:
-                        response.dispatch && response.dispatch.active
+                        response.queueMessage ||
+                        (response.dispatch && response.dispatch.active
                             ? `Workday batch: ${response.dispatch.started} of ${response.dispatch.max_runs} issues started.`
-                            : 'Another Workday run is already active.',
+                            : 'Another Workday run is already active.'),
                 });
                 this.pollWorkdayBudget();
             })
@@ -795,8 +863,9 @@ class ListIssuesAssigned extends React.Component {
     }
 
     render() {
-        const workdayRows = this.buildWorkdayRows(this.props.issues);
-        const nextWorkdayIssue = _.find(workdayRows, row => row.actionable);
+        const nextWorkdayIssue =
+            this.state.coverage &&
+            _.find(this.state.coverage.rows, row => row.disposition === 'Queued');
         const unprioritizedCount = _.filter(
             this.props.issues || {},
             issue =>
@@ -1102,7 +1171,7 @@ class ListIssuesAssigned extends React.Component {
                                         the source needed for deeper work.
                                     </small>
                                     {nextWorkdayIssue && (
-                                        <small>{`Next eligible issue: ${nextWorkdayIssue.issue.title}`}</small>
+                                        <small>{`Next eligible issue: ${nextWorkdayIssue.title}`}</small>
                                     )}
                                 </div>
                                 <div className="k2-workday-controls">
@@ -1182,34 +1251,21 @@ class ListIssuesAssigned extends React.Component {
                                 )}
                                 <p>
                                     {nextWorkdayIssue
-                                        ? `First to triage: ${nextWorkdayIssue.issue.title}`
+                                        ? `First to triage: ${nextWorkdayIssue.title}`
                                         : 'No issue is ready for triage in these columns.'}
                                 </p>
                                 {unprioritizedCount > 0 && (
                                     <p>{`${unprioritizedCount} assigned issue${unprioritizedCount === 1 ? '' : 's'} need a priority column before joining this queue.`}</p>
                                 )}
-                                <ol className="k2-workday-preview-list">
-                                    {_.map(workdayRows, row => (
-                                        <li key={row.issue.url}>
-                                            <span className="k2-workday-preview-column">
-                                                {row.column}
-                                            </span>
-                                            <a
-                                                href={row.issue.url}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                            >
-                                                {row.issue.title}
-                                            </a>
-                                            <span>{row.state}</span>
-                                            <small>{row.next}</small>
-                                        </li>
-                                    ))}
-                                </ol>
+                                <WorkdayCoverage
+                                    coverage={this.state.coverage}
+                                    save={this.saveHandoff}
+                                />
                             </div>
                         )}
                         {this.state.showWorkdayHistory && (
                             <WorkdayHistory
+                                renderHandoff={this.renderHandoff}
                                 latestRun={workdayRun}
                                 onContinueSource={this.continueWorkdaySource}
                                 onRecheckComments={run => this.recheckWorkdayComments(run)}
@@ -1220,6 +1276,8 @@ class ListIssuesAssigned extends React.Component {
                         )}
                         {this.state.showWorkdayNeedsYou && (
                             <WorkdayNeedsYou
+                                key={this.state.handoffVersion}
+                                renderHandoff={this.renderHandoff}
                                 latestRun={workdayRun}
                                 getIssueSnapshot={this.getWorkdayIssueSnapshot}
                                 onCountChange={count => {

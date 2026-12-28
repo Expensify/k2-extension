@@ -385,6 +385,9 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
             const data = request.data || {};
             const paths = {
                 status: '/api/workday/status',
+                coverage: '/api/workday/coverage',
+                'coverage-save': '/api/workday/coverage',
+                handoff: '/api/workday/handoff',
                 budget: '/api/workday/budget',
                 'daily-review': '/api/workday/daily-review',
                 'approve-spend': '/api/workday/spend-approval',
@@ -428,6 +431,8 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     'code-start',
                     'decision-demo',
                     'decision-respond',
+                    'coverage-save',
+                    'handoff',
                     'note-add',
                     'note-share',
                 ].includes(request.command)

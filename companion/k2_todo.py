@@ -46,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 33
+VERSION = 34
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -568,6 +568,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.reply(403, {"error": "forbidden"})
         url = urlparse(self.path)
+        if url.path == "/api/workday/coverage":
+            return self.reply(200, get_workday().coverage())
         if url.path == "/api/workday/status":
             return self.reply(200, get_workday().status())
         if url.path == "/api/workday/budget":
@@ -603,6 +605,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed():
             return self.reply(403, {"error": "forbidden"})
+        if self.path in ("/api/workday/coverage", "/api/workday/handoff"):
+            try:
+                size = int(self.headers.get("Content-Length", 0))
+                if not 0 < size <= 2000000:
+                    raise ValueError("Invalid request size")
+                body = json.loads(self.rfile.read(size))
+                if self.path.endswith("/coverage"):
+                    return self.reply(200, get_workday().coverage(body["queue"]))
+                return self.reply(200, get_workday().handoff(body["issue_url"], body.get("owner", ""),
+                                  body.get("reason", ""), body.get("follow_up", ""), body.get("undo", False)))
+            except (KeyError, TypeError, ValueError) as error:
+                return self.reply(400, {"error": str(error)})
         if self.path == "/api/workday/notes":
             try:
                 length = int(self.headers.get("Content-Length", 0))
@@ -651,7 +665,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/workday/next":
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-                return self.reply(200, get_workday().next_issue(body["queue"], body.get("all_issue_types", False)))
+                return self.reply(200, get_workday().next_issue(body["queue"], body.get("all_issue_types", False), body.get("allow_empty", False)))
             except (KeyError, ValueError, TypeError) as error:
                 return self.reply(400, {"error": str(error)})
         if self.path == "/api/workday/continue-source":

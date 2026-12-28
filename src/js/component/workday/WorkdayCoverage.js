@@ -1,0 +1,121 @@
+import _ from 'underscore';
+import React, {useState} from 'react';
+
+function Handoff({url, saved, save}) {
+    const [open, setOpen] = useState(false);
+    const [owner, setOwner] = useState('');
+    const [reason, setReason] = useState('');
+    const [date, setDate] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    async function submit(undo) {
+        setBusy(true);
+        setError('');
+        try {
+            await save({issue_url: url, owner, reason, follow_up: date, undo});
+            setOpen(false);
+        } catch (e) {
+            setError(e.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+    return (
+        <div>
+            {saved ? (
+                <>
+                    <span>
+                        {saved.owner || 'Parked'} · {saved.reason}{' '}
+                        {saved.follow_up && `· Follow up ${saved.follow_up}`}
+                    </span>{' '}
+                    <button type="button" disabled={busy} onClick={() => submit(true)}>
+                        Undo handoff
+                    </button>
+                </>
+            ) : (
+                <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+                    Someone else is handling this
+                </button>
+            )}
+            {open && !saved && (
+                <form
+                    onSubmit={event => {
+                        event.preventDefault();
+                        submit(false);
+                    }}
+                >
+                    <label>
+                        Owner (optional){' '}
+                        <input
+                            maxLength={80}
+                            value={owner}
+                            onChange={e => setOwner(e.target.value)}
+                        />
+                    </label>{' '}
+                    <label>
+                        Reason{' '}
+                        <input
+                            required
+                            maxLength={500}
+                            value={reason}
+                            onChange={e => setReason(e.target.value)}
+                        />
+                    </label>{' '}
+                    <label>
+                        Follow-up date{' '}
+                        <input type="date" value={date} onChange={e => setDate(e.target.value)} />
+                    </label>{' '}
+                    <button disabled={busy || !reason.trim()} type="submit">
+                        Park in my Workday queue
+                    </button>
+                </form>
+            )}
+            {error && <p role="alert">{error}</p>}
+        </div>
+    );
+}
+
+export default function WorkdayCoverage({coverage, save}) {
+    const [filter, setFilter] = useState('');
+    if (!coverage || !coverage.checked_at) {
+        return <p>Waiting for a fresh board check.</p>;
+    }
+    const {rows, counts, handoffs} = coverage;
+    const activeFilter = counts[filter] ? filter : '';
+    return (
+        <section>
+            <h4>Board coverage</h4>
+            <p>
+                {rows.length} issues checked · {new Date(coverage.checked_at).toLocaleString()}
+            </p>
+            <p>{_.map(counts, (count, state) => `${state} (${count})`).join(' · ')}</p>
+            <label>
+                Show{' '}
+                <select value={activeFilter} onChange={e => setFilter(e.target.value)}>
+                    <option value="">All issues</option>
+                    {_.map(_.keys(counts), state => (
+                        <option key={state}>{state}</option>
+                    ))}
+                </select>
+            </label>
+            <ol>
+                {_.map(
+                    _.filter(rows, row => !activeFilter || row.disposition === activeFilter),
+                    row => (
+                        <li key={row.url}>
+                            <strong>{row.column}</strong>{' '}
+                            <a href={row.url} target="_blank" rel="noreferrer">
+                                {row.title}
+                            </a>
+                            {' — '}
+                            {row.disposition}
+                            <Handoff url={row.url} saved={handoffs[row.url]} save={save} />
+                        </li>
+                    ),
+                )}
+            </ol>
+        </section>
+    );
+}
+
+export {Handoff};
