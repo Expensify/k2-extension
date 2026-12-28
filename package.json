@@ -67,6 +67,7 @@
     "oxfmt": {
       "tinypool": "2.1.2"
     },
+    "parse5": "^8.1.1",
     "react-native-onyx": {
       "lodash.pick": "npm:lodash@^4.18.1"
     },
