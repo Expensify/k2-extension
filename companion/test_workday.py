@@ -732,6 +732,23 @@ class WorkdayTest(unittest.TestCase):
         self.workday.prepare_qa("pilot-retest-access", issue)
         self.assertEqual(self.workday.decisions()["attention_count"], 0)
 
+    def test_new_qa_handoff_keeps_known_integration_from_same_issue(self):
+        issue = {"url": "https://github.com/Expensify/App/issues/110457", "title": "Vendor duplication",
+                 "body": "Selected vendor disappears when duplicating", "column": "Daily", "state": "Ready for triage"}
+        earlier = {"headline": "DualEntry retest needed", "next_step": "Retest the DualEntry duplication scenario",
+                   "next_owner": "agent", "question": ""}
+        latest = {"headline": "Fixture check needed", "next_step": "Have the pilot retester verify duplication",
+                  "next_owner": "user", "question": "Can you provide staging access?"}
+        for run_id, result in (("earlier-qa", earlier), ("latest-qa", latest)):
+            with self.workday._connect() as db:
+                db.execute("INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model) "
+                           "VALUES (?, ?, 'Vendor duplication', 'Daily', 'running', '2026-12-28', 'test-model')",
+                           (run_id, issue["url"]))
+            self.workday._finish_run(run_id, {"status": "complete", "result_json": json.dumps(result)}, issue, result)
+        runs = self.workday.issue(issue["url"])["runs"]
+        self.assertEqual(runs[0]["qa_handoff"]["required_integration"], "DualEntry")
+        self.assertEqual(runs[1]["qa_handoff"]["required_integration"], "DualEntry")
+
     def test_verified_fixture_memory_and_saved_run_qa_handoff(self):
         issue = {"url": "https://github.com/Expensify/App/issues/110457", "title": "Vendor duplication", "body": "DualEntry scenario", "column": "Daily", "state": "Ready for triage"}
         result = {"outcome": "needs_user", "issue_type": "Vendor duplication", "headline": "Retest needed", "findings": [],

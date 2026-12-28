@@ -740,6 +740,12 @@ class Workday:
         if existing:
             return dict(existing)
         integration = self._qa_integration(issue, result)
+        if integration == "Unspecified":
+            previous = db.execute("""SELECT required_integration FROM qa_handoffs
+                                     WHERE issue_url = ? AND required_integration != 'Unspecified'
+                                     ORDER BY rowid DESC LIMIT 1""", (run["issue_url"],)).fetchone()
+            if previous:
+                integration = previous["required_integration"]
         cutoff = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=7)).isoformat(timespec="seconds")
         fixture = db.execute("""SELECT * FROM qa_fixtures WHERE environment = 'local' AND integration = ?
                                 AND status = 'available' AND verified_at >= ? ORDER BY verified_at DESC LIMIT 1""",

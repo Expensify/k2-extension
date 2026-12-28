@@ -151,6 +151,8 @@ Version 33 routes a pilot retester's workspace duplication check to agent QA pre
 triage result prematurely asks for staging access. A local source checkout does not establish which QA
 workspaces or integrations exist. For an already saved result, **Prepare agent QA preflight** refreshes the
 issue and dismisses its pending worker request without starting another Codex run or performing browser QA.
+When a later result omits the integration name, its QA preflight reuses the latest named integration from a
+prior handoff for the same issue. It does not infer integration availability from a source checkout.
 
 Version 21 adds a no-cost **agent QA preflight** record for completed results whose next step explicitly says to retest or run browser QA. Future qualifying results create the record automatically instead of making a user-owned test request. For an older saved result, open it in **Workday history** and click **Prepare agent QA preflight**. K2 refreshes the assigned issue, stores the required integration and a local fixture lookup, and removes a pending request from **Needs you** for that run. The preflight appears in the run's history, including whether the issue changed. **QA fixture memory** in history lists verified account and workspace metadata with the source and check time; it contains no credentials. A stored fixture is at most a lead and must be rechecked before live testing. This slice does not start a QA worker, interact with a browser, or consume model tokens. The next slice will execute the agent-owned QA task.
 
