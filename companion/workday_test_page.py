@@ -1,4 +1,5 @@
 """Run from the K2 checkout: python3 companion/workday_test_page.py"""
+import json
 import os
 import subprocess
 import tempfile
@@ -16,6 +17,9 @@ QUEUE = [{"url": f"https://github.com/example/demo/issues/{i}", "title": title, 
              ("Retest a vendor workflow", "Daily", "Ready for triage"),
              ("Wait for another owner", "Daily", "Owned by someone else"),
              ("Review the export format", "Weekly", "Ready for triage"),
+             ("Check export timestamps", "Weekly", "Ready for triage"),
+             ("Inspect a retry", "Weekly", "Ready for triage"),
+             ("Compare receipt totals", "Monthly", "Ready for triage"),
              ("Wait for integration access", "Monthly", "On hold")], 1)]
 
 
@@ -61,7 +65,14 @@ class TestPage(k2_todo.Handler):
             return self.reply(403, {"error": "Use the local test page"})
         if self.path == "/api/workday/simulate":
             try:
-                return self.reply(200, k2_todo.get_workday().start(QUEUE, all_issue_types=True, dispatch=True))
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 256:
+                    raise ValueError("Invalid simulated batch request")
+                options = json.loads(self.rfile.read(size))
+                if not isinstance(options, dict):
+                    raise ValueError("Invalid simulated batch options")
+                return self.reply(200, k2_todo.get_workday().start(QUEUE, all_issue_types=True, dispatch=True,
+                                      dispatch_scope=options.get("dispatch_scope", "four")))
             except ValueError as error:
                 return self.reply(400, {"error": str(error)})
         if self.path in {"/api/workday/" + x for x in ("handoff","pause-now","notes","notes/share")}:

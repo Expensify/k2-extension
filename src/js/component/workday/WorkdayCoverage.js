@@ -109,6 +109,12 @@ export default function WorkdayCoverage({coverage, save}) {
                             </a>
                             {' — '}
                             {row.disposition}
+                            {row.blocker && (
+                                <small>
+                                    {' · '}
+                                    {row.blocker}
+                                </small>
+                            )}
                             <Handoff url={row.url} saved={handoffs[row.url]} save={save} />
                         </li>
                     ),
@@ -118,4 +124,20 @@ export default function WorkdayCoverage({coverage, save}) {
     );
 }
 
-export {Handoff};
+function WorkdayRunLimit({value, onChange, disabled}) {
+    return (
+        <label>
+            Run limit{' '}
+            <select
+                value={value}
+                disabled={disabled}
+                onChange={event => onChange(event.target.value)}
+            >
+                <option value="four">Up to four issues</option>
+                <option value="ready">All currently queued issues</option>
+            </select>
+        </label>
+    );
+}
+
+export {Handoff, WorkdayRunLimit};

@@ -1,7 +1,7 @@
 import _ from 'underscore';
 import React, {useCallback, useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import WorkdayCoverage from './component/workday/WorkdayCoverage';
+import WorkdayCoverage, {WorkdayRunLimit} from './component/workday/WorkdayCoverage';
 
 async function request(action, data) {
     const response = await fetch(`/api/workday/${action}`, {
@@ -76,6 +76,7 @@ function TestNotes({url}) {
 }
 
 function TestPage() {
+    const [scope, setScope] = useState('four');
     const [coverage, setCoverage] = useState(null);
     const [status, setStatus] = useState('');
     const [count, setCount] = useState(0);
@@ -108,7 +109,11 @@ function TestPage() {
         <main>
             <h1>Workday test board</h1>
             <p>Sample issues · simulated worker · temporary history</p>
-            <button type="button" onClick={() => perform(() => request('simulate', {}))}>
+            <WorkdayRunLimit value={scope} onChange={setScope} disabled={status === 'running'} />
+            <button
+                type="button"
+                onClick={() => perform(() => request('simulate', {dispatch_scope: scope}))}
+            >
                 Start simulated worker
             </button>{' '}
             <button type="button" onClick={() => perform(() => request('pause-now', {}))}>

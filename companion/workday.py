@@ -20,6 +20,7 @@ BUGBOT = re.compile(r"\[bugbot\]", re.I)
 QA_STEP = re.compile(r"\b(?:retest(?:er|ing)?|manual(?:ly)? test|qa test|browser test|pilot retester)\b", re.I)
 CODE_STEP = re.compile(r"^\s*(?:implement|fix|patch|modify (?:the )?code|add (?:a |an )?(?:guard|validation|test))\b", re.I)
 # Reviewed Web runner target policy. A newer policy needs a fresh capability check.
+UNSUPPORTED_WEB_FIXTURE = "Local Web runner does not support this fixture. Use an approved integration runner that accepts this file."
 WEB_TARGET_POLICY_SHA256 = "16f664042b4a8ae93725d94624ef48838f8a13e74c05f3f0cf06ecfaab2d9ac9"
 WEB_INTEGRATION_LINK = re.compile(
     r"https://github\.com/Expensify/Web-Expensify/blob/([a-f0-9]{40})/"
@@ -672,18 +673,22 @@ class Workday:
         except (OSError, subprocess.SubprocessError, ValueError):
             report["next_action"] = "Check local availability of the cited fixture and its revision before a runtime test."
             return report
-        policy = root / "tools/dev-env/vm_mcp_web_target.py"
-        try:
-            known_policy = hashlib.sha256(policy.read_bytes()).hexdigest() == WEB_TARGET_POLICY_SHA256
-        except OSError:
-            known_policy = False
         fixed_integration_files = {"_tests/integration/lib/Chronos/HoursPluginTest.php",
                                    "_tests/integration/script/bwm/ProcessAgentZeroRequestTest.php"}
-        if known_policy and path not in fixed_integration_files:
-            report["next_action"] = "Local Web runner does not support this fixture. Use an approved integration runner that accepts this file."
+        if Workday._known_web_target_policy(root) and path not in fixed_integration_files:
+            report["runner_unsupported"] = True
+            report["next_action"] = UNSUPPORTED_WEB_FIXTURE
         else:
             report["next_action"] = "Check the runner's current method and dataset support before submitting a local job."
         return report
+
+    @staticmethod
+    def _known_web_target_policy(root):
+        try:
+            policy = root / "tools/dev-env/vm_mcp_web_target.py"
+            return hashlib.sha256(policy.read_bytes()).hexdigest() == WEB_TARGET_POLICY_SHA256
+        except OSError:
+            return False
 
     def verify_local(self, run_id, issue):
         digest = self._snapshot_digest(issue)
@@ -1409,6 +1414,41 @@ class Workday:
             SELECT issue_url FROM decisions WHERE source = 'worker' AND status IN
             ('pending','waiting_user','stale','snoozed')""")}
 
+    def _runner_blockers(self, db, queue):
+        revisions = {item["url"]: item.get("updatedAt") or item.get("revision") for item in queue
+                     if isinstance(item, dict) and isinstance(item.get("url"), str)}
+        reports = db.execute("""SELECT r.issue_url, v.report_json FROM local_verifications v
+            JOIN runs r ON r.id=v.run_id WHERE r.rowid=(
+                SELECT MAX(latest.rowid) FROM runs latest WHERE latest.issue_url=r.issue_url)""")
+        blocked = {}
+        for url, raw in reports:
+            report = json.loads(raw)
+            reason = report.get("next_action", "")
+            if (not revisions.get(url) or not report.get("source_verified") or report.get("test_executed")
+                    or not (report.get("runner_unsupported") or reason == UNSUPPORTED_WEB_FIXTURE)):
+                continue
+            try:
+                updated = datetime.datetime.fromisoformat(revisions[url].replace("Z", "+00:00"))
+                checked = datetime.datetime.fromisoformat(report["at"])
+                age = datetime.datetime.now(datetime.timezone.utc) - checked
+                if updated > checked or age >= datetime.timedelta(days=7):
+                    continue
+            except (KeyError, AttributeError, TypeError, ValueError):
+                continue
+            if db.execute("""SELECT 1 FROM issue_notes WHERE issue_url=? AND shared_with_workers=1
+                             AND shared_at>=? LIMIT 1""", (url, report["at"])).fetchone():
+                continue
+            blocked[url] = reason
+        if blocked and not self._known_web_target_policy(Path(os.environ.get("K2_WORKDAY_ROOT", Path.home() / "Expensidev"))):
+            return {}
+        return blocked
+
+    def _ready_items(self, db, queue, all_types, retry_paused, dispatch):
+        skip = self._tried_today(db, retry_paused) | self._waiting_urls(db) | self._runner_blockers(db, queue).keys()
+        members = set(dispatch["initial_urls"]) if dispatch.get("active") and "initial_urls" in dispatch else None
+        return [item for item in queue if self._eligible(item, all_types) and item["url"] not in skip
+                and (members is None or item["url"] in members)]
+
     @staticmethod
     def _require_unparked(db, url):
         if db.execute("SELECT 1 FROM personal_handoffs WHERE issue_url=?", (url,)).fetchone():
@@ -1462,6 +1502,9 @@ class Workday:
             waiting = self._waiting_urls(db)
             paused = db.execute("SELECT value FROM settings WHERE key = 'paused'").fetchone()
             tried = self._tried_today(db, bool(paused and paused[0] == "1"))
+            blockers = self._runner_blockers(db, rows)
+            dispatch = self._dispatch_state(db)
+            members = set(dispatch["initial_urls"]) if dispatch.get("active") and "initial_urls" in dispatch else None
             counts = {}
             for row in rows:
                 url = row["url"]
@@ -1480,10 +1523,13 @@ class Workday:
                     disposition = row["state"]
                 elif url in waiting:
                     disposition = "Waiting for input"
+                elif url in blockers:
+                    disposition = "Waiting for test runner"
+                    row["blocker"] = blockers[url]
                 elif url in tried:
                     disposition = "Triaged today" if status == "complete" else "Attempted today"
                 else:
-                    disposition = "Queued"
+                    disposition = "Queued for next batch" if members is not None and url not in members else "Queued"
                 row["disposition"] = disposition
                 counts[disposition] = counts.get(disposition, 0) + 1
             return {"day": day, "checked_at": board["checked_at"] if board else None,
@@ -1497,8 +1543,8 @@ class Workday:
             if db.execute("SELECT 1 FROM runs WHERE status = 'running' LIMIT 1").fetchone():
                 return {"active": True, "issue_url": None}
             paused = db.execute("SELECT value FROM settings WHERE key = 'paused'").fetchone()
-            prior = self._tried_today(db, bool(paused and paused["value"] == "1")) | self._waiting_urls(db)
-            issue = next((item for item in queue if self._eligible(item, all_issue_types) and item["url"] not in prior), None)
+            ready = self._ready_items(db, queue, all_issue_types, bool(paused and paused["value"] == "1"), self._dispatch_state(db))
+            issue = next(iter(ready), None)
             if not issue:
                 if allow_empty is True:
                     return {"active": False, "issue_url": None, "exhausted": True}
@@ -1509,7 +1555,7 @@ class Workday:
             return {"active": False, "issue_url": issue["url"]}
 
     def start(self, queue, repository=None, all_issue_types=False, requested_issue_url=None,
-              automatic_after_run_id=None, dispatch=False):
+              automatic_after_run_id=None, dispatch=False, dispatch_scope="four"):
         if not isinstance(queue, list) or len(queue) > 500:
             raise ValueError("queue must be a list of at most 500 issues")
         if type(all_issue_types) is not bool:
@@ -1518,6 +1564,8 @@ class Workday:
             raise ValueError("Invalid selected Workday issue URL")
         if automatic_after_run_id is not None and (not isinstance(automatic_after_run_id, str) or len(automatic_after_run_id) > 100):
             raise ValueError("Invalid Workday follow-up run ID")
+        if dispatch_scope not in ("four", "ready") or (dispatch_scope == "ready" and not dispatch):
+            raise ValueError("Choose a valid initial Workday batch scope")
         if type(dispatch) is not bool:
             raise ValueError("dispatch must be a boolean")
         if dispatch and automatic_after_run_id is not None:
@@ -1552,8 +1600,8 @@ class Workday:
                         raise ValueError("The completed Workday run changed before automatic follow-up; no worker started")
                 elif dispatch_state.get("active"):
                     raise ValueError("Workday is already dispatching; use Pause now before starting a new batch")
-                prior = self._tried_today(db, bool(paused and paused["value"] == "1")) | self._waiting_urls(db)
-                issue = next((item for item in queue if self._eligible(item, all_issue_types) and item["url"] not in prior), None)
+                ready = self._ready_items(db, queue, all_issue_types, bool(paused and paused["value"] == "1"), dispatch_state)
+                issue = next(iter(ready), None)
                 if not issue:
                     raise ValueError("No untried issue ready for triage in the queue")
                 if requested_issue_url is not None and issue["url"] != requested_issue_url:
@@ -1580,9 +1628,13 @@ class Workday:
                      budget["run_reservation"], checkout.name, json.dumps(rates), digest, json.dumps(note_ids)),
                 )
                 if dispatch:
-                    self._save_dispatch_state(db, {"id": str(uuid.uuid4()), "day": local_day_key(), "active": True,
-                                                   "started": 1, "max_runs": 4, "remaining": 3, "last_run_id": run_id,
-                                                   "reason": "Running the first issue"})
+                    state = {"id": str(uuid.uuid4()), "day": local_day_key(), "active": True,
+                             "started": 1, "max_runs": 4, "last_run_id": run_id, "reason": "Running the first issue"}
+                    if dispatch_scope == "ready":
+                        state["initial_urls"] = list(dict.fromkeys(item["url"] for item in ready))
+                        state["max_runs"] = len(state["initial_urls"])
+                    state["remaining"] = state["max_runs"] - 1
+                    self._save_dispatch_state(db, state)
                 elif automatic_after_run_id is not None:
                     dispatch_state.update(started=dispatch_state["started"] + 1,
                                           remaining=dispatch_state["remaining"] - 1,

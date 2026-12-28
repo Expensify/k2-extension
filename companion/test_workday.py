@@ -87,6 +87,49 @@ class WorkdayTest(unittest.TestCase):
             self.workday.verify_local("child", issue)
         self.assertEqual(self.workday.issue(url)["total"], 1)
 
+    def test_ready_batch_keeps_original_members_and_refreshes_priority(self):
+        queue = [{"url": f"https://github.com/example/demo/issues/{i}", "title": "Check", "column": "Daily",
+                  "state": "Ready for triage", "body": ""} for i in range(7)]
+        with mock.patch("workday.threading.Thread.start"):
+            first = self.workday.start(queue[:6] + queue[:1], all_issue_types=True, dispatch=True, dispatch_scope="ready")
+            self.assertEqual(first["dispatch"]["max_runs"], 6)
+            run = first["run"]
+            self.workday.handoff(queue[2]["url"], reason="Someone else owns it")
+            refreshed = [queue[6], queue[2], *reversed(queue[:6])]
+            for expected in (5, 4, 3, 1):
+                self.workday._update(run["id"], status="complete")
+                self.workday = Workday(self.root / "state")
+                self.assertEqual(self.workday.next_issue(refreshed, True)["issue_url"], queue[expected]["url"])
+                run = self.workday.start(refreshed, all_issue_types=True, automatic_after_run_id=run["id"])["run"]
+                self.assertEqual(run["issue_url"], queue[expected]["url"])
+            self.workday._update(run["id"], status="complete")
+            self.assertTrue(self.workday.next_issue(refreshed, True, allow_empty=True)["exhausted"])
+            self.assertFalse(self.workday.stop_dispatch(first["dispatch"]["id"], run["id"])["dispatch"]["active"])
+            self.assertEqual(self.workday.next_issue(refreshed, True)["issue_url"], queue[6]["url"])
+
+    def test_prior_day_runner_blocker_respects_changed_evidence_and_new_guidance(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        yesterday = (now - datetime.timedelta(days=1)).isoformat()
+        older = (now - datetime.timedelta(days=2)).isoformat()
+        url = "https://github.com/example/demo/issues/5"
+        row = {"url": url, "title": "Integration failure", "column": "Daily", "state": "Ready for triage",
+               "updatedAt": older}
+        report = {"source_verified": True, "test_executed": False, "runner_unsupported": True,
+                  "next_action": "Use an approved runner.", "at": yesterday}
+        with self.workday._connect() as db:
+            db.execute("""INSERT INTO runs(id,issue_url,title,column_name,status,started_at,model)
+                          VALUES ('r',?,'Fixture','Daily','complete',?,'test-model')""",(url,yesterday))
+            db.execute("INSERT INTO local_verifications VALUES ('r',?)",(json.dumps(report),))
+        with mock.patch.object(self.workday, "_known_web_target_policy", return_value=True):
+            self.assertIn("Waiting for test runner", self.workday.coverage([row])["counts"])
+            self.assertTrue(self.workday.next_issue([row], True, True)["exhausted"])
+            with self.assertRaisesRegex(ValueError, "No untried"):
+                self.workday.start([row], all_issue_types=True)
+            self.assertEqual(self.workday.next_issue([{**row,"updatedAt":now.isoformat()}], True)["issue_url"], url)
+            note = self.workday.add_issue_note(url, "A runner is available.")["note"]
+            self.workday.share_issue_note(url, note["id"], True)
+            self.assertEqual(self.workday.next_issue([row], True)["issue_url"], url)
+
     def test_temporary_estimated_daily_ceiling_returns_to_75_on_january_first(self):
         with mock.patch("workday.local_day_key", return_value="2026-12-28"):
             self.assertEqual(daily_default_usd(), Decimal("150.00"))

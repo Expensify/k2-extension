@@ -18,7 +18,7 @@ import extractQuotedTitleTerms from '../../lib/extractQuotedTitleTerms';
 import * as WorkdayPreview from '../../lib/workdayPreview';
 import workdayAutoDispatch from '../../lib/workdayAutoDispatch';
 import readWorkdayPriorities from '../../lib/workdayPriorities';
-import WorkdayCoverage, {Handoff} from '../../component/workday/WorkdayCoverage';
+import WorkdayCoverage, {Handoff, WorkdayRunLimit} from '../../component/workday/WorkdayCoverage';
 import WorkdayHistory from '../../component/workday/WorkdayHistory';
 import WorkdayNeedsYou from '../../component/workday/WorkdayNeedsYou';
 import WorkdayResult from '../../component/workday/WorkdayResult';
@@ -112,6 +112,7 @@ class ListIssuesAssigned extends React.Component {
             workdayBudgetError: null,
             workdayBudgetBusy: false,
             workdaySpendInput: '',
+            workdayScope: 'four',
             workdayRepository: '',
         };
         this.needsYouRequestID = 0;
@@ -456,6 +457,7 @@ class ListIssuesAssigned extends React.Component {
         if (!automaticAfterRunID) {
             this.dispatchAttemptRunID = null;
         }
+        const scope = automaticAfterRunID ? 'four' : this.state.workdayScope;
         this.dispatchRequestInFlight = true;
         this.setState({
             workdayBusy: true,
@@ -464,7 +466,7 @@ class ListIssuesAssigned extends React.Component {
             workdayStartStage: 'refreshing',
             workdayAutoMessage: automaticAfterRunID
                 ? 'Refreshing the queue for the next issue…'
-                : 'Starting a durable four-issue Workday batch.',
+                : 'Checking the board before starting Workday.',
         });
         Promise.all([Issues.getAllAssigned(true), readWorkdayPriorities()])
             .then(async ([issues, savedPriorities]) => {
@@ -477,6 +479,7 @@ class ListIssuesAssigned extends React.Component {
                     url: row.issue.url,
                     title: row.issue.title,
                     body: row.issue.body,
+                    updatedAt: row.issue.updatedAt,
                     column: row.column,
                     state: row.state,
                 }));
@@ -517,6 +520,7 @@ class ListIssuesAssigned extends React.Component {
                             all_issue_types: true,
                             automatic_after_run_id: automaticAfterRunID,
                             dispatch: !automaticAfterRunID,
+                            dispatch_scope: scope,
                             requested_issue_url: selection.issue_url,
                             queue: selectedQueue,
                         });
@@ -1175,6 +1179,18 @@ class ListIssuesAssigned extends React.Component {
                                     )}
                                 </div>
                                 <div className="k2-workday-controls">
+                                    <WorkdayRunLimit
+                                        value={this.state.workdayScope}
+                                        onChange={workdayScope => this.setState({workdayScope})}
+                                        disabled={
+                                            this.state.workdayBusy ||
+                                            !!(
+                                                this.state.workdayStatus &&
+                                                this.state.workdayStatus.dispatch &&
+                                                this.state.workdayStatus.dispatch.active
+                                            )
+                                        }
+                                    />
                                     <button
                                         type="button"
                                         className="btn btn-sm"
@@ -1205,12 +1221,12 @@ class ListIssuesAssigned extends React.Component {
                                         Pause now
                                     </button>
                                     <small>
-                                        Four-issue pilot: K2 checks the current queue before each
-                                        read-only worker and runs one at a time. The batch survives
-                                        a dashboard refresh, and resumes when K2 is open. Keep this
-                                        tab open for continuous dispatch. Each run is capped at 10
-                                        minutes or 30 commands. Pause now stops the worker and
-                                        batch.
+                                        K2 checks the current queue before each read-only worker and
+                                        runs one at a time within the daily estimated allowance. The
+                                        batch survives a dashboard refresh, and resumes when K2 is
+                                        open. Keep this tab open for continuous dispatch. Each run
+                                        is capped at 10 minutes or 30 commands. Pause now stops the
+                                        worker and batch.
                                     </small>
                                 </div>
                                 {this.state.workdayAutoMessage && (
