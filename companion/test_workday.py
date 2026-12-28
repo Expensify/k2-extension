@@ -726,6 +726,36 @@ class WorkdayTest(unittest.TestCase):
         held = self.workday.prepare_qa("older-run", {**issue, "state": "On hold"})["qa_handoff"]
         self.assertEqual(held["status"], "review_changed")
 
+    def test_qa_handoff_shows_local_and_staging_leads_without_overstating_one_missing_workspace(self):
+        issue = {"url": "https://github.com/Expensify/App/issues/110457", "title": "Vendor duplication",
+                 "body": "DualEntry scenario", "column": "Daily", "state": "Ready for triage"}
+        result = {"outcome": "triaged", "issue_type": "Vendor duplication", "headline": "Retest needed",
+                  "findings": [], "next_step": "Retest the original scenario", "next_owner": "agent",
+                  "question": "", "evidence_links": []}
+        with self.workday._connect() as db:
+            db.execute("INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model) "
+                       "VALUES ('qa-leads', ?, ?, 'Daily', 'running', '2026-12-28', 'test-model')",
+                       (issue["url"], issue["title"]))
+        self.workday._finish_run("qa-leads", {"status": "complete", "result_json": json.dumps(result)}, issue, result)
+        self.workday.record_qa_fixture({"environment": "local", "account": "qa@example.com", "workspace_id": "ABC123",
+                                        "workspace_name": "Example's Workspace", "integration": "DualEntry", "status": "missing", "source": "local_app"})
+        run = self.workday.issue(issue["url"])["runs"][0]
+        self.assertEqual(run["qa_fixture_leads"]["local"]["status"], "missing")
+        self.assertEqual(run["qa_fixture_leads"]["staging"], {"status": "unknown"})
+        self.assertIn("Search other local workspaces", run["qa_handoff"]["next_action"])
+
+        self.workday.record_qa_fixture({"environment": "staging", "account": "stage@example.com", "workspace_id": "DEF456",
+                                        "workspace_name": "Staging QA", "integration": "DualEntry", "status": "available", "source": "staging_app"})
+        run = self.workday.issue(issue["url"])["runs"][0]
+        self.assertEqual(run["qa_fixture_leads"]["staging"]["status"], "available")
+        self.assertIn("search other local fixtures first", run["qa_handoff"]["next_action"])
+
+        self.workday.record_qa_fixture({"environment": "local", "account": "other@example.com", "workspace_id": "GHI789",
+                                        "workspace_name": "Local QA", "integration": "DualEntry", "status": "available", "source": "local_db"})
+        run = self.workday.issue(issue["url"])["runs"][0]
+        self.assertEqual(run["qa_fixture_leads"]["local"]["workspace_name"], "Local QA")
+        self.assertIn("recheck this local workspace connection", run["qa_handoff"]["next_action"])
+
     def test_live_code_result_creates_agent_handoff_and_old_run_can_be_backfilled(self):
         issue = {"url": "https://github.com/Expensify/Expensify/issues/721156", "title": "[BugBot] Missing clientSecret", "body": "Spotnana webhook", "column": "Daily", "state": "Ready for triage"}
         result = {"outcome": "triaged", "issue_type": "Webhook validation", "headline": "Missing input", "findings": [],

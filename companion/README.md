@@ -69,7 +69,7 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 ## Workday pilot
 
 The local K2 dashboard has a bounded Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 29 and restart it. Open
+`python3 companion/k2_todo.py install` from this checkout to install companion version 30 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
 the first ready issue of any type in Daily, Weekly, then Monthly order. A Workday start now opens a durable
 four-issue batch. K2 starts one worker at a time, refreshing the assigned-issue list and recent comments before
@@ -133,6 +133,8 @@ three findings, evidence links, next step, and next owner. Older runs remain rea
 their saved report.
 
 Version 21 adds a no-cost **agent QA preflight** record for completed results whose next step explicitly says to retest or run browser QA. Future qualifying results create the record automatically instead of making a user-owned test request. For an older saved result, open it in **Workday history** and click **Prepare agent QA preflight**. K2 refreshes the assigned issue, stores the required integration and a local fixture lookup, and removes a pending request from **Needs you** for that run. The preflight appears in the run's history, including whether the issue changed. **QA fixture memory** in history lists verified account and workspace metadata with the source and check time; it contains no credentials. A stored fixture is at most a lead and must be rechecked before live testing. This slice does not start a QA worker, interact with a browser, or consume model tokens. The next slice will execute the agent-owned QA task.
+
+Version 30 shows the local and staging fixture leads directly on each QA handoff. A missing result applies only to the named workspace, so the next agent step still searches other local workspaces before staging. A seven-day-old lead is displayed as stale. An available lead is a candidate, not proof that its current connection works. This read-only view neither probes a browser nor starts a QA worker.
 
 Version 22 adds a no-cost **agent implementation preflight** when a completed result proposes a code change, identifies no specific question for the user, and has a clear next step. It records the selected source checkout and whether the issue changed. For an earlier run, open it in **Workday history** and click **Prepare agent implementation preflight**. The original triage owner and question remain in the saved result, but the active handoff is labeled agent-owned. This preflight does not edit code, create a PR, start another Codex worker, or consume tokens. An isolated implementation worker is a later slice.
 

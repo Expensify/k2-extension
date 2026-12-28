@@ -449,6 +449,18 @@ class Workday:
         run["result"] = json.loads(raw_result) if raw_result else (result_from_message(run["summary"]) if run["summary"] and run["status"] != "running" else None)
         handoff = db.execute("SELECT * FROM qa_handoffs WHERE run_id = ?", (run["id"],)).fetchone()
         run["qa_handoff"] = dict(handoff) if handoff else None
+        if handoff:
+            leads = self._qa_fixture_leads(db, handoff["required_integration"])
+            run["qa_fixture_leads"] = leads
+            if handoff["status"] == "ready" and leads[handoff["environment"]]["status"] != "available":
+                run["qa_handoff"]["status"] = "fixture_check"
+            if handoff["status"] != "review_changed":
+                if leads["local"]["status"] == "available":
+                    run["qa_handoff"]["next_action"] = "Agent: recheck this local workspace connection before browser QA."
+                elif leads["staging"]["status"] == "available":
+                    run["qa_handoff"]["next_action"] = "Agent: search other local fixtures first; then recheck this staging connection if local QA is unavailable."
+                elif leads["local"]["status"] == "missing":
+                    run["qa_handoff"]["next_action"] = "Agent: this local workspace lacks the integration. Search other local workspaces, then check staging."
         run["can_prepare_qa"] = bool(run["status"] == "complete" and not handoff and self._is_qa_step(run["result"]))
         code_handoff = db.execute("SELECT * FROM code_handoffs WHERE run_id = ?", (run["id"],)).fetchone()
         run["code_handoff"] = dict(code_handoff) if code_handoff else None
@@ -615,6 +627,29 @@ class Workday:
     def qa_fixtures(self):
         with self._connect() as db:
             return {"fixtures": [dict(row) for row in db.execute("SELECT * FROM qa_fixtures ORDER BY verified_at DESC LIMIT 100")]}
+
+    @staticmethod
+    def _qa_fixture_leads(db, integration):
+        """Show known workspace leads without treating one missing workspace as an environment-wide result."""
+        cutoff = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=7)).isoformat(timespec="seconds")
+        leads = {}
+        for environment in ("local", "staging"):
+            rows = db.execute("""SELECT account, workspace_name, status, verified_at, source FROM qa_fixtures
+                                 WHERE environment = ? AND integration = ? ORDER BY verified_at DESC LIMIT 100""",
+                              (environment, integration)).fetchall()
+            available = next((row for row in rows if row["status"] == "available" and row["verified_at"] >= cutoff), None)
+            selected = available or (rows[0] if rows else None)
+            if not selected:
+                leads[environment] = {"status": "unknown"}
+            else:
+                leads[environment] = {
+                    "status": "available" if available else "stale" if selected["verified_at"] < cutoff else "missing",
+                    "account": selected["account"],
+                    "workspace_name": selected["workspace_name"],
+                    "verified_at": selected["verified_at"],
+                    "source": selected["source"],
+                }
+        return leads
 
     def _prepare_qa_in_db(self, db, run, issue, result, changed=False):
         existing = db.execute("SELECT * FROM qa_handoffs WHERE run_id = ?", (run["id"],)).fetchone()

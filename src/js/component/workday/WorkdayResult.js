@@ -24,6 +24,7 @@ const propTypes = {
             fixture_verified_at: PropTypes.string,
             next_action: PropTypes.string,
         }),
+        qa_fixture_leads: PropTypes.object,
         code_handoff: PropTypes.shape({
             status: PropTypes.string,
             source_checkout: PropTypes.string,
@@ -39,6 +40,12 @@ const QA_STATUS_LABELS = {
     ready: 'Verified local fixture recorded',
     review_changed: 'Issue changed; agent review needed',
     fixture_check: 'Fixture lookup needed',
+};
+const QA_LEAD_LABELS = {
+    available: 'recorded as available; recheck the connection before QA',
+    missing: 'missing in this checked workspace',
+    stale: 'record older than seven days; recheck it',
+    unknown: 'no verified workspace recorded',
 };
 const CODE_STATUS_LABELS = {
     ready: 'Source checkout identified',
@@ -148,9 +155,20 @@ function WorkdayResult({run}) {
                     <strong>Agent QA preflight</strong>
                     <p>{`Status: ${QA_STATUS_LABELS[run.qa_handoff.status] || 'Fixture lookup needed'}. No QA worker started.`}</p>
                     <p>{`Required integration: ${run.qa_handoff.required_integration}`}</p>
-                    {run.qa_handoff.account && (
-                        <p>{`Local fixture: ${run.qa_handoff.workspace_name} (${run.qa_handoff.account}); last verified ${new Date(run.qa_handoff.fixture_verified_at).toLocaleString()}`}</p>
-                    )}
+                    {_.map(['local', 'staging'], environment => {
+                        const lead = run.qa_fixture_leads && run.qa_fixture_leads[environment];
+                        if (!lead) {
+                            return null;
+                        }
+                        const workspace = lead.workspace_name
+                            ? `: ${lead.workspace_name} (${lead.account}), checked ${new Date(lead.verified_at).toLocaleString()} via ${lead.source}`
+                            : '';
+                        return (
+                            <p
+                                key={environment}
+                            >{`${environment === 'local' ? 'Local' : 'Staging'} lead: ${QA_LEAD_LABELS[lead.status]}${workspace}`}</p>
+                        );
+                    })}
                     <p>{run.qa_handoff.next_action}</p>
                 </div>
             )}
