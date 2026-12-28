@@ -17,6 +17,7 @@ from pathlib import Path
 ISSUE_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/issues/\d+$", re.I)
 BUGBOT = re.compile(r"\[bugbot\]", re.I)
 QA_STEP = re.compile(r"\b(?:retest|manual(?:ly)? test|qa test|browser test)\b", re.I)
+CODE_STEP = re.compile(r"^\s*(?:implement|fix|patch|modify (?:the )?code|add (?:a |an )?(?:guard|validation|test))\b", re.I)
 MAX_SECONDS = 600
 MAX_COMMANDS = 30
 HISTORY_PAGE_SIZE = 20
@@ -218,6 +219,11 @@ class Workday:
                 workspace_name TEXT, fixture_verified_at TEXT, next_action TEXT NOT NULL,
                 snapshot_digest TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS code_handoffs (
+                run_id TEXT PRIMARY KEY, issue_url TEXT NOT NULL, source_checkout TEXT NOT NULL,
+                status TEXT NOT NULL, next_action TEXT NOT NULL, snapshot_digest TEXT NOT NULL,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            )""")
             db.execute("UPDATE runs SET status = 'interrupted', ended_at = ?, error = 'Companion restarted during this run' WHERE status = 'running'", (timestamp(),))
 
     def _activity(self, run_id, detail):
@@ -352,6 +358,9 @@ class Workday:
         handoff = db.execute("SELECT * FROM qa_handoffs WHERE run_id = ?", (run["id"],)).fetchone()
         run["qa_handoff"] = dict(handoff) if handoff else None
         run["can_prepare_qa"] = bool(run["status"] == "complete" and not handoff and self._is_qa_step(run["result"]))
+        code_handoff = db.execute("SELECT * FROM code_handoffs WHERE run_id = ?", (run["id"],)).fetchone()
+        run["code_handoff"] = dict(code_handoff) if code_handoff else None
+        run["can_prepare_code"] = bool(run["status"] == "complete" and not code_handoff and self._is_code_step(run["result"]))
         run["source_checkout"] = None
         run["can_recheck_comments"] = bool(
             run["status"] == "complete" and run["result"] and run.get("checkout_name") != "comment-recheck"
@@ -416,6 +425,48 @@ class Workday:
     @staticmethod
     def _is_qa_step(result):
         return bool(result and result.get("next_owner") in ("agent", "user") and QA_STEP.search(result.get("next_step") or ""))
+
+    @staticmethod
+    def _is_code_step(result):
+        return bool(result and result.get("next_owner") in ("agent", "user")
+                    and not (result.get("question") or "").strip()
+                    and CODE_STEP.search(result.get("next_step") or "")
+                    and not Workday._is_qa_step(result))
+
+    @staticmethod
+    def _code_checkout(run):
+        checkout = run["checkout_name"]
+        return checkout if checkout and checkout not in ("triage-workspace", "comment-recheck") else "unknown"
+
+    def _prepare_code_in_db(self, db, run, issue, changed=False):
+        existing = db.execute("SELECT * FROM code_handoffs WHERE run_id = ?", (run["id"],)).fetchone()
+        if existing:
+            return dict(existing)
+        checkout = self._code_checkout(run)
+        status = "review_changed" if changed else ("ready" if checkout != "unknown" else "checkout_check")
+        next_action = ("Agent: review the changed issue before planning implementation." if changed else
+                       "Agent: inspect the current checkout and prepare an isolated patch and focused tests; no code worker started." if checkout != "unknown" else
+                       "Agent: identify the source checkout before planning implementation; no code worker started.")
+        now = timestamp()
+        db.execute("INSERT INTO code_handoffs VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                   (run["id"], run["issue_url"], checkout, status, next_action, self._snapshot_digest(issue), now, now))
+        return dict(db.execute("SELECT * FROM code_handoffs WHERE run_id = ?", (run["id"],)).fetchone())
+
+    def prepare_code(self, run_id, issue):
+        """Backfills an agent-owned implementation preflight without starting a code worker."""
+        if not isinstance(run_id, str) or len(run_id) > 100:
+            raise ValueError("Invalid Workday run ID")
+        digest = self._snapshot_digest(issue)
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            run = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if not run or run["status"] != "complete" or run["issue_url"] != issue["url"]:
+                raise ValueError("Completed Workday run not found for this issue")
+            result = self._view_run(db, run)["result"]
+            if not self._is_code_step(result):
+                raise ValueError("This run does not propose an agent-owned implementation step")
+            changed = issue["state"] != "Ready for triage" or bool(run["snapshot_digest"] and digest != run["snapshot_digest"])
+            return {"code_handoff": self._prepare_code_in_db(db, run, issue, changed)}
 
     @staticmethod
     def _qa_integration(issue, result):
@@ -582,6 +633,10 @@ class Workday:
             if fields.get("status") == "complete" and self._is_qa_step(result):
                 run = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
                 self._prepare_qa_in_db(db, run, issue, result)
+                return
+            if fields.get("status") == "complete" and self._is_code_step(result):
+                run = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+                self._prepare_code_in_db(db, run, issue)
                 return
             if fields.get("status") != "complete" or not result or result.get("next_owner") != "user" or not result.get("question", "").strip():
                 return
@@ -948,7 +1003,9 @@ class Workday:
             "Keep local source searches inside the selected checkout and read relevant files only. "
             "Return the final answer in the output schema. Name the issue_type in a few words, keep the headline "
             "under 20 words, and include at most three concrete findings with evidence links. Set next_owner to user "
-            "and fill question only when you need a decision or missing fact from the user.\n\n"
+            "and fill question only when you need a decision or missing fact from the user. "
+            "If coding or QA is the next step and the agent can prepare it, set next_owner to agent even though "
+            "this read-only triage turn cannot do the work. Do not assign agent-executable work to the user.\n\n"
         )
         if not has_checkout and not review_comments:
             shared_instructions += (

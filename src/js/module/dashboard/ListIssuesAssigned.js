@@ -479,6 +479,22 @@ class ListIssuesAssigned extends React.Component {
             });
     }
 
+    prepareWorkdayCode(run) {
+        return this.getWorkdayIssueSnapshot(run.issue_url)
+            .then(issue => {
+                if (!issue) {
+                    throw new Error('The issue is no longer in your assigned Workday queue.');
+                }
+                return Todo.workdayRequest('code-prepare', {run_id: run.id, issue});
+            })
+            .then(response => {
+                if (!response.success) {
+                    throw new Error(response.error);
+                }
+                return response;
+            });
+    }
+
     pauseWorkday() {
         Todo.workdayRequest('pause').then(response => {
             if (response.success) {
@@ -1053,6 +1069,7 @@ class ListIssuesAssigned extends React.Component {
                                 onContinueSource={this.continueWorkdaySource}
                                 onRecheckComments={run => this.recheckWorkdayComments(run)}
                                 onPrepareQA={run => this.prepareWorkdayQA(run)}
+                                onPrepareCode={run => this.prepareWorkdayCode(run)}
                             />
                         )}
                         {this.state.showWorkdayNeedsYou && (

@@ -24,6 +24,11 @@ const propTypes = {
             fixture_verified_at: PropTypes.string,
             next_action: PropTypes.string,
         }),
+        code_handoff: PropTypes.shape({
+            status: PropTypes.string,
+            source_checkout: PropTypes.string,
+            next_action: PropTypes.string,
+        }),
     }).isRequired,
 };
 const NEXT_OWNER_LABELS = {user: 'You', other: 'Someone else', agent: 'Agent'};
@@ -32,9 +37,15 @@ const QA_STATUS_LABELS = {
     review_changed: 'Issue changed; agent review needed',
     fixture_check: 'Fixture lookup needed',
 };
+const CODE_STATUS_LABELS = {
+    ready: 'Source checkout identified',
+    review_changed: 'Issue changed; agent review needed',
+    checkout_check: 'Source checkout needed',
+};
 
 function WorkdayResult({run}) {
     const result = run.result;
+    const agentHandoff = run.qa_handoff || run.code_handoff;
     return (
         <div className="k2-workday-result">
             <span className="k2-workday-result-status">{run.status}</span>
@@ -60,13 +71,22 @@ function WorkdayResult({run}) {
                     )}
                     {NEXT_OWNER_LABELS[result.next_owner] && (
                         <p>
-                            <strong>Next owner:</strong> {NEXT_OWNER_LABELS[result.next_owner]}
+                            <strong>Next owner:</strong>{' '}
+                            {agentHandoff
+                                ? 'Agent (preflight only)'
+                                : NEXT_OWNER_LABELS[result.next_owner]}
                         </p>
                     )}
-                    {result.question && (
+                    {result.question && !agentHandoff && (
                         <p>
                             <strong>Question for you:</strong> {result.question}
                         </p>
+                    )}
+                    {result.question && agentHandoff && (
+                        <details>
+                            <summary>Original triage question</summary>
+                            <p>{result.question}</p>
+                        </details>
                     )}
                     {!!result.evidence_links.length && (
                         <div className="k2-workday-evidence">
@@ -96,6 +116,14 @@ function WorkdayResult({run}) {
                         <p>{`Local fixture: ${run.qa_handoff.workspace_name} (${run.qa_handoff.account}); last verified ${new Date(run.qa_handoff.fixture_verified_at).toLocaleString()}`}</p>
                     )}
                     <p>{run.qa_handoff.next_action}</p>
+                </div>
+            )}
+            {run.code_handoff && (
+                <div className="k2-workday-code-handoff">
+                    <strong>Agent implementation preflight</strong>
+                    <p>{`Status: ${CODE_STATUS_LABELS[run.code_handoff.status] || 'Source checkout needed'}. No code worker started.`}</p>
+                    <p>{`Source checkout: ${run.code_handoff.source_checkout}`}</p>
+                    <p>{run.code_handoff.next_action}</p>
                 </div>
             )}
             {run.session_id && <a href={`codex://threads/${run.session_id}`}>Open Codex session</a>}

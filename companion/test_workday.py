@@ -542,6 +542,28 @@ class WorkdayTest(unittest.TestCase):
         held = self.workday.prepare_qa("older-run", {**issue, "state": "On hold"})["qa_handoff"]
         self.assertEqual(held["status"], "review_changed")
 
+    def test_live_code_result_creates_agent_handoff_and_old_run_can_be_backfilled(self):
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/721156", "title": "[BugBot] Missing clientSecret", "body": "Spotnana webhook", "column": "Daily", "state": "Ready for triage"}
+        result = {"outcome": "triaged", "issue_type": "Webhook validation", "headline": "Missing input", "findings": [],
+                  "next_step": "Implement branch-specific input validation", "next_owner": "user", "question": "", "evidence_links": []}
+        self.assertFalse(Workday._is_code_step({**result, "question": "Which branch may I change?"}))
+        self.assertFalse(Workday._is_code_step({**result, "next_step": "Retest the webhook"}))
+        with self.workday._connect() as db:
+            db.execute("INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model, checkout_name, result_json, snapshot_digest) VALUES ('code-run', ?, ?, 'Daily', 'running', '2026-12-28', 'test-model', 'Web-Expensify', ?, ?)",
+                       (issue["url"], issue["title"], json.dumps(result), Workday._snapshot_digest(issue)))
+        self.workday._finish_run("code-run", {"status": "complete"}, issue, result)
+        run = self.workday.issue(issue["url"])["runs"][0]
+        self.assertEqual((run["code_handoff"]["status"], run["code_handoff"]["source_checkout"]), ("ready", "Web-Expensify"))
+        self.assertEqual(self.workday.decisions()["attention_count"], 0)
+        restarted = Workday(self.root / "state")
+        self.assertEqual(restarted.issue(issue["url"])["runs"][0]["code_handoff"]["status"], "ready")
+        with self.workday._connect() as db:
+            db.execute("DELETE FROM code_handoffs WHERE run_id = 'code-run'")
+        self.assertTrue(self.workday.issue(issue["url"])["runs"][0]["can_prepare_code"])
+        changed = self.workday.prepare_code("code-run", {**issue, "state": "On hold"})["code_handoff"]
+        self.assertEqual(changed["status"], "review_changed")
+        self.assertFalse(self.workday.issue(issue["url"])["runs"][0]["can_prepare_code"])
+
     def test_worker_result_without_a_user_question_does_not_create_a_request(self):
         issue = {"url": "https://github.com/Expensify/Expensify/issues/3", "title": "[BugBot] Receipt", "body": "Details", "column": "Daily", "state": "Ready for triage"}
         with self.workday._connect() as db:

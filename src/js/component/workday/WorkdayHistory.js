@@ -8,6 +8,7 @@ const propTypes = {
     onContinueSource: PropTypes.func.isRequired,
     onRecheckComments: PropTypes.func.isRequired,
     onPrepareQA: PropTypes.func.isRequired,
+    onPrepareCode: PropTypes.func.isRequired,
     latestRun: PropTypes.shape({
         id: PropTypes.string,
         status: PropTypes.string,
@@ -300,6 +301,40 @@ class WorkdayHistory extends React.Component {
                                         {this.state.continuingRunID === run.id
                                             ? 'Checking QA handoff…'
                                             : 'Prepare agent QA preflight'}
+                                    </button>
+                                )}
+                                {run.can_prepare_code && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        disabled={!!this.state.continuingRunID}
+                                        onClick={() => {
+                                            this.setState({
+                                                continuingRunID: run.id,
+                                                error: null,
+                                                continuationMessage: null,
+                                            });
+                                            this.props
+                                                .onPrepareCode(run)
+                                                .then(() => {
+                                                    this.setState({
+                                                        continuationMessage:
+                                                            'Agent implementation preflight saved. No code worker started or tokens spent.',
+                                                    });
+                                                    this.loadIssue(run.issue_url);
+                                                    this.loadHistory();
+                                                })
+                                                .catch(error =>
+                                                    this.setState({error: error.message}),
+                                                )
+                                                .finally(() =>
+                                                    this.setState({continuingRunID: null}),
+                                                );
+                                        }}
+                                    >
+                                        {this.state.continuingRunID === run.id
+                                            ? 'Checking implementation handoff…'
+                                            : 'Prepare agent implementation preflight'}
                                     </button>
                                 )}
                                 {run.status === 'complete' && run.source_checkout && (
