@@ -16,6 +16,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 
 ISSUE_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/issues/\d+$", re.I)
+FISTBUMP = re.compile(r"^\s*(?:\[[^\]\n]+\]\s*)*(?:fist[ -]?bumps?\s*(?:[:–—-]|$)|\[fist[ -]?bumps?\])", re.I)
 BUGBOT = re.compile(r"\[bugbot\]", re.I)
 QA_STEP = re.compile(r"\b(?:retest(?:er|ing)?|manual(?:ly)? test|qa test|browser test|pilot retester)\b", re.I)
 CODE_STEP = re.compile(r"^\s*(?:implement|fix|patch|modify (?:the )?code|add (?:a |an )?(?:guard|validation|test))\b", re.I)
@@ -162,6 +163,7 @@ class Workday:
     def __init__(self, state_dir):
         self.state_dir = Path(state_dir)
         self.database = self.state_dir / "workday.sqlite"
+        self.manual_fistbumps = (self.state_dir / "manual-fistbumps").is_file()
         self._lock = threading.Lock()
         self._process = None
         self._process_run_id = None
@@ -169,10 +171,18 @@ class Workday:
         self._pause_force_timer = None
         self._init_db()
 
+    def _manual_only(self, title):
+        return bool(self.manual_fistbumps and isinstance(title, str) and FISTBUMP.match(title))
+
+    def _require_worker_issue(self, title):
+        if self._manual_only(title):
+            raise ValueError("FistBump scheduling is handled by you.")
+
     @contextlib.contextmanager
     def _connect(self):
         connection = sqlite3.connect(self.database, timeout=10)
         connection.row_factory = sqlite3.Row
+        connection.create_function("manual_only", 1, self._manual_only)
         try:
             with connection:
                 yield connection
@@ -299,6 +309,15 @@ class Workday:
                     db.execute("""UPDATE code_handoffs SET next_action =
                                   'Agent: inspect the blocker and verify the saved patch. No user input requested.'
                                   WHERE run_id = ?""", (handoff["run_id"],))
+            if self.manual_fistbumps:
+                now = timestamp()
+                requests = db.execute("""SELECT id FROM decisions WHERE manual_only(title)
+                    AND status IN ('pending','stale','waiting_user','snoozed')""").fetchall()
+                for request in requests:
+                    db.execute("""UPDATE decisions SET status='dismissed', response_kind='dismiss',
+                        updated_at=?, snoozed_until=NULL, check_result='Handled personally' WHERE id=?""", (now, request["id"]))
+                    db.execute("INSERT INTO decision_events VALUES (?,?,?)",
+                               (request["id"], now, "FistBump scheduling is handled personally."))
             db.execute("UPDATE runs SET status = 'interrupted', ended_at = ?, error = 'Companion restarted during this run' WHERE status = 'running'", (timestamp(),))
             db.execute("""UPDATE code_handoffs SET status = 'interrupted',
                           next_action = 'Inspect the interrupted worker run and its worktree before starting more work.', updated_at = ?
@@ -465,7 +484,7 @@ class Workday:
                 if run["ended_at"]:
                     elapsed_seconds += max(0, int((datetime.datetime.fromisoformat(run["ended_at"]) -
                                                    datetime.datetime.fromisoformat(run["started_at"])).total_seconds()))
-            pending_questions = db.execute("SELECT COUNT(*) FROM decisions WHERE issue_url NOT IN (SELECT issue_url FROM personal_handoffs) AND status IN ('pending', 'stale', 'waiting_user')").fetchone()[0]
+            pending_questions = db.execute("SELECT COUNT(*) FROM decisions WHERE NOT manual_only(title) AND issue_url NOT IN (SELECT issue_url FROM personal_handoffs) AND status IN ('pending', 'stale', 'waiting_user')").fetchone()[0]
             questions_today = db.execute("SELECT COUNT(*) FROM decisions WHERE created_at >= ? AND source = 'worker'", (local_day_start(),)).fetchone()[0]
             qa_fixture_checks = db.execute("SELECT COUNT(*) FROM qa_handoffs WHERE created_at >= ? AND status = 'fixture_check'", (local_day_start(),)).fetchone()[0]
             blocked_code = db.execute("SELECT COUNT(*) FROM code_handoffs WHERE updated_at >= ? AND status = 'blocked'", (local_day_start(),)).fetchone()[0]
@@ -559,6 +578,10 @@ class Workday:
             run["activity"] = [dict(item) for item in reversed(activities)]
         else:
             run.pop("summary", None)
+        if self._manual_only(run["title"]):
+            run["source_checkout"] = None
+            for key in ("can_prepare_qa", "can_prepare_code", "can_start_code", "can_verify_local", "can_recheck_comments"):
+                run[key] = False
         return run
 
     def history(self, search="", offset=0):
@@ -692,9 +715,12 @@ class Workday:
 
     def verify_local(self, run_id, issue):
         digest = self._snapshot_digest(issue)
+        self._require_worker_issue(issue["title"])
         with self._lock, self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             run = db.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
+            if run:
+                self._require_worker_issue(run["title"])
             if not run or run["issue_url"] != issue["url"]:
                 raise ValueError("Select a completed source inspection for this issue")
             self._require_unparked(db, run["issue_url"])
@@ -760,9 +786,12 @@ class Workday:
         if not isinstance(run_id, str) or len(run_id) > 100:
             raise ValueError("Invalid Workday run ID")
         digest = self._snapshot_digest(issue)
+        self._require_worker_issue(issue["title"])
         with self._lock, self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             run = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if run:
+                self._require_worker_issue(run["title"])
             if not run or run["status"] != "complete" or run["issue_url"] != issue["url"]:
                 raise ValueError("Completed Workday run not found for this issue")
             result = self._view_run(db, run)["result"]
@@ -865,9 +894,12 @@ class Workday:
         if not isinstance(run_id, str) or len(run_id) > 100:
             raise ValueError("Invalid Workday run ID")
         digest = self._snapshot_digest(issue)
+        self._require_worker_issue(issue["title"])
         with self._lock, self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             run = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if run:
+                self._require_worker_issue(run["title"])
             if not run or run["status"] != "complete" or run["issue_url"] != issue["url"]:
                 raise ValueError("Completed Workday run not found for this issue")
             result = json.loads(run["result_json"]) if run["result_json"] else result_from_message(run["summary"])
@@ -911,9 +943,9 @@ class Workday:
                 )
                 db.execute("INSERT INTO decision_events VALUES (?, ?, ?)",
                            (item["id"], now, "Snooze ended; input request is pending again"))
-            rows = db.execute("SELECT * FROM decisions WHERE issue_url NOT IN (SELECT issue_url FROM personal_handoffs) ORDER BY rowid DESC LIMIT 30").fetchall()
+            rows = db.execute("SELECT * FROM decisions WHERE NOT manual_only(title) AND issue_url NOT IN (SELECT issue_url FROM personal_handoffs) ORDER BY rowid DESC LIMIT 30").fetchall()
             attention_count = db.execute(
-                "SELECT COUNT(*) FROM decisions WHERE issue_url NOT IN (SELECT issue_url FROM personal_handoffs) AND status IN ('pending', 'stale', 'waiting_user')"
+                "SELECT COUNT(*) FROM decisions WHERE NOT manual_only(title) AND issue_url NOT IN (SELECT issue_url FROM personal_handoffs) AND status IN ('pending', 'stale', 'waiting_user')"
             ).fetchone()[0]
             decisions = [self._decision_view(db, row) for row in rows]
         reviews = [row for row in self.coverage()["rows"] if row["disposition"] == "Review handoff"]
@@ -924,11 +956,14 @@ class Workday:
         if not isinstance(run_id, str) or len(run_id) > 100:
             raise ValueError("Invalid Workday run ID")
         digest = self._snapshot_digest(issue)
+        self._require_worker_issue(issue["title"])
         if issue["state"] != "Ready for triage":
             raise ValueError("The issue is not ready for triage; refresh the Workday queue first")
         with self._lock, self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             run = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if run:
+                self._require_worker_issue(run["title"])
             if not run or run["status"] != "complete" or run["issue_url"] != issue["url"]:
                 raise ValueError("Choose a completed Workday run for this issue")
             existing = db.execute(
@@ -965,6 +1000,8 @@ class Workday:
                 (*fields.values(), run_id),
             )
             run = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if run and self._manual_only(run["title"]):
+                return
             if run and run["run_kind"] == "implementation":
                 code_status = ((result or {}).get("implementation_status") or "blocked") if fields.get("status") == "complete" else "interrupted" if fields.get("status") == "interrupted" else "failed"
                 next_action = {
@@ -1027,6 +1064,7 @@ class Workday:
             row = db.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()
             if not row:
                 raise ValueError("Decision not found")
+            self._require_worker_issue(row["title"])
             self._require_unparked(db, row["issue_url"])
             if choice == "dismiss":
                 if row["status"] not in ("pending", "snoozed"):
@@ -1185,6 +1223,7 @@ class Workday:
         if not isinstance(parent_run_id, str) or len(parent_run_id) > 100:
             raise ValueError("Invalid Workday run ID")
         digest = self._snapshot_digest(issue)
+        self._require_worker_issue(issue["title"])
         if issue["state"] != "Ready for triage":
             raise ValueError("The issue is no longer ready for implementation; no worker started")
         if "comments" in issue:
@@ -1202,6 +1241,8 @@ class Workday:
             db.execute("BEGIN IMMEDIATE")
             self._require_unparked(db, issue["url"])
             parent = db.execute("SELECT * FROM runs WHERE id = ?", (parent_run_id,)).fetchone()
+            if parent:
+                self._require_worker_issue(parent["title"])
             handoff = db.execute("SELECT * FROM code_handoffs WHERE run_id = ?", (parent_run_id,)).fetchone()
             if not parent or parent["status"] != "complete" or parent["issue_url"] != issue["url"] or not handoff:
                 raise ValueError("Choose a completed implementation preflight for this issue")
@@ -1271,6 +1312,7 @@ class Workday:
         if not isinstance(parent_run_id, str) or len(parent_run_id) > 100:
             raise ValueError("Invalid Workday run ID")
         digest = self._snapshot_digest(issue)
+        self._require_worker_issue(issue["title"])
         if issue["state"] != "Ready for triage":
             raise ValueError("The issue is no longer ready for triage; no worker started")
         codex = shutil.which("codex")
@@ -1287,6 +1329,8 @@ class Workday:
             db.execute("BEGIN IMMEDIATE")
             self._require_unparked(db, issue["url"])
             parent = db.execute("SELECT * FROM runs WHERE id = ?", (parent_run_id,)).fetchone()
+            if parent:
+                self._require_worker_issue(parent["title"])
             if not parent or parent["status"] != "complete" or parent["issue_url"] != issue["url"] or parent["parent_run_id"] or parent["checkout_name"] != "triage-workspace":
                 raise ValueError("Choose a completed issue-level triage run for this issue")
             existing = db.execute("SELECT id FROM runs WHERE parent_run_id = ?", (parent_run_id,)).fetchone()
@@ -1338,6 +1382,7 @@ class Workday:
         if not isinstance(parent_run_id, str) or len(parent_run_id) > 100:
             raise ValueError("Invalid Workday run ID")
         digest = self._snapshot_digest(issue)
+        self._require_worker_issue(issue["title"])
         if issue["state"] != "Ready for triage":
             raise ValueError("The issue is no longer ready for triage; no worker started")
         self._validate_comments(issue, require_comments=True)
@@ -1353,6 +1398,8 @@ class Workday:
             db.execute("BEGIN IMMEDIATE")
             self._require_unparked(db, issue["url"])
             parent = db.execute("SELECT * FROM runs WHERE id = ?", (parent_run_id,)).fetchone()
+            if parent:
+                self._require_worker_issue(parent["title"])
             if not parent or parent["status"] != "complete" or parent["issue_url"] != issue["url"]:
                 raise ValueError("Choose a completed investigation for this issue")
             if parent["checkout_name"] == "comment-recheck" and db.execute(
@@ -1510,7 +1557,9 @@ class Workday:
                 url = row["url"]
                 h = handoffs.get(url)
                 status = latest.get(url)
-                if h:
+                if self._manual_only(row["title"]):
+                    disposition = "Handled by you"
+                elif h:
                     if not h["revision"] and row["revision"]:
                         db.execute("UPDATE personal_handoffs SET revision=? WHERE issue_url=? AND revision=''",
                                    (row["revision"], url))
@@ -1645,13 +1694,13 @@ class Workday:
             threading.Thread(target=self._run, args=(run_id, issue, codex, checkout, model), daemon=True).start()
         return self.status()
 
-    @staticmethod
-    def _eligible(issue, all_issue_types=False):
+    def _eligible(self, issue, all_issue_types=False):
         return (
             isinstance(issue, dict)
             and isinstance(issue.get("url"), str)
             and ISSUE_URL.fullmatch(issue["url"])
             and isinstance(issue.get("title"), str)
+            and not self._manual_only(issue["title"])
             and (all_issue_types or BUGBOT.search(issue["title"]))
             and issue.get("column") in ("Daily", "Weekly", "Monthly")
             and issue.get("state") == "Ready for triage"

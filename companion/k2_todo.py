@@ -46,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 36
+VERSION = 37
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -799,9 +799,11 @@ OPENCODE_PLUGIN = Path(__file__).with_name("opencode-plugin.js")
 WORKDAY_MODULE = Path(__file__).with_name("workday.py")
 
 
-def install():
+def install(manual_fistbumps=False):
     """Copies this script to the state folder and registers it with Claude Code and OpenCode."""
     STATE_DIR.mkdir(parents=True, exist_ok=True)
+    if manual_fistbumps:
+        (STATE_DIR / "manual-fistbumps").touch(mode=0o600, exist_ok=True)
     script = STATE_DIR / "k2_todo.py"
     if Path(__file__).resolve() != script.resolve():
         shutil.copy(Path(__file__), script)
@@ -867,7 +869,8 @@ def restart_server():
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("install")
+    installer = commands.add_parser("install")
+    installer.add_argument("--manual-fistbumps", action="store_true", help="Keep FistBump scheduling out of Workday on this computer")
     add_parser = commands.add_parser("add")
     add_parser.add_argument("url")
     add_parser.add_argument("--title")
@@ -883,7 +886,7 @@ def main():
     args = parser.parse_args()
 
     if args.command == "install":
-        install()
+        install(manual_fistbumps=args.manual_fistbumps)
     elif args.command == "add":
         client = CLAUDE_CLIENTS.get(os.environ.get("CLAUDE_CODE_ENTRYPOINT", ""), "claude")
         ensure_server()

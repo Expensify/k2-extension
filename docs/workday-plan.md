@@ -170,4 +170,6 @@ For premium escalation, show what the default model already tried, the precise u
 
 **Live all-queued check passed (December 28).** Starting once captured 24 issues. All 24 completed serial triage in 14 minutes 24 seconds, in priority order by column (one Daily, 13 Weekly, 10 Monthly). Every run belonged to the starting set. No issue ran twice or overlapped another. The runner-blocked #721475 and parked App #110457 were skipped. The companion stopped with **Batch complete**, zero remaining queued, and nine new worker requests (15 items in Needs you overall). Reported usage was 5,227,209 input tokens including 4,288,768 cached, plus 25,474 output tokens. Batch API-equivalent estimate was $0.2926.
 
-**Next check:** open Needs you and review a real worker question. Distinguish a decision that requires Alex from a next step that the agent can take with existing evidence.
+**Personal scheduling rule (v37).** Alex handles FistBump issues personally. His local companion marks them **Handled by you**, skips initial triage and follow-ups, and retires existing scheduling requests while retaining run history. The local preference survives upgrades. Other installations can enable it with \`install --manual-fistbumps\`.
+
+**Next check:** in board coverage, filter for **Handled by you**. The FistBump issue should appear there and its previous scheduling request should be absent from **Needs you**.

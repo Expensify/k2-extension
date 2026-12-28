@@ -130,6 +130,29 @@ class WorkdayTest(unittest.TestCase):
             self.workday.share_issue_note(url, note["id"], True)
             self.assertEqual(self.workday.next_issue([row], True)["issue_url"], url)
 
+    def test_personal_fistbumps_skip_dispatch_and_retire_existing_request(self):
+        issue = {"url":"https://github.com/example/app/issues/1", "title":"FistBump: A + B", "body":"",
+                 "column":"Weekly", "state":"Ready for triage"}
+        other = {**issue, "url":"https://github.com/example/app/issues/2", "title":"Fix FistBump display"}
+        with mock.patch("workday.threading.Thread.start"):
+            run = self.workday.start([issue], all_issue_types=True)["run"]
+        self.workday._update(run["id"], status="complete")
+        self.workday.create_demo_decision(run["id"], issue)
+        self.assertEqual(self.workday.decisions()["attention_count"], 1)
+        (self.workday.state_dir / "manual-fistbumps").touch()
+        self.workday = Workday(self.workday.state_dir)
+        self.assertEqual(self.workday.coverage([issue,other])["counts"], {"Handled by you":1,"Queued":1})
+        self.assertEqual(self.workday.decisions()["decisions"], [])
+        for title in ("FistBump: New + Person", "[Weekly] FIST BUMP: New + Person", "[FistBump] A + B"):
+            new = {**issue, "url":"https://github.com/example/app/issues/3", "title":title}
+            self.assertEqual(self.workday.next_issue([new,other], True)["issue_url"],other["url"])
+            with self.assertRaisesRegex(ValueError,"No untried"):
+                self.workday.start([new], all_issue_types=True)
+        with self.assertRaisesRegex(ValueError,"handled by you"):
+            self.workday.recheck_comments(run["id"], issue)
+        self.assertFalse(self.workday.issue(issue["url"])["runs"][0]["can_recheck_comments"])
+        self.assertEqual(self.workday.issue(issue["url"])["total"], 1)
+
     def test_temporary_estimated_daily_ceiling_returns_to_75_on_january_first(self):
         with mock.patch("workday.local_day_key", return_value="2026-12-28"):
             self.assertEqual(daily_default_usd(), Decimal("150.00"))
