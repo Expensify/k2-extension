@@ -24,6 +24,8 @@ class WorkdayNeedsYou extends React.Component {
             reviews: [],
             examples: [],
             attentionCount: null,
+            refreshing: false,
+            refreshStatus: null,
             guidance: {},
             dismissReasons: {},
             actors: {},
@@ -31,6 +33,7 @@ class WorkdayNeedsYou extends React.Component {
             error: null,
             needsPermission: false,
         };
+        this.requestID = 0;
         this.loadDecisions = this.loadDecisions.bind(this);
         this.createDemo = this.createDemo.bind(this);
         this.respond = this.respond.bind(this);
@@ -43,28 +46,61 @@ class WorkdayNeedsYou extends React.Component {
 
     componentWillUnmount() {
         clearInterval(this.interval);
+        this.requestID += 1;
     }
 
-    loadDecisions() {
-        Todo.workdayRequest('decisions').then(response => {
-            if (!response.success) {
-                this.setState({error: response.error, needsPermission: !!response.needsPermission});
+    async loadDecisions() {
+        const requestID = ++this.requestID;
+        this.setState({refreshing: true});
+        try {
+            const response = await Todo.workdayRequest('decisions');
+            if (requestID !== this.requestID) {
                 return;
             }
-            this.setState({
-                decisions: response.decisions,
-                examples: response.routing_examples || [],
-                reviews: response.handoff_reviews || [],
-                attentionCount: Number.isInteger(response.attention_count)
-                    ? response.attention_count
-                    : null,
-                error: null,
-                needsPermission: false,
+            if (!response.success) {
+                this.setState({
+                    error: response.error || 'Could not refresh requests.',
+                    needsPermission: !!response.needsPermission,
+                    refreshing: false,
+                    refreshStatus: null,
+                });
+                return;
+            }
+            const reviews = response.handoff_reviews || [];
+            const examples = response.routing_examples || [];
+            const attentionCount = Number.isInteger(response.attention_count)
+                ? response.attention_count
+                : null;
+            const checkedAt = new Date().toLocaleTimeString();
+            this.setState(previous => {
+                const unchanged =
+                    previous.attentionCount === attentionCount &&
+                    _.isEqual(previous.decisions, response.decisions) &&
+                    _.isEqual(previous.reviews, reviews) &&
+                    _.isEqual(previous.examples, examples);
+                return {
+                    decisions: response.decisions,
+                    examples,
+                    reviews,
+                    attentionCount,
+                    refreshStatus: unchanged
+                        ? `Checked at ${checkedAt}. No changes.`
+                        : `Requests updated at ${checkedAt}.`,
+                    refreshing: false,
+                    error: null,
+                    needsPermission: false,
+                };
             });
-            this.props.onCountChange(
-                Number.isInteger(response.attention_count) ? response.attention_count : null,
-            );
-        });
+            this.props.onCountChange(attentionCount);
+        } catch (error) {
+            if (requestID === this.requestID) {
+                this.setState({
+                    refreshing: false,
+                    refreshStatus: null,
+                    error: error.message || 'Could not refresh requests.',
+                });
+            }
+        }
     }
 
     createDemo() {
@@ -468,9 +504,15 @@ class WorkdayNeedsYou extends React.Component {
                     >
                         Create test request from latest run
                     </button>
-                    <button type="button" className="btn btn-sm" onClick={this.loadDecisions}>
-                        Refresh requests
+                    <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={this.loadDecisions}
+                        disabled={this.state.refreshing}
+                    >
+                        {this.state.refreshing ? 'Refreshing requests…' : 'Refresh requests'}
                     </button>
+                    <span role="status">{!this.state.refreshing && this.state.refreshStatus}</span>
                 </div>
                 {this.state.error && <p role="alert">{this.state.error}</p>}
                 {this.state.needsPermission && (
