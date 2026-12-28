@@ -496,12 +496,18 @@ class ListIssuesAssigned extends React.Component {
     }
 
     startWorkdayCode(run) {
-        return this.getWorkdayIssueSnapshot(run.issue_url)
-            .then(issue => {
+        return Promise.all([
+            this.getWorkdayIssueSnapshot(run.issue_url),
+            API.getIssueCommentsForWorkday(run.issue_url),
+        ])
+            .then(([issue, comments]) => {
                 if (!issue) {
                     throw new Error('The issue is no longer in your assigned Workday queue.');
                 }
-                return Todo.workdayRequest('code-start', {run_id: run.id, issue});
+                return Todo.workdayRequest('code-start', {
+                    run_id: run.id,
+                    issue: {...issue, comments},
+                });
             })
             .then(response => {
                 if (!response.success) {

@@ -607,7 +607,11 @@ class WorkdayTest(unittest.TestCase):
         events = [{"type": "item.completed", "item": {"type": "agent_message", "text": json.dumps(code_result)}},
                   {"type": "turn.completed", "usage": {"input_tokens": 100, "cached_input_tokens": 20, "output_tokens": 30}}]
         fake_codex = self.root / "fake-code-worker"
-        fake_codex.write_text(f"#!{sys.executable}\nimport json, sys\nsys.stdin.read()\nfor event in {events!r}: print(json.dumps(event))\n")
+        fake_codex.write_text(f"#!{sys.executable}\nimport json, sys\n"
+                              "assert '--ignore-user-config' in sys.argv\n"
+                              "assert sys.argv[sys.argv.index('--sandbox') + 1] == 'workspace-write'\n"
+                              "prompt = sys.stdin.read()\nassert 'Prior evidence:' in prompt\n"
+                              f"for event in {events!r}: print(json.dumps(event))\n")
         fake_codex.chmod(0o755)
         with mock.patch.object(Workday, "_worktree_changes", return_value=["partners/spotnana/webhook.php"]):
             self.workday._run(started["id"], issue, str(fake_codex), Path(started["worktree_path"]), "test-model", implementation=True)
