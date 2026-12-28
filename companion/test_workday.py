@@ -40,6 +40,29 @@ class WorkdayTest(unittest.TestCase):
             self.assertEqual(daily_default_usd(), Decimal("75.00"))
             self.assertEqual(self.workday.budget()["daily_usd_limit"], 75.0)
 
+    def test_daily_review_uses_saved_metrics_without_note_contents(self):
+        first = "https://github.com/Expensify/App/issues/110457"
+        second = "https://github.com/Expensify/App/issues/110458"
+        self.workday.add_issue_note(first, "Private local correction")
+        with self.workday._connect() as db:
+            db.execute("""INSERT INTO runs (id, issue_url, title, column_name, status, started_at,
+                          ended_at, model, input_tokens, cached_input_tokens, output_tokens)
+                          VALUES ('complete-run', ?, 'First', 'Daily', 'complete',
+                          '2026-12-28T10:00:00+00:00', '2026-12-28T10:02:00+00:00',
+                          'test-model', 100, 40, 20)""", (first,))
+            db.execute("""INSERT INTO runs (id, issue_url, title, column_name, status, started_at,
+                          ended_at, model, input_tokens, cached_input_tokens, output_tokens)
+                          VALUES ('failed-run', ?, 'Second', 'Weekly', 'failed',
+                          '2026-12-28T11:00:00+00:00', '2026-12-28T11:00:30+00:00',
+                          'test-model', 50, 0, 10)""", (second,))
+        with mock.patch("workday.local_day_start", return_value="2026-12-28T00:00:00+00:00"):
+            review = self.workday.daily_review()
+        self.assertEqual((review["runs"], review["issues"], review["elapsed_seconds"]), (2, 2, 150))
+        self.assertEqual((review["input_tokens"], review["cached_input_tokens"], review["output_tokens"]), (150, 40, 30))
+        self.assertEqual((review["statuses"]["complete"], review["statuses"]["failed"]), (1, 1))
+        self.assertEqual(review["pending_questions"], 0)
+        self.assertNotIn("Private local correction", json.dumps(review))
+
     def test_codex_output_schemas_require_every_property(self):
         for schema in (RESULT_SCHEMA, IMPLEMENTATION_RESULT_SCHEMA):
             self.assertEqual(set(schema["required"]), set(schema["properties"]))
@@ -949,12 +972,88 @@ class WorkdayTest(unittest.TestCase):
         second = self.workday.add_issue_note(url, "Correction: check other local workspaces.")["note"]
         self.assertNotEqual(first["id"], second["id"])
         self.assertEqual(first["issue_url"], url)
+        self.assertEqual(first["shared_with_workers"], 0)
         self.assertEqual([note["body"] for note in Workday(self.root / "state").issue(url)["notes"]],
                          [second["body"], first["body"]])
         self.assertEqual(self.workday.issue(other)["notes"], [])
         for bad_url, bad_body in [("invalid", "Note"), (url, " "), (url, "x" * 2001)]:
             with self.assertRaises(ValueError):
                 self.workday.add_issue_note(bad_url, bad_body)
+
+    def test_only_opted_in_issue_notes_reach_a_recheck_worker(self):
+        issue = {"url": "https://github.com/Expensify/App/issues/110457", "title": "Vendor duplication",
+                 "body": "Retest needed", "column": "Daily", "state": "Ready for triage"}
+        comment = {"url": issue["url"] + "#issuecomment-1", "created_at": "2026-12-27T10:00:00Z",
+                   "body": "The Vendors field was absent."}
+        issue["comments"] = [comment]
+        result = {"outcome": "triaged", "issue_type": "Vendor duplication", "headline": "Retest needed",
+                  "findings": [], "next_step": "Check fixtures", "next_owner": "agent", "question": "", "evidence_links": []}
+        with mock.patch("workday.threading.Thread.start"):
+            parent = self.workday.start([issue], all_issue_types=True)["run"]
+            self.workday._finish_run(parent["id"], {"status": "complete", "ended_at": "2026-12-27T10:00:00+00:00",
+                                                    "result_json": json.dumps(result)}, issue, result)
+            child = self.workday.recheck_comments(parent["id"], issue)["run"]
+            self.workday._finish_run(child["id"], {"status": "complete", "ended_at": "2026-12-27T10:01:00+00:00",
+                                                   "result_json": json.dumps(result)}, issue, result)
+        self.assertFalse(self.workday.issue(issue["url"])["runs"][0]["can_recheck_comments"])
+        private = self.workday.add_issue_note(issue["url"], "Private local correction")
+        shared = self.workday.add_issue_note(issue["url"], "Check other local DualEntry workspaces first")
+        with self.assertRaisesRegex(ValueError, "not found"):
+            self.workday.share_issue_note("https://github.com/Expensify/App/issues/2", shared["note"]["id"], True)
+        self.assertEqual(self.workday.share_issue_note(issue["url"], shared["note"]["id"], True)["note"]["shared_with_workers"], 1)
+        self.assertTrue(self.workday.issue(issue["url"])["runs"][0]["recheck_uses_new_note"])
+        with mock.patch("workday.threading.Thread.start"):
+            grandchild = self.workday.recheck_comments(child["id"], issue)["run"]
+        self.assertEqual(grandchild["used_note_ids"], [shared["note"]["id"]])
+        fake_codex = self.root / "fake-note-codex"
+        fake_codex.write_text(
+            f"#!{sys.executable}\nimport json, sys\n"
+            "prompt = sys.stdin.read()\n"
+            "assert 'Check other local DualEntry workspaces first' in prompt\n"
+            "assert 'Private local correction' not in prompt\n"
+            "print(json.dumps({'type': 'item.completed', 'item': {'type': 'agent_message', 'text': 'Fixture check planned'}}))\n"
+            "print(json.dumps({'type': 'turn.completed', 'usage': {'input_tokens': 100, 'cached_input_tokens': 0, 'output_tokens': 30}}))\n"
+        )
+        fake_codex.chmod(0o755)
+        self.workday._run(grandchild["id"], issue, str(fake_codex),
+                          self.workday.state_dir / "triage-workspace", "test-model", result, True)
+        self.assertEqual(self.workday.status()["run"]["status"], "complete")
+        self.assertEqual(self.workday.issue(issue["url"])["runs"][0]["used_note_ids"], [shared["note"]["id"]])
+        self.assertEqual(self.workday.share_issue_note(issue["url"], shared["note"]["id"], False)["note"]["shared_with_workers"], 0)
+        self.assertEqual(private["note"]["shared_with_workers"], 0)
+
+    def test_revoked_note_is_removed_before_worker_prompt(self):
+        issue = {"url": "https://github.com/Expensify/App/issues/12", "title": "Test note revocation",
+                 "body": "Investigate", "column": "Daily", "state": "Ready for triage"}
+        note_id = self.workday.add_issue_note(issue["url"], "Revoked instruction")["note"]["id"]
+        self.workday.share_issue_note(issue["url"], note_id, True)
+        with mock.patch("workday.threading.Thread.start"):
+            run = self.workday.start([issue], all_issue_types=True)["run"]
+        self.assertEqual(run["used_note_ids"], [note_id])
+        self.workday.share_issue_note(issue["url"], note_id, False)
+        fake_codex = self.root / "fake-revoked-note-codex"
+        fake_codex.write_text(
+            f"#!{sys.executable}\nimport json, sys\n"
+            "assert 'Revoked instruction' not in sys.stdin.read()\n"
+            "print(json.dumps({'type': 'item.completed', 'item': {'type': 'agent_message', 'text': 'No note included'}}))\n"
+            "print(json.dumps({'type': 'turn.completed', 'usage': {'input_tokens': 100, 'cached_input_tokens': 0, 'output_tokens': 30}}))\n"
+        )
+        fake_codex.chmod(0o755)
+        self.workday._run(run["id"], issue, str(fake_codex), self.root, "test-model")
+        self.assertEqual(self.workday.issue(issue["url"])["runs"][0]["used_note_ids"], [])
+
+    def test_existing_private_notes_migrate_without_being_shared(self):
+        legacy_dir = self.root / "legacy-notes"
+        legacy_dir.mkdir()
+        with sqlite3.connect(legacy_dir / "workday.sqlite") as db:
+            db.execute("""CREATE TABLE issue_notes (id TEXT PRIMARY KEY, issue_url TEXT NOT NULL,
+                          body TEXT NOT NULL, created_at TEXT NOT NULL)""")
+            db.execute("INSERT INTO issue_notes VALUES ('old', 'https://github.com/Expensify/App/issues/12', 'Keep private', '2026-12-28T10:00:00+00:00')")
+        migrated = Workday(legacy_dir)
+        note = migrated.issue("https://github.com/Expensify/App/issues/12")["notes"][0]
+        self.assertEqual(note["body"], "Keep private")
+        self.assertEqual(note["shared_with_workers"], 0)
+        self.assertIsNone(note["shared_at"])
 
     def test_structured_result_preserves_the_short_decision_fields(self):
         result = result_from_message('{"outcome":"needs_user","headline":"Provider response may contain sensitive data","findings":["The logger stores the full response"],"next_step":"Inspect a sanitized sample","next_owner":"user","question":"Can you share the response shape?","evidence_links":["https://github.com/Expensify/Auth/commit/123"]}')

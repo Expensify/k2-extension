@@ -69,7 +69,7 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 ## Workday pilot
 
 The local K2 dashboard has a bounded Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 31 and restart it. Open
+`python3 companion/k2_todo.py install` from this checkout to install companion version 32 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
 the first ready issue of any type in Daily, Weekly, then Monthly order. A Workday start now opens a durable
 four-issue batch. K2 starts one worker at a time, refreshing the assigned-issue list and recent comments before
@@ -134,8 +134,18 @@ their saved report.
 
 Version 31 adds **Local notes** to each issue in Workday history. Add a note or correction there and it will
 appear with its timestamp after a reload or companion restart. Notes are append-only and scoped to the issue.
-They stay in the local companion database; they are not sent to a Codex worker or posted to GitHub. This is
-the first visible notes slice, not a learned workflow or an instruction that agents automatically use.
+They stay private in the local companion database by default and are never posted to GitHub.
+
+Version 32 adds a collapsed **Today's Workday review** in history. It summarizes saved run counts, elapsed
+worker time, reported tokens, API-equivalent estimated usage, and handoff counts from the local database. It
+makes no model call and does not read or send note contents. Refresh it after a run to see updated figures.
+Version 32 also adds per-note **Share with Workday agents** opt-in. Only notes explicitly shared are included
+in future Codex Workday worker prompts, at most the five newest shared notes for that issue. A run records the
+note IDs it included, and history shows their text under a collapsed section. **Stop sharing** prevents future
+runs from including the note; it cannot retract a prompt already sent. Sharing alone starts no worker. If a
+note is shared after a completed comment recheck, history offers one explicit **Recheck with shared note and
+issue comments** action, subject to the existing issue-refresh, pause, and estimated-budget checks. That
+action starts one read-only Codex run, not a new four-issue batch.
 
 Version 21 adds a no-cost **agent QA preflight** record for completed results whose next step explicitly says to retest or run browser QA. Future qualifying results create the record automatically instead of making a user-owned test request. For an older saved result, open it in **Workday history** and click **Prepare agent QA preflight**. K2 refreshes the assigned issue, stores the required integration and a local fixture lookup, and removes a pending request from **Needs you** for that run. The preflight appears in the run's history, including whether the issue changed. **QA fixture memory** in history lists verified account and workspace metadata with the source and check time; it contains no credentials. A stored fixture is at most a lead and must be rechecked before live testing. This slice does not start a QA worker, interact with a browser, or consume model tokens. The next slice will execute the agent-owned QA task.
 

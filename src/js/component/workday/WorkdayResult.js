@@ -34,7 +34,9 @@ const propTypes = {
         worktree_path: PropTypes.string,
         base_sha: PropTypes.string,
     }).isRequired,
+    notes: PropTypes.arrayOf(PropTypes.object),
 };
+const defaultProps = {notes: []};
 const NEXT_OWNER_LABELS = {user: 'You', other: 'Someone else', agent: 'Agent'};
 const QA_STATUS_LABELS = {
     ready: 'Verified local fixture recorded',
@@ -58,7 +60,7 @@ const CODE_STATUS_LABELS = {
     interrupted: 'Code worker interrupted',
 };
 
-function WorkdayResult({run}) {
+function WorkdayResult({run, notes}) {
     const result = run.result;
     const agentHandoff = run.qa_handoff || run.code_handoff;
     const agentBlockedFollowup =
@@ -194,6 +196,19 @@ function WorkdayResult({run}) {
                         : `Source checkout: ${run.checkout_name}`}
                 </small>
             )}
+            {!!(run.used_note_ids && run.used_note_ids.length) && (
+                <details>
+                    <summary>{`Local notes included in this run (${run.used_note_ids.length})`}</summary>
+                    <ul>
+                        {_.map(run.used_note_ids, noteID => {
+                            const note = _.findWhere(notes, {id: noteID});
+                            return (
+                                <li key={noteID}>{note ? note.body : `Saved note ${noteID}`}</li>
+                            );
+                        })}
+                    </ul>
+                </details>
+            )}
             <small>{`Requested model: ${run.model} · ${run.input_tokens ?? 'pending'} input tokens (${run.cached_input_tokens ?? 'pending'} cached), ${run.output_tokens ?? 'pending'} output tokens`}</small>
             {run.estimated_usd !== null && run.estimated_usd !== undefined && (
                 <small>{`API-equivalent estimate: $${run.estimated_usd.toFixed(4)} (not a billed charge)`}</small>
@@ -220,5 +235,6 @@ function WorkdayResult({run}) {
 }
 
 WorkdayResult.propTypes = propTypes;
+WorkdayResult.defaultProps = defaultProps;
 
 export default WorkdayResult;

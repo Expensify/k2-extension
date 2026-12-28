@@ -386,6 +386,7 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
             const paths = {
                 status: '/api/workday/status',
                 budget: '/api/workday/budget',
+                'daily-review': '/api/workday/daily-review',
                 'approve-spend': '/api/workday/spend-approval',
                 start: '/api/workday/start',
                 next: '/api/workday/next',
@@ -401,6 +402,7 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 history: `/api/workday/history?search=${encodeURIComponent(data.search || '')}&offset=${encodeURIComponent(data.offset || 0)}`,
                 issue: `/api/workday/issue?url=${encodeURIComponent(data.url || '')}&offset=${encodeURIComponent(data.offset || 0)}`,
                 'note-add': '/api/workday/notes',
+                'note-share': '/api/workday/notes/share',
                 decisions: '/api/workday/decisions',
                 'decision-demo': '/api/workday/decision/demo',
                 'decision-respond': '/api/workday/decision/respond',
@@ -427,6 +429,7 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     'decision-demo',
                     'decision-respond',
                     'note-add',
+                    'note-share',
                 ].includes(request.command)
             ) {
                 body = data;

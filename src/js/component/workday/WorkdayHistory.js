@@ -22,6 +22,10 @@ function formatTime(value) {
     return new Date(value).toLocaleString();
 }
 
+function formatEstimate(value, digits) {
+    return typeof value === 'number' ? value.toFixed(digits) : 'unavailable';
+}
+
 function codeWorkerButtonLabel(run, busy) {
     if (busy) {
         return 'Refreshing source and issue…';
@@ -29,6 +33,15 @@ function codeWorkerButtonLabel(run, busy) {
     return run.code_handoff && run.code_handoff.status === 'failed'
         ? 'Retry isolated code worker'
         : 'Start isolated code worker';
+}
+
+function recheckButtonLabel(run, busy) {
+    if (busy) {
+        return 'Checking discussion and budget…';
+    }
+    return run.recheck_uses_new_note
+        ? 'Recheck with shared note and issue comments'
+        : 'Recheck with issue comments';
 }
 
 class WorkdayHistory extends React.Component {
@@ -44,6 +57,7 @@ class WorkdayHistory extends React.Component {
             notes: [],
             noteDraft: '',
             noteSaving: false,
+            noteSharingID: null,
             noteError: null,
             runs: [],
             runTotal: 0,
@@ -56,6 +70,8 @@ class WorkdayHistory extends React.Component {
             continuationMessage: null,
             qaFixtures: [],
             fixtureError: null,
+            dailyReview: null,
+            dailyReviewError: null,
         };
         this.historyRequestID = 0;
         this.issueRequestID = 0;
@@ -64,6 +80,8 @@ class WorkdayHistory extends React.Component {
         this.search = this.search.bind(this);
         this.loadFixtures = this.loadFixtures.bind(this);
         this.saveNote = this.saveNote.bind(this);
+        this.shareNote = this.shareNote.bind(this);
+        this.loadDailyReview = this.loadDailyReview.bind(this);
     }
 
     componentDidMount() {
@@ -86,6 +104,9 @@ class WorkdayHistory extends React.Component {
             return;
         }
         this.loadHistory();
+        if (this.state.dailyReview) {
+            this.loadDailyReview();
+        }
         if (this.state.selectedURL && current && this.state.selectedURL === current.issue_url) {
             this.loadIssue(current.issue_url);
         }
@@ -130,6 +151,7 @@ class WorkdayHistory extends React.Component {
             notes: prevState.selectedURL === url ? prevState.notes : [],
             noteDraft: prevState.selectedURL === url ? prevState.noteDraft : '',
             noteSaving: prevState.selectedURL === url && prevState.noteSaving,
+            noteSharingID: prevState.selectedURL === url ? prevState.noteSharingID : null,
             noteError: null,
         }));
         Todo.workdayRequest('issue', {url, offset}).then(response => {
@@ -187,6 +209,33 @@ class WorkdayHistory extends React.Component {
             });
     }
 
+    shareNote(note) {
+        const issueURL = this.state.selectedURL;
+        this.setState({noteSharingID: note.id, noteError: null});
+        Todo.workdayRequest('note-share', {
+            issue_url: issueURL,
+            note_id: note.id,
+            shared: !note.shared_with_workers,
+        })
+            .then(response => {
+                if (this.state.selectedURL !== issueURL) {
+                    return;
+                }
+                if (!response.success) {
+                    this.setState({noteSharingID: null, noteError: response.error});
+                    return;
+                }
+                this.setState({noteSharingID: null});
+                this.loadIssue(issueURL);
+            })
+            .catch(error => {
+                if (this.state.selectedURL !== issueURL) {
+                    return;
+                }
+                this.setState({noteSharingID: null, noteError: error.message});
+            });
+    }
+
     search(event) {
         event.preventDefault();
         const search = this.state.searchInput.trim();
@@ -198,6 +247,7 @@ class WorkdayHistory extends React.Component {
             notes: [],
             noteDraft: '',
             noteSaving: false,
+            noteSharingID: null,
         });
         this.loadHistory(0, search);
     }
@@ -212,10 +262,38 @@ class WorkdayHistory extends React.Component {
         });
     }
 
+    loadDailyReview() {
+        Todo.workdayRequest('daily-review').then(response => {
+            if (!response.success) {
+                this.setState({dailyReviewError: response.error});
+                return;
+            }
+            this.setState({dailyReview: response, dailyReviewError: null});
+        });
+    }
+
     render() {
         return (
             <section className="k2-workday-history">
                 <h3>Workday history</h3>
+                <details onToggle={event => event.currentTarget.open && this.loadDailyReview()}>
+                    <summary>Today&apos;s Workday review</summary>
+                    <p>Saved run metrics and handoff counts; no model call.</p>
+                    <button type="button" className="btn btn-sm" onClick={this.loadDailyReview}>
+                        Refresh review
+                    </button>
+                    {this.state.dailyReviewError && (
+                        <p role="alert">{this.state.dailyReviewError}</p>
+                    )}
+                    {this.state.dailyReview && (
+                        <div>
+                            <p>{`${this.state.dailyReview.day}: ${this.state.dailyReview.runs} runs across ${this.state.dailyReview.issues} issues; ${this.state.dailyReview.statuses.complete} complete, ${this.state.dailyReview.statuses.failed} failed, ${this.state.dailyReview.statuses.interrupted} interrupted, ${this.state.dailyReview.statuses.running} running.`}</p>
+                            <p>{`Elapsed worker time: ${Math.round(this.state.dailyReview.elapsed_seconds / 60)} minutes. Reported tokens: ${this.state.dailyReview.input_tokens} input (${this.state.dailyReview.cached_input_tokens} cached), ${this.state.dailyReview.output_tokens} output.`}</p>
+                            <p>{`API-equivalent estimate counted toward today's ceiling: $${formatEstimate(this.state.dailyReview.estimated_counted_usd, 4)} of $${formatEstimate(this.state.dailyReview.daily_usd_limit, 2)}. This is not a billed charge.`}</p>
+                            <p>{`Handoffs: ${this.state.dailyReview.pending_questions} questions waiting now; ${this.state.dailyReview.questions_today} worker questions created today; ${this.state.dailyReview.qa_fixture_checks} QA fixture checks and ${this.state.dailyReview.blocked_code} blocked code handoffs recorded today.`}</p>
+                        </div>
+                    )}
+                </details>
                 <details>
                     <summary>{`QA fixture memory (${this.state.qaFixtures.length})`}</summary>
                     <p>
@@ -309,6 +387,7 @@ class WorkdayHistory extends React.Component {
                                     notes: [],
                                     noteDraft: '',
                                     noteSaving: false,
+                                    noteSharingID: null,
                                 });
                             }}
                         >
@@ -326,8 +405,9 @@ class WorkdayHistory extends React.Component {
                         <section className="k2-workday-issue-notes">
                             <h5>Local notes</h5>
                             <p>
-                                Saved on this computer. These notes are not sent to workers or
-                                GitHub.
+                                Saved on this computer. Only notes you explicitly share are sent to
+                                future Workday Codex workers. Stopping sharing affects future runs
+                                only; notes are never posted to GitHub.
                             </p>
                             <form onSubmit={this.saveNote}>
                                 <textarea
@@ -354,6 +434,16 @@ class WorkdayHistory extends React.Component {
                                         <li key={note.id}>
                                             <small>{formatTime(note.created_at)}</small>
                                             <p style={{whiteSpace: 'pre-wrap'}}>{note.body}</p>
+                                            <button
+                                                type="button"
+                                                className="btn btn-sm"
+                                                disabled={this.state.noteSharingID === note.id}
+                                                onClick={() => this.shareNote(note)}
+                                            >
+                                                {note.shared_with_workers
+                                                    ? 'Stop sharing with Workday agents'
+                                                    : 'Share with Workday agents'}
+                                            </button>
                                         </li>
                                     ))}
                                 </ul>
@@ -367,7 +457,7 @@ class WorkdayHistory extends React.Component {
                         {_.map(this.state.runs, run => (
                             <div key={run.id} className="k2-workday-history-run">
                                 <small>{formatTime(run.started_at)}</small>
-                                <WorkdayResult run={run} />
+                                <WorkdayResult run={run} notes={this.state.notes} />
                                 {run.can_prepare_qa && (
                                     <button
                                         type="button"
@@ -531,9 +621,10 @@ class WorkdayHistory extends React.Component {
                                                 );
                                         }}
                                     >
-                                        {this.state.continuingRunID === run.id
-                                            ? 'Checking discussion and budget…'
-                                            : 'Recheck with issue comments'}
+                                        {recheckButtonLabel(
+                                            run,
+                                            this.state.continuingRunID === run.id,
+                                        )}
                                     </button>
                                 )}
                             </div>

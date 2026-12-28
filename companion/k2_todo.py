@@ -46,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 31
+VERSION = 32
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -572,6 +572,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, get_workday().status())
         if url.path == "/api/workday/budget":
             return self.reply(200, get_workday().budget())
+        if url.path == "/api/workday/daily-review":
+            return self.reply(200, get_workday().daily_review())
         if url.path == "/api/workday/decisions":
             return self.reply(200, get_workday().decisions())
         if url.path == "/api/workday/qa/fixtures":
@@ -608,6 +610,15 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Invalid note request size")
                 body = json.loads(self.rfile.read(length))
                 return self.reply(200, get_workday().add_issue_note(body["issue_url"], body["body"]))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path == "/api/workday/notes/share":
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if length < 1 or length > 10000:
+                    raise ValueError("Invalid note sharing request size")
+                body = json.loads(self.rfile.read(length))
+                return self.reply(200, get_workday().share_issue_note(body["issue_url"], body["note_id"], body["shared"]))
             except (KeyError, ValueError, TypeError) as error:
                 return self.reply(400, {"error": str(error)})
         if self.path == "/api/shutdown":
