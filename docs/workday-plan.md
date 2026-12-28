@@ -41,6 +41,8 @@ This is the short progress list. The detailed pilot record and test evidence rem
 
 **Verification.** The isolated page passed a DOM test against its loopback server covering all four sample rows, park/reload/undo, per-note sharing, two sequential simulated starts, history visibility, and pause. The v34 upgrade preserved 18 live runs across nine issues, six pending requests, and the temporary daily ceiling. App #110457 is parked locally pending a workspace or contributor. Live Chrome acceptance remains open.
 
+**Live coverage check passed, December 28.** K2 classified 56 board issues. Alex refreshed during the batch. Four distinct issue-level triages completed serially (Expensify #721475, #720031, #719506, then App #110082) from 21:43:31 to 21:44:40 UTC. The four-start limit was reached, App #110457 stayed parked, and the batch created zero worker requests. All four results proposed an agent next step. Combined API-equivalent estimate was $0.0254. This verified triage and queue recovery. Execution of the proposed follow-ups remains a separate milestone.
+
 **Today's live acceptance test after approval and implementation.** Start once on a mixed board. Every unique issue has a visible disposition. An existing other-owner issue is parked, a blocked issue frees the slot, and a different eligible issue starts. Refresh midway and confirm no duplicate. Measure issues accounted for, issues advanced, human interventions, and estimated dollars. Stop at the current batch cap for the first live test. If time is limited, ship the coverage view and handoff first and test recommendations separately.
 
 **Later.** Add authenticated phone access to a narrow dashboard after the local controls and access model pass review. Start with status and history, then scoped decisions with expiring sessions and a decision log. Keep the machine responsible for execution. Any tunnel is a separate deployment decision. Additional VMs, parallel workers, and deeper integration-specific QA remain later milestones.
@@ -160,4 +162,4 @@ For premium escalation, show what the default model already tried, the precise u
 
 **Example experiment:** if BugBot workers repeatedly fetch unchanged PR history, count the extra reads and tokens. Trial reusing the last snapshot, verify a new review comment is still detected, and compare usage on the next matching issues. Save the result even if the experiment fails. Shared skills, integrations, and approval rules change only after review.
 
-**Next session:** verify the saved DualEntry park and board totals in Chrome, run one live serial batch, and compare its rows and history across a refresh before expanding dispatch.
+**Next session:** review how the four agent-owned results route into bounded follow-ups, then test one before increasing the dispatch cap.
