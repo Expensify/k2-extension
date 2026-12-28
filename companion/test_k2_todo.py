@@ -393,7 +393,12 @@ class ServerTest(CompanionTestCase):
         self.assertEqual(call("/api/workday/status", headers=header)[1]["run"], None)
         with mock.patch.object(k2_todo.get_workday(), "start", return_value={"run": None, "paused": False}) as start:
             self.assertEqual(call("/api/workday/start", {"queue": [], "automatic_after_run_id": "prior"}, header)[0], 200)
-            start.assert_called_once_with([], None, False, None, "prior")
+            start.assert_called_once_with([], None, False, None, "prior", False)
+        self.assertEqual(call("/api/workday/dispatch/stop", {"dispatch_id": "missing"}, header)[0], 400)
+        with mock.patch.object(k2_todo.get_workday(), "stop_dispatch", return_value={"dispatch": {"active": False}}) as stop:
+            self.assertEqual(call("/api/workday/dispatch/stop", {"dispatch_id": "batch", "expected_run_id": "parent"}, header),
+                             (200, {"dispatch": {"active": False}}))
+            stop.assert_called_once_with("batch", "parent", "Stopped after a queue refresh error")
         with mock.patch.object(k2_todo.get_workday(), "pause_now", return_value={"paused": True, "run": None}) as pause_now:
             self.assertEqual(call("/api/workday/pause-now", {}, header), (200, {"paused": True, "run": None}))
             pause_now.assert_called_once_with()

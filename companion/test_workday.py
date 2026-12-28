@@ -133,17 +133,19 @@ class WorkdayTest(unittest.TestCase):
         second = {**first, "url": "https://github.com/Expensify/Expensify/issues/52", "title": "Second"}
         third = {**first, "url": "https://github.com/Expensify/Expensify/issues/53", "title": "Third"}
         with mock.patch("workday.threading.Thread.start"):
-            initial = self.workday.start([first, second, third], all_issue_types=True)["run"]
+            initial = self.workday.start([first, second, third], all_issue_types=True, dispatch=True)["run"]
             self.workday._update(initial["id"], status="complete", ended_at="2026-12-28T12:00:00+00:00")
-            with self.assertRaisesRegex(ValueError, "completed Workday run changed"):
+            with self.assertRaisesRegex(ValueError, "batch is no longer ready"):
                 self.workday.start([first, second, third], all_issue_types=True,
                                    automatic_after_run_id="missing")
             followup = self.workday.start([first, second, third], all_issue_types=True,
                                           automatic_after_run_id=initial["id"])["run"]
         self.assertEqual(followup["issue_url"], second["url"])
         self.assertNotEqual(followup["id"], initial["id"])
+        dispatch_id = self.workday.status()["dispatch"]["id"]
+        self.assertTrue(self.workday.stop_dispatch(dispatch_id, initial["id"], "Stale tab error")["dispatch"]["active"])
         self.workday._update(followup["id"], status="complete", ended_at="2026-12-28T12:01:00+00:00")
-        with self.assertRaisesRegex(ValueError, "completed Workday run changed"):
+        with self.assertRaisesRegex(ValueError, "batch is no longer ready"):
             self.workday.start([first, second, third], all_issue_types=True,
                                automatic_after_run_id=initial["id"])
         self.workday.pause_now()
@@ -160,7 +162,7 @@ class WorkdayTest(unittest.TestCase):
         weekly = {**first, "url": "https://github.com/Expensify/Expensify/issues/63", "title": "Weekly",
                   "column": "Weekly"}
         with mock.patch("workday.threading.Thread.start"):
-            initial = self.workday.start([first], all_issue_types=True)["run"]
+            initial = self.workday.start([first], all_issue_types=True, dispatch=True)["run"]
             self.workday._update(initial["id"], status="complete", ended_at="2026-12-28T12:00:00+00:00")
             with mock.patch.object(self.workday, "_budget", return_value={"can_start_usd": False}):
                 with self.assertRaisesRegex(ValueError, "allowance has no room"):
@@ -169,6 +171,65 @@ class WorkdayTest(unittest.TestCase):
             followup = self.workday.start([first, held, weekly], all_issue_types=True,
                                           automatic_after_run_id=initial["id"])["run"]
         self.assertEqual(followup["issue_url"], weekly["url"])
+
+    def test_dispatch_survives_restart_and_stops_after_four_runs(self):
+        queue = [{"url": f"https://github.com/Expensify/Expensify/issues/{number}", "title": f"Issue {number}",
+                  "body": "", "column": "Daily", "state": "Ready for triage"} for number in range(71, 76)]
+        with mock.patch("workday.threading.Thread.start"):
+            run = self.workday.start(queue, all_issue_types=True, dispatch=True)["run"]
+            dispatch_id = self.workday.status()["dispatch"]["id"]
+            self.assertEqual(self.workday.status()["dispatch"]["remaining"], 3)
+            for expected in range(2, 5):
+                self.workday._update(run["id"], status="complete", ended_at="2026-12-28T12:00:00+00:00")
+                restarted = Workday(self.root / "state")
+                self.assertTrue(restarted.status()["dispatch"]["active"])
+                self.assertEqual(restarted.status()["dispatch"]["id"], dispatch_id)
+                run = restarted.start(queue, all_issue_types=True, automatic_after_run_id=run["id"])["run"]
+                self.assertEqual(restarted.status()["dispatch"]["started"], expected)
+                self.workday = restarted
+            self.workday._update(run["id"], status="complete", ended_at="2026-12-28T12:00:00+00:00")
+        finished = self.workday.status()["dispatch"]
+        self.assertFalse(finished["active"])
+        self.assertEqual((finished["started"], finished["remaining"]), (4, 0))
+        self.assertEqual(finished["reason"], "Batch complete")
+        with self.assertRaisesRegex(ValueError, "batch is no longer ready"):
+            self.workday.start(queue, all_issue_types=True, automatic_after_run_id=run["id"])
+
+    def test_dispatch_stops_on_pause_error_or_new_day(self):
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/81", "title": "Issue",
+                 "body": "", "column": "Daily", "state": "Ready for triage"}
+        with mock.patch("workday.threading.Thread.start"):
+            run = self.workday.start([issue], all_issue_types=True, dispatch=True)["run"]
+        dispatch_id = self.workday.status()["dispatch"]["id"]
+        self.workday._update(run["id"], status="failed", ended_at="2026-12-28T12:00:00+00:00")
+        self.assertFalse(self.workday.status()["dispatch"]["active"])
+        self.assertIn("without completing", self.workday.status()["dispatch"]["reason"])
+        self.assertFalse(self.workday.stop_dispatch(dispatch_id, run["id"], "No eligible issue remained")["dispatch"]["active"])
+        self.assertEqual(self.workday.status()["dispatch"]["reason"], "No eligible issue remained")
+        with mock.patch("workday.local_day_key", return_value="2026-12-29"):
+            self.assertFalse(self.workday.status()["dispatch"]["active"])
+
+    def test_dispatch_waits_for_new_start_after_local_day_changes(self):
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/91", "title": "Issue",
+                 "body": "", "column": "Daily", "state": "Ready for triage"}
+        with mock.patch("workday.threading.Thread.start"):
+            run = self.workday.start([issue], all_issue_types=True, dispatch=True)["run"]
+        self.workday._update(run["id"], status="complete", ended_at="2026-12-28T12:00:00+00:00")
+        with mock.patch("workday.local_day_key", return_value="2026-12-29"):
+            state = self.workday.status()["dispatch"]
+            self.assertFalse(state["active"])
+            self.assertIn("new local day", state["reason"])
+
+    def test_pause_stops_durable_batch_and_restart_does_not_retry_active_worker(self):
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/92", "title": "Issue",
+                 "body": "", "column": "Daily", "state": "Ready for triage"}
+        with mock.patch("workday.threading.Thread.start"):
+            run = self.workday.start([issue], all_issue_types=True, dispatch=True)["run"]
+        self.assertFalse(self.workday.pause_now()["dispatch"]["active"])
+        restarted = Workday(self.root / "state")
+        self.assertEqual(restarted.status()["run"]["status"], "interrupted")
+        self.assertFalse(restarted.status()["dispatch"]["active"])
+        self.assertTrue(restarted.status()["paused"])
 
     def test_rejects_missing_or_invalid_queue(self):
         with self.assertRaisesRegex(ValueError, "queue must be"):

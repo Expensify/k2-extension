@@ -1,13 +1,13 @@
 /**
- * Decide whether the tab that started a two-issue pilot may start its one follow-up.
- * The companion independently checks the parent run, fresh queue, pause, and budget.
+ * Decide whether a durable one-worker batch needs another fresh issue check.
+ * The companion independently checks the parent run, pause, and budget.
  */
-export default function workdayAutoDispatch(run, paused, trackedRunID, remaining, busy) {
-    if (!trackedRunID || busy || (run && run.id === trackedRunID && run.status === 'running')) {
+export default function workdayAutoDispatch(run, paused, dispatch, busy, attemptedRunID) {
+    if (!dispatch || !dispatch.active || paused || busy || !run || run.status === 'running') {
         return 'wait';
     }
-    if (!run || run.id !== trackedRunID) {
+    if (run.id !== dispatch.last_run_id || run.status !== 'complete') {
         return 'stop';
     }
-    return run.status === 'complete' && !paused && remaining > 0 ? 'start' : 'stop';
+    return dispatch.remaining > 0 && attemptedRunID !== run.id ? 'start' : 'wait';
 }

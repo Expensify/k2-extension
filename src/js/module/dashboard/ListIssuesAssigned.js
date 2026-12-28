@@ -17,6 +17,7 @@ import * as IssueTags from '../../lib/issueTags';
 import extractQuotedTitleTerms from '../../lib/extractQuotedTitleTerms';
 import * as WorkdayPreview from '../../lib/workdayPreview';
 import workdayAutoDispatch from '../../lib/workdayAutoDispatch';
+import readWorkdayPriorities from '../../lib/workdayPriorities';
 import WorkdayHistory from '../../component/workday/WorkdayHistory';
 import WorkdayNeedsYou from '../../component/workday/WorkdayNeedsYou';
 import WorkdayResult from '../../component/workday/WorkdayResult';
@@ -111,8 +112,8 @@ class ListIssuesAssigned extends React.Component {
             workdayRepository: '',
         };
         this.needsYouRequestID = 0;
-        this.autoContinueRunID = null;
-        this.autoContinueRemaining = 0;
+        this.dispatchAttemptRunID = null;
+        this.dispatchRequestInFlight = false;
         this.fetch = this.fetch.bind(this);
         this.previewWorkday = this.previewWorkday.bind(this);
         this.getWorkdayIssueSnapshot = this.getWorkdayIssueSnapshot.bind(this);
@@ -138,13 +139,18 @@ class ListIssuesAssigned extends React.Component {
     componentDidMount() {
         this.fetch();
         this.pollNeedsYouCount();
+        this.pollWorkday();
         this.needsYouInterval = setInterval(this.pollNeedsYouCount, 30000);
         this.workdayInterval = setInterval(() => {
             if (
                 !this.state.showWorkdayPreview &&
                 !this.state.showWorkdayHistory &&
                 !this.state.showWorkdayNeedsYou &&
-                !this.autoContinueRunID
+                !(
+                    this.state.workdayStatus &&
+                    this.state.workdayStatus.dispatch &&
+                    this.state.workdayStatus.dispatch.active
+                )
             ) {
                 return;
             }
@@ -251,13 +257,28 @@ class ListIssuesAssigned extends React.Component {
         );
     }
 
-    buildWorkdayRows(issues) {
+    buildWorkdayRows(issues, savedPriorities = null) {
         return WorkdayPreview.getWorkdayRows(
             _.map(
                 [
-                    {name: 'Daily', priorities: this.props.dailyPriorities},
-                    {name: 'Weekly', priorities: this.props.weeklyPriorities},
-                    {name: 'Monthly', priorities: this.props.monthlyPriorities},
+                    {
+                        name: 'Daily',
+                        priorities: savedPriorities
+                            ? savedPriorities.Daily
+                            : this.props.dailyPriorities,
+                    },
+                    {
+                        name: 'Weekly',
+                        priorities: savedPriorities
+                            ? savedPriorities.Weekly
+                            : this.props.weeklyPriorities,
+                    },
+                    {
+                        name: 'Monthly',
+                        priorities: savedPriorities
+                            ? savedPriorities.Monthly
+                            : this.props.monthlyPriorities,
+                    },
                 ],
                 column => ({
                     name: column.name,
@@ -314,49 +335,34 @@ class ListIssuesAssigned extends React.Component {
                     workdayNeedsPermission: false,
                 });
                 const run = response.run;
+                const dispatch = response.dispatch;
                 const autoAction = workdayAutoDispatch(
                     run,
                     response.paused,
-                    this.autoContinueRunID,
-                    this.autoContinueRemaining,
-                    this.state.workdayBusy,
+                    dispatch,
+                    this.state.workdayBusy || this.dispatchRequestInFlight,
+                    this.dispatchAttemptRunID,
                 );
-                if (autoAction !== 'wait') {
-                    if (autoAction === 'start') {
-                        this.autoContinueRemaining = 0;
-                        this.setState({
-                            workdayAutoMessage: 'Refreshing the queue for one automatic follow-up…',
-                        });
-                        this.startWorkday(run.id);
-                    } else {
-                        let message =
-                            'Automatic follow-up stopped. Review the interrupted or failed run.';
-                        if (response.paused) {
-                            message = 'Automatic follow-up canceled because Workday is paused.';
-                        } else if (!run || run.id !== this.autoContinueRunID) {
-                            message =
-                                'Automatic follow-up stopped because another run changed Workday status.';
-                        } else if (run.status === 'complete') {
-                            message =
-                                'Two-issue pilot finished. Review Workday history or start another batch.';
-                        }
-                        this.autoContinueRunID = null;
-                        this.autoContinueRemaining = 0;
-                        this.setState({workdayAutoMessage: message});
-                    }
-                }
-            } else {
-                if (this.autoContinueRunID) {
-                    this.autoContinueRunID = null;
-                    this.autoContinueRemaining = 0;
+                if (autoAction === 'start') {
+                    this.dispatchAttemptRunID = run.id;
+                    this.startWorkday(run.id, dispatch.id);
+                } else if (autoAction === 'stop') {
                     this.setState({
-                        workdayAutoMessage:
-                            'Automatic follow-up stopped because K2 lost the local companion connection.',
+                        workdayAutoMessage: 'Workday batch stopped because the latest run changed.',
+                    });
+                } else if (dispatch && dispatch.id && !this.state.workdayBusy) {
+                    this.setState({
+                        workdayAutoMessage: dispatch.active
+                            ? `Workday batch: ${dispatch.started} of ${dispatch.max_runs} issues started.`
+                            : `Workday batch stopped: ${dispatch.reason || 'review history before starting again'}.`,
                     });
                 }
+            } else {
                 this.setState({
                     workdayError: response.error,
                     workdayNeedsPermission: !!response.needsPermission,
+                    workdayAutoMessage:
+                        'Workday is waiting for the local companion connection. No new issue was started.',
                 });
             }
         });
@@ -389,26 +395,26 @@ class ListIssuesAssigned extends React.Component {
             .finally(() => this.setState({workdayBudgetBusy: false}));
     }
 
-    startWorkday(automaticAfterRunID = null) {
+    startWorkday(automaticAfterRunID = null, dispatchID = null) {
         if (!automaticAfterRunID) {
-            this.autoContinueRunID = null;
-            this.autoContinueRemaining = 1;
+            this.dispatchAttemptRunID = null;
         }
+        this.dispatchRequestInFlight = true;
         this.setState({
             workdayBusy: true,
             workdayError: null,
             workdayStartError: null,
             workdayStartStage: 'refreshing',
             workdayAutoMessage: automaticAfterRunID
-                ? 'Refreshing the queue for one automatic follow-up…'
-                : 'Two-issue pilot: one issue now, then one automatic follow-up.',
+                ? 'Refreshing the queue for the next issue…'
+                : 'Starting a durable four-issue Workday batch.',
         });
-        Issues.getAllAssigned(true)
-            .then(issues => {
+        Promise.all([Issues.getAllAssigned(true), readWorkdayPriorities()])
+            .then(([issues, savedPriorities]) => {
                 if (!issues) {
                     throw new Error('Could not refresh assigned issues. No worker started.');
                 }
-                const rows = this.buildWorkdayRows(issues);
+                const rows = this.buildWorkdayRows(issues, savedPriorities);
                 const queue = _.map(rows, row => ({
                     url: row.issue.url,
                     title: row.issue.title,
@@ -441,6 +447,7 @@ class ListIssuesAssigned extends React.Component {
                                     repository: this.state.workdayRepository.trim() || null,
                                     all_issue_types: true,
                                     automatic_after_run_id: automaticAfterRunID,
+                                    dispatch: !automaticAfterRunID,
                                     requested_issue_url: selection.issue_url,
                                     queue: selectedQueue,
                                 });
@@ -458,28 +465,46 @@ class ListIssuesAssigned extends React.Component {
                     workdayStatus: response,
                     workdayNeedsPermission: false,
                     workdayRepository: '',
+                    workdayAutoMessage:
+                        response.dispatch && response.dispatch.active
+                            ? `Workday batch: ${response.dispatch.started} of ${response.dispatch.max_runs} issues started.`
+                            : 'Another Workday run is already active.',
                 });
-                if (response.alreadyActive || !response.run) {
-                    this.autoContinueRunID = null;
-                    this.autoContinueRemaining = 0;
-                    this.setState({
-                        workdayAutoMessage:
-                            'Another Workday run is already active; no follow-up was scheduled.',
-                    });
-                } else {
-                    this.autoContinueRunID = response.run.id;
-                }
                 this.pollWorkdayBudget();
             })
-            .catch(error => {
-                this.autoContinueRunID = null;
-                this.autoContinueRemaining = 0;
+            .catch(async error => {
+                let status;
+                if (automaticAfterRunID && dispatchID) {
+                    try {
+                        status = await Todo.workdayRequest('dispatch-stop', {
+                            dispatch_id: dispatchID,
+                            expected_run_id: automaticAfterRunID,
+                            reason: `Fresh queue check failed: ${error.message}`,
+                        });
+                    } catch (stopError) {
+                        status = {success: false, error: stopError.message};
+                    }
+                }
+                let autoMessage = automaticAfterRunID
+                    ? 'Workday batch stopped before starting another issue.'
+                    : 'No Workday batch was started.';
+                if (status && !status.success) {
+                    autoMessage =
+                        'Could not confirm the batch stopped. Use Pause now before leaving K2.';
+                } else if (status && status.dispatch && status.dispatch.active) {
+                    autoMessage =
+                        'Another K2 tab advanced the batch. This tab will follow its status.';
+                }
                 this.setState({
                     workdayStartError: error.message,
-                    workdayAutoMessage: 'Automatic follow-up stopped.',
+                    workdayStatus: status && status.success ? status : this.state.workdayStatus,
+                    workdayAutoMessage: autoMessage,
                 });
             })
-            .finally(() => this.setState({workdayBusy: false, workdayStartStage: null}));
+            .finally(() => {
+                this.dispatchRequestInFlight = false;
+                this.setState({workdayBusy: false, workdayStartStage: null});
+            });
     }
 
     continueWorkdaySource(run) {
@@ -593,9 +618,7 @@ class ListIssuesAssigned extends React.Component {
     }
 
     pauseWorkday() {
-        this.autoContinueRunID = null;
-        this.autoContinueRemaining = 0;
-        this.setState({workdayAutoMessage: 'Automatic follow-up canceled.'});
+        this.setState({workdayAutoMessage: 'Stopping the active worker and Workday batch…'});
         Todo.workdayRequest('pause-now').then(response => {
             if (response.success) {
                 this.setState({
@@ -1090,6 +1113,9 @@ class ListIssuesAssigned extends React.Component {
                                             this.state.workdayBusy ||
                                             !this.state.workdayBudget ||
                                             !this.state.workdayBudget.can_start ||
+                                            (this.state.workdayStatus &&
+                                                this.state.workdayStatus.dispatch &&
+                                                this.state.workdayStatus.dispatch.active) ||
                                             (workdayRun && workdayRun.status === 'running')
                                         }
                                         onClick={() => this.startWorkday()}
@@ -1110,11 +1136,12 @@ class ListIssuesAssigned extends React.Component {
                                         Pause now
                                     </button>
                                     <small>
-                                        Two-issue pilot: K2 starts one read-only issue, then
-                                        refreshes the queue for one automatic follow-up after it
-                                        completes. Keep this dashboard tab open. Each run is capped
-                                        at 10 minutes or 30 commands. Pause now stops the active
-                                        worker and cancels the follow-up.
+                                        Four-issue pilot: K2 checks the current queue before each
+                                        read-only worker and runs one at a time. The batch survives
+                                        a dashboard refresh, and resumes when K2 is open. Keep this
+                                        tab open for continuous dispatch. Each run is capped at 10
+                                        minutes or 30 commands. Pause now stops the worker and
+                                        batch.
                                     </small>
                                 </div>
                                 {this.state.workdayAutoMessage && (

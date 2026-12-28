@@ -286,13 +286,55 @@ class Workday:
                 (*fields.values(), run_id),
             )
 
+    @staticmethod
+    def _dispatch_state(db):
+        row = db.execute("SELECT value FROM settings WHERE key = 'dispatch_state'").fetchone()
+        try:
+            state = json.loads(row["value"]) if row else {}
+        except (TypeError, ValueError):
+            state = {}
+        if not isinstance(state, dict) or not state.get("id"):
+            return {"active": False, "started": 0, "max_runs": 0, "remaining": 0}
+        state = dict(state)
+        if state.get("active"):
+            latest = db.execute("SELECT id, status FROM runs ORDER BY rowid DESC LIMIT 1").fetchone()
+            if state.get("day") != local_day_key():
+                state.update(active=False, reason="A new local day started. Start Workday again.")
+            elif not latest or latest["id"] != state.get("last_run_id"):
+                state.update(active=False, reason="Another Workday run changed the queue. Review history before restarting.")
+            elif latest["status"] not in ("running", "complete"):
+                state.update(active=False, reason="The latest worker stopped without completing. Review history before restarting.")
+            elif latest["status"] == "complete" and state.get("remaining", 0) <= 0:
+                state.update(active=False, reason="Batch complete")
+        return state
+
+    @staticmethod
+    def _save_dispatch_state(db, state):
+        db.execute("INSERT OR REPLACE INTO settings VALUES ('dispatch_state', ?)", (json.dumps(state),))
+
+    def stop_dispatch(self, dispatch_id, expected_run_id, reason="Stopped after a queue refresh error"):
+        if (not isinstance(dispatch_id, str) or len(dispatch_id) > 100 or
+                not isinstance(expected_run_id, str) or len(expected_run_id) > 100):
+            raise ValueError("Invalid Workday batch or parent run ID")
+        with self._lock:
+            with self._connect() as db:
+                state = self._dispatch_state(db)
+                if state.get("id") != dispatch_id:
+                    raise ValueError("This Workday batch is no longer current")
+                if state.get("last_run_id") == expected_run_id:
+                    state.update(active=False, reason=str(reason)[:200])
+                    self._save_dispatch_state(db, state)
+        return self.status()
+
     def status(self):
         with self._connect() as db:
             paused = db.execute("SELECT value FROM settings WHERE key = 'paused'").fetchone()
+            dispatch = self._dispatch_state(db)
             run = db.execute("SELECT * FROM runs ORDER BY rowid DESC LIMIT 1").fetchone()
             if not run:
-                return {"run": None, "paused": bool(paused and paused[0] == "1")}
-            return {"run": self._view_run(db, run, include_activity=True), "paused": bool(paused and paused[0] == "1")}
+                return {"run": None, "paused": bool(paused and paused[0] == "1"), "dispatch": dispatch}
+            return {"run": self._view_run(db, run, include_activity=True), "paused": bool(paused and paused[0] == "1"),
+                    "dispatch": dispatch}
 
     @staticmethod
     def _budget(db, model=None):
@@ -817,6 +859,10 @@ class Workday:
     def pause(self):
         with self._connect() as db:
             db.execute("INSERT OR REPLACE INTO settings VALUES ('paused', '1')")
+            state = self._dispatch_state(db)
+            if state.get("active"):
+                state.update(active=False, reason="Paused by you")
+                self._save_dispatch_state(db, state)
         return self.status()
 
     @staticmethod
@@ -836,6 +882,10 @@ class Workday:
         with self._lock:
             with self._connect() as db:
                 db.execute("INSERT OR REPLACE INTO settings VALUES ('paused', '1')")
+                state = self._dispatch_state(db)
+                if state.get("active"):
+                    state.update(active=False, reason="Paused by you")
+                    self._save_dispatch_state(db, state)
                 active = db.execute("SELECT id FROM runs WHERE status = 'running' LIMIT 1").fetchone()
             if active:
                 run_id = active["id"]
@@ -1135,7 +1185,7 @@ class Workday:
             return {"active": False, "issue_url": issue["url"]}
 
     def start(self, queue, repository=None, all_issue_types=False, requested_issue_url=None,
-              automatic_after_run_id=None):
+              automatic_after_run_id=None, dispatch=False):
         if not isinstance(queue, list) or len(queue) > 500:
             raise ValueError("queue must be a list of at most 500 issues")
         if type(all_issue_types) is not bool:
@@ -1144,6 +1194,10 @@ class Workday:
             raise ValueError("Invalid selected Workday issue URL")
         if automatic_after_run_id is not None and (not isinstance(automatic_after_run_id, str) or len(automatic_after_run_id) > 100):
             raise ValueError("Invalid Workday follow-up run ID")
+        if type(dispatch) is not bool:
+            raise ValueError("dispatch must be a boolean")
+        if dispatch and automatic_after_run_id is not None:
+            raise ValueError("An automatic follow-up already belongs to a Workday batch")
         codex = shutil.which("codex")
         if not codex:
             raise ValueError("Codex CLI is not installed")
@@ -1161,13 +1215,19 @@ class Workday:
                 if active:
                     return self.status()
                 paused = db.execute("SELECT value FROM settings WHERE key = 'paused'").fetchone()
+                dispatch_state = self._dispatch_state(db)
                 if automatic_after_run_id is not None:
                     if paused and paused["value"] == "1":
                         raise ValueError("Workday was paused before automatic follow-up; no worker started")
+                    if (not dispatch_state.get("active") or dispatch_state.get("last_run_id") != automatic_after_run_id
+                            or dispatch_state.get("remaining", 0) <= 0):
+                        raise ValueError("This Workday batch is no longer ready for automatic follow-up")
                     latest = db.execute("SELECT id, status, run_kind FROM runs ORDER BY rowid DESC LIMIT 1").fetchone()
                     if (not latest or latest["id"] != automatic_after_run_id or
                             latest["status"] != "complete" or latest["run_kind"] != "triage"):
                         raise ValueError("The completed Workday run changed before automatic follow-up; no worker started")
+                elif dispatch_state.get("active"):
+                    raise ValueError("Workday is already dispatching; use Pause now before starting a new batch")
                 prior = self._tried_today(db, bool(paused and paused["value"] == "1"))
                 issue = next((item for item in queue if self._eligible(item, all_issue_types) and item["url"] not in prior), None)
                 if not issue:
@@ -1193,6 +1253,15 @@ class Workday:
                     (run_id, issue["url"], issue["title"][:500], issue["column"], timestamp(), model,
                      budget["run_reservation"], checkout.name, json.dumps(rates), digest),
                 )
+                if dispatch:
+                    self._save_dispatch_state(db, {"id": str(uuid.uuid4()), "day": local_day_key(), "active": True,
+                                                   "started": 1, "max_runs": 4, "remaining": 3, "last_run_id": run_id,
+                                                   "reason": "Running the first issue"})
+                elif automatic_after_run_id is not None:
+                    dispatch_state.update(started=dispatch_state["started"] + 1,
+                                          remaining=dispatch_state["remaining"] - 1,
+                                          last_run_id=run_id, reason="Running the next issue")
+                    self._save_dispatch_state(db, dispatch_state)
                 db.execute("INSERT OR REPLACE INTO settings VALUES ('paused', '0')")
             self._activity(run_id, "Started one read-only BugBot investigation" if bugbot and (checkout / ".git").exists() else "Started one read-only issue triage")
             threading.Thread(target=self._run, args=(run_id, issue, codex, checkout, model), daemon=True).start()
