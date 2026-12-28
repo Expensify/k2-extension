@@ -701,7 +701,7 @@ class WorkdayTest(unittest.TestCase):
         restarted._finish_run("qa-run", {"status": "complete"}, issue, result)
         self.assertEqual(restarted.issue(issue["url"])["runs"][0]["qa_handoff"]["status"], "fixture_check")
 
-    def test_pilot_retester_step_is_agent_qa_but_access_request_stays_with_user(self):
+    def test_pilot_retester_access_question_routes_to_qa_preflight_first(self):
         issue = {"url": "https://github.com/Expensify/App/issues/110457", "title": "Vendor duplication",
                  "body": "DualEntry scenario", "column": "Daily", "state": "Ready for triage"}
         result = {"outcome": "needs_user", "issue_type": "Vendor duplication regression", "headline": "Retest needed",
@@ -715,8 +715,22 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(self.workday.decisions()["attention_count"], 0)
         self.assertEqual(self.workday.issue(issue["url"])["runs"][0]["qa_handoff"]["required_integration"], "DualEntry")
 
-        gated = {**result, "question": "Can you provide access to the staging account for this retest?"}
-        self.assertFalse(Workday._is_qa_step(gated))
+        access_question = {**result, "next_step": "Workday already owns QA. Have its pilot retester verify duplication in a workspace",
+                           "question": "Can you provide access to an eligible staging workspace?"}
+        self.assertTrue(Workday._is_qa_step(access_question))
+        with self.workday._connect() as db:
+            db.execute("INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model) "
+                       "VALUES ('pilot-retest-access', ?, ?, 'Daily', 'running', '2026-12-28', 'test-model')",
+                       (issue["url"], issue["title"]))
+        self.workday._finish_run("pilot-retest-access", {"status": "complete", "result_json": json.dumps(access_question)}, issue, access_question)
+        self.assertEqual(self.workday.decisions()["attention_count"], 0)
+        self.assertEqual(self.workday.issue(issue["url"])["runs"][0]["qa_handoff"]["status"], "fixture_check")
+
+        # An older companion may already have saved the access question as a pending worker request.
+        self.workday.create_demo_decision("pilot-retest-access", issue)
+        self.assertEqual(self.workday.decisions()["attention_count"], 1)
+        self.workday.prepare_qa("pilot-retest-access", issue)
+        self.assertEqual(self.workday.decisions()["attention_count"], 0)
 
     def test_verified_fixture_memory_and_saved_run_qa_handoff(self):
         issue = {"url": "https://github.com/Expensify/App/issues/110457", "title": "Vendor duplication", "body": "DualEntry scenario", "column": "Daily", "state": "Ready for triage"}

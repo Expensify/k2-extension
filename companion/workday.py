@@ -17,8 +17,7 @@ from pathlib import Path
 
 ISSUE_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/issues/\d+$", re.I)
 BUGBOT = re.compile(r"\[bugbot\]", re.I)
-QA_STEP = re.compile(r"\b(?:retest(?:er|ing)?|manual(?:ly)? test|qa test|browser test)\b", re.I)
-QA_USER_GATE = re.compile(r"\b(?:authoriz(?:e|ation)|permission|approv(?:e|al)|credentials?|access)\b", re.I)
+QA_STEP = re.compile(r"\b(?:retest(?:er|ing)?|manual(?:ly)? test|qa test|browser test|pilot retester)\b", re.I)
 CODE_STEP = re.compile(r"^\s*(?:implement|fix|patch|modify (?:the )?code|add (?:a |an )?(?:guard|validation|test))\b", re.I)
 MAX_SECONDS = 600
 MAX_COMMANDS = 30
@@ -619,8 +618,7 @@ class Workday:
     @staticmethod
     def _is_qa_step(result):
         return bool(result and result.get("next_owner") in ("agent", "user")
-                    and QA_STEP.search(result.get("next_step") or "")
-                    and not QA_USER_GATE.search(result.get("question") or ""))
+                    and QA_STEP.search(result.get("next_step") or ""))
 
     @staticmethod
     def _is_code_step(result):
@@ -1427,7 +1425,9 @@ class Workday:
             "If coding or QA is the next step and the agent can prepare it, set next_owner to agent even though "
             "this read-only triage turn cannot do the work. Workday already owns agent QA: do not ask the user "
             "to choose a tester or run a retest. Ask for access only after checking available local and staging "
-            "fixtures. Do not assign agent-executable work to the user.\n\n"
+            "fixtures. A code checkout is not a QA workspace; an empty checkout says nothing about integration "
+            "availability. Route QA fixture discovery to the agent before asking the user for staging access. "
+            "Do not assign agent-executable work to the user.\n\n"
         )
         if implementation:
             with self._connect() as db:
