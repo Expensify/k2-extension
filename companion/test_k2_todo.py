@@ -391,6 +391,9 @@ class ServerTest(CompanionTestCase):
         k2_todo.update_session(SESSION, seen=True, client="vscode", cwd="/repo")
         self.assertEqual([chat["session"] for chat in call("/api/chats", headers=header)[1]["chats"]], [SESSION])
         self.assertEqual(call("/api/workday/status", headers=header)[1]["run"], None)
+        with mock.patch.object(k2_todo.get_workday(), "start", return_value={"run": None, "paused": False}) as start:
+            self.assertEqual(call("/api/workday/start", {"queue": [], "automatic_after_run_id": "prior"}, header)[0], 200)
+            start.assert_called_once_with([], None, False, None, "prior")
         with mock.patch.object(k2_todo.get_workday(), "pause_now", return_value={"paused": True, "run": None}) as pause_now:
             self.assertEqual(call("/api/workday/pause-now", {}, header), (200, {"paused": True, "run": None}))
             pause_now.assert_called_once_with()

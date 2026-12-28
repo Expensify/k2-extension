@@ -16,6 +16,7 @@ import TagFilterContext from '../../component/list-item/ItemContext';
 import * as IssueTags from '../../lib/issueTags';
 import extractQuotedTitleTerms from '../../lib/extractQuotedTitleTerms';
 import * as WorkdayPreview from '../../lib/workdayPreview';
+import workdayAutoDispatch from '../../lib/workdayAutoDispatch';
 import WorkdayHistory from '../../component/workday/WorkdayHistory';
 import WorkdayNeedsYou from '../../component/workday/WorkdayNeedsYou';
 import WorkdayResult from '../../component/workday/WorkdayResult';
@@ -99,6 +100,7 @@ class ListIssuesAssigned extends React.Component {
             workdayError: null,
             workdayStartError: null,
             workdayStartStage: null,
+            workdayAutoMessage: null,
             workdayNeedsPermission: false,
             workdayStatus: null,
             workdayBusy: false,
@@ -109,6 +111,8 @@ class ListIssuesAssigned extends React.Component {
             workdayRepository: '',
         };
         this.needsYouRequestID = 0;
+        this.autoContinueRunID = null;
+        this.autoContinueRemaining = 0;
         this.fetch = this.fetch.bind(this);
         this.previewWorkday = this.previewWorkday.bind(this);
         this.getWorkdayIssueSnapshot = this.getWorkdayIssueSnapshot.bind(this);
@@ -139,7 +143,8 @@ class ListIssuesAssigned extends React.Component {
             if (
                 !this.state.showWorkdayPreview &&
                 !this.state.showWorkdayHistory &&
-                !this.state.showWorkdayNeedsYou
+                !this.state.showWorkdayNeedsYou &&
+                !this.autoContinueRunID
             ) {
                 return;
             }
@@ -308,7 +313,47 @@ class ListIssuesAssigned extends React.Component {
                     workdayError: null,
                     workdayNeedsPermission: false,
                 });
+                const run = response.run;
+                const autoAction = workdayAutoDispatch(
+                    run,
+                    response.paused,
+                    this.autoContinueRunID,
+                    this.autoContinueRemaining,
+                    this.state.workdayBusy,
+                );
+                if (autoAction !== 'wait') {
+                    if (autoAction === 'start') {
+                        this.autoContinueRemaining = 0;
+                        this.setState({
+                            workdayAutoMessage: 'Refreshing the queue for one automatic follow-up…',
+                        });
+                        this.startWorkday(run.id);
+                    } else {
+                        let message =
+                            'Automatic follow-up stopped. Review the interrupted or failed run.';
+                        if (response.paused) {
+                            message = 'Automatic follow-up canceled because Workday is paused.';
+                        } else if (!run || run.id !== this.autoContinueRunID) {
+                            message =
+                                'Automatic follow-up stopped because another run changed Workday status.';
+                        } else if (run.status === 'complete') {
+                            message =
+                                'Two-issue pilot finished. Review Workday history or start another batch.';
+                        }
+                        this.autoContinueRunID = null;
+                        this.autoContinueRemaining = 0;
+                        this.setState({workdayAutoMessage: message});
+                    }
+                }
             } else {
+                if (this.autoContinueRunID) {
+                    this.autoContinueRunID = null;
+                    this.autoContinueRemaining = 0;
+                    this.setState({
+                        workdayAutoMessage:
+                            'Automatic follow-up stopped because K2 lost the local companion connection.',
+                    });
+                }
                 this.setState({
                     workdayError: response.error,
                     workdayNeedsPermission: !!response.needsPermission,
@@ -344,12 +389,19 @@ class ListIssuesAssigned extends React.Component {
             .finally(() => this.setState({workdayBudgetBusy: false}));
     }
 
-    startWorkday() {
+    startWorkday(automaticAfterRunID = null) {
+        if (!automaticAfterRunID) {
+            this.autoContinueRunID = null;
+            this.autoContinueRemaining = 1;
+        }
         this.setState({
             workdayBusy: true,
             workdayError: null,
             workdayStartError: null,
             workdayStartStage: 'refreshing',
+            workdayAutoMessage: automaticAfterRunID
+                ? 'Refreshing the queue for one automatic follow-up…'
+                : 'Two-issue pilot: one issue now, then one automatic follow-up.',
         });
         Issues.getAllAssigned(true)
             .then(issues => {
@@ -371,7 +423,10 @@ class ListIssuesAssigned extends React.Component {
                             throw new Error(selection.error);
                         }
                         if (selection.active) {
-                            return Todo.workdayRequest('status');
+                            return Todo.workdayRequest('status').then(status => ({
+                                ...status,
+                                alreadyActive: true,
+                            }));
                         }
                         this.setState({workdayStartStage: 'comments'});
                         return API.getIssueCommentsForWorkday(selection.issue_url).then(
@@ -385,6 +440,7 @@ class ListIssuesAssigned extends React.Component {
                                 return Todo.workdayRequest('start', {
                                     repository: this.state.workdayRepository.trim() || null,
                                     all_issue_types: true,
+                                    automatic_after_run_id: automaticAfterRunID,
                                     requested_issue_url: selection.issue_url,
                                     queue: selectedQueue,
                                 });
@@ -403,9 +459,26 @@ class ListIssuesAssigned extends React.Component {
                     workdayNeedsPermission: false,
                     workdayRepository: '',
                 });
+                if (response.alreadyActive || !response.run) {
+                    this.autoContinueRunID = null;
+                    this.autoContinueRemaining = 0;
+                    this.setState({
+                        workdayAutoMessage:
+                            'Another Workday run is already active; no follow-up was scheduled.',
+                    });
+                } else {
+                    this.autoContinueRunID = response.run.id;
+                }
                 this.pollWorkdayBudget();
             })
-            .catch(error => this.setState({workdayStartError: error.message}))
+            .catch(error => {
+                this.autoContinueRunID = null;
+                this.autoContinueRemaining = 0;
+                this.setState({
+                    workdayStartError: error.message,
+                    workdayAutoMessage: 'Automatic follow-up stopped.',
+                });
+            })
             .finally(() => this.setState({workdayBusy: false, workdayStartStage: null}));
     }
 
@@ -520,6 +593,9 @@ class ListIssuesAssigned extends React.Component {
     }
 
     pauseWorkday() {
+        this.autoContinueRunID = null;
+        this.autoContinueRemaining = 0;
+        this.setState({workdayAutoMessage: 'Automatic follow-up canceled.'});
         Todo.workdayRequest('pause-now').then(response => {
             if (response.success) {
                 this.setState({
@@ -1016,7 +1092,7 @@ class ListIssuesAssigned extends React.Component {
                                             !this.state.workdayBudget.can_start ||
                                             (workdayRun && workdayRun.status === 'running')
                                         }
-                                        onClick={this.startWorkday}
+                                        onClick={() => this.startWorkday()}
                                     >
                                         {this.state.workdayStatus && this.state.workdayStatus.paused
                                             ? 'Resume workday'
@@ -1034,13 +1110,16 @@ class ListIssuesAssigned extends React.Component {
                                         Pause now
                                     </button>
                                     <small>
-                                        One read-only issue per start, capped at 10 minutes or 30
-                                        commands. BugBot uses its investigation skill; other issues
-                                        receive focused triage. Pause now stops the active worker;
-                                        Resume rechecks priority, issue status, and the daily
-                                        allowance.
+                                        Two-issue pilot: K2 starts one read-only issue, then
+                                        refreshes the queue for one automatic follow-up after it
+                                        completes. Keep this dashboard tab open. Each run is capped
+                                        at 10 minutes or 30 commands. Pause now stops the active
+                                        worker and cancels the follow-up.
                                     </small>
                                 </div>
+                                {this.state.workdayAutoMessage && (
+                                    <div role="status">{this.state.workdayAutoMessage}</div>
+                                )}
                                 <div
                                     className={`k2-workday-state k2-workday-state-${workdayState}`}
                                     role={workdayState === 'error' ? 'alert' : 'status'}

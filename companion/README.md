@@ -69,9 +69,12 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 ## Workday pilot
 
 The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 26 and restart it. Open
+`python3 companion/k2_todo.py install` from this checkout to install companion version 27 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
-the first ready issue of any type in Daily, Weekly, then Monthly order. The older extension remains BugBot-only
+the first ready issue of any type in Daily, Weekly, then Monthly order. In the two-issue pilot, K2 starts one
+more issue automatically after the first completes, using a fresh assigned-issue list and recent comments.
+Keep the K2 dashboard tab open until the pilot finishes. Closing the tab or losing the local companion
+connection stops automatic follow-up; it does not keep a background dispatcher running. The older extension remains BugBot-only
 until its unpacked `dist` is reloaded. A `[BugBot]` title match is case insensitive.
 Held, under-review, and other-owned issues remain in the preview but do not start. A second click while a run
 is active returns the same run. An issue already started today is not started again after a restart.
@@ -86,8 +89,9 @@ issues with a selected checkout use the `$investigate-bugbot-issue` skill. If no
 Workday starts focused, read-only issue-level triage in an isolated workspace, including for BugBot issues; it
 records the likely repository and what evidence is needed for deeper work. The checkout field is an optional
 override, never a prerequisite for starting triage. Triage identifies the issue type, current status,
-evidence, next step, and next owner; it does not make code changes or send messages. Each Start still runs only
-one issue. Continuous dispatch and immediate pause are later milestones. The worker runs the official Codex CLI
+evidence, next step, and next owner; it does not make code changes or send messages. Each Start runs at most
+two issues in sequence for this pilot. Pause now cancels the remaining follow-up. A failed or interrupted
+first run also stops the batch. Continuous day-long dispatch remains a later milestone. The worker runs the official Codex CLI
 in read-only mode. The default
 requested model is `gpt-6-luna` at low reasoning effort. Set `K2_WORKDAY_MODEL` when starting the companion to
 select another model, and `K2_WORKDAY_ROOT` to select the directory containing local checkouts. The default root is
@@ -95,7 +99,8 @@ select another model, and `K2_WORKDAY_ROOT` to select the directory containing l
 One run is capped at 10 minutes or 30 started commands. **Pause now** stops the active Codex
 process group, including child commands, and prevents new starts. A stopped run remains in history as
 interrupted. **Resume workday** refreshes the assigned issues and recent comments, rechecks hold state,
-queue order, and the estimated-dollar allowance, then starts at most one eligible read-only triage. It may
+queue order, and the estimated-dollar allowance, then starts one eligible read-only triage and at most one
+automatic follow-up. It may
 retry a run stopped by Pause now, so the new run uses more tokens. A partially reported run retains its
 reported usage; a run without usage retains the conservative reservation. The dashboard shows recent activity, the Codex session link, and reported
 input, cached input, and output tokens. These are usage counts, not actual charges. If Codex does not report

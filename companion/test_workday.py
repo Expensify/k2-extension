@@ -127,6 +127,49 @@ class WorkdayTest(unittest.TestCase):
         self.assertFalse(sentinel.exists())
         self.assertEqual(self.workday.next_issue([issue], all_issue_types=True)["issue_url"], issue["url"])
 
+    def test_automatic_followup_requires_latest_completed_triage_and_respects_pause(self):
+        first = {"url": "https://github.com/Expensify/Expensify/issues/51", "title": "First",
+                 "body": "", "column": "Daily", "state": "Ready for triage"}
+        second = {**first, "url": "https://github.com/Expensify/Expensify/issues/52", "title": "Second"}
+        third = {**first, "url": "https://github.com/Expensify/Expensify/issues/53", "title": "Third"}
+        with mock.patch("workday.threading.Thread.start"):
+            initial = self.workday.start([first, second, third], all_issue_types=True)["run"]
+            self.workday._update(initial["id"], status="complete", ended_at="2026-12-28T12:00:00+00:00")
+            with self.assertRaisesRegex(ValueError, "completed Workday run changed"):
+                self.workday.start([first, second, third], all_issue_types=True,
+                                   automatic_after_run_id="missing")
+            followup = self.workday.start([first, second, third], all_issue_types=True,
+                                          automatic_after_run_id=initial["id"])["run"]
+        self.assertEqual(followup["issue_url"], second["url"])
+        self.assertNotEqual(followup["id"], initial["id"])
+        self.workday._update(followup["id"], status="complete", ended_at="2026-12-28T12:01:00+00:00")
+        with self.assertRaisesRegex(ValueError, "completed Workday run changed"):
+            self.workday.start([first, second, third], all_issue_types=True,
+                               automatic_after_run_id=initial["id"])
+        self.workday.pause_now()
+        with self.assertRaisesRegex(ValueError, "Workday was paused"):
+            self.workday.start([first, second, third], all_issue_types=True,
+                               automatic_after_run_id=followup["id"])
+        self.assertEqual(self.workday.status()["run"]["id"], followup["id"])
+
+    def test_automatic_followup_rechecks_hold_and_daily_allowance(self):
+        first = {"url": "https://github.com/Expensify/Expensify/issues/61", "title": "First",
+                 "body": "", "column": "Daily", "state": "Ready for triage"}
+        held = {**first, "url": "https://github.com/Expensify/Expensify/issues/62", "title": "[HOLD] Second",
+                "state": "On hold"}
+        weekly = {**first, "url": "https://github.com/Expensify/Expensify/issues/63", "title": "Weekly",
+                  "column": "Weekly"}
+        with mock.patch("workday.threading.Thread.start"):
+            initial = self.workday.start([first], all_issue_types=True)["run"]
+            self.workday._update(initial["id"], status="complete", ended_at="2026-12-28T12:00:00+00:00")
+            with mock.patch.object(self.workday, "_budget", return_value={"can_start_usd": False}):
+                with self.assertRaisesRegex(ValueError, "allowance has no room"):
+                    self.workday.start([first, held, weekly], all_issue_types=True,
+                                       automatic_after_run_id=initial["id"])
+            followup = self.workday.start([first, held, weekly], all_issue_types=True,
+                                          automatic_after_run_id=initial["id"])["run"]
+        self.assertEqual(followup["issue_url"], weekly["url"])
+
     def test_rejects_missing_or_invalid_queue(self):
         with self.assertRaisesRegex(ValueError, "queue must be"):
             self.workday.start(None)

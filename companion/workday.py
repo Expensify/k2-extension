@@ -1134,13 +1134,16 @@ class Workday:
                 raise ValueError("Daily estimated Workday spend allowance has no room for another run reservation")
             return {"active": False, "issue_url": issue["url"]}
 
-    def start(self, queue, repository=None, all_issue_types=False, requested_issue_url=None):
+    def start(self, queue, repository=None, all_issue_types=False, requested_issue_url=None,
+              automatic_after_run_id=None):
         if not isinstance(queue, list) or len(queue) > 500:
             raise ValueError("queue must be a list of at most 500 issues")
         if type(all_issue_types) is not bool:
             raise ValueError("all_issue_types must be a boolean")
         if requested_issue_url is not None and (not isinstance(requested_issue_url, str) or not ISSUE_URL.fullmatch(requested_issue_url)):
             raise ValueError("Invalid selected Workday issue URL")
+        if automatic_after_run_id is not None and (not isinstance(automatic_after_run_id, str) or len(automatic_after_run_id) > 100):
+            raise ValueError("Invalid Workday follow-up run ID")
         codex = shutil.which("codex")
         if not codex:
             raise ValueError("Codex CLI is not installed")
@@ -1158,6 +1161,13 @@ class Workday:
                 if active:
                     return self.status()
                 paused = db.execute("SELECT value FROM settings WHERE key = 'paused'").fetchone()
+                if automatic_after_run_id is not None:
+                    if paused and paused["value"] == "1":
+                        raise ValueError("Workday was paused before automatic follow-up; no worker started")
+                    latest = db.execute("SELECT id, status, run_kind FROM runs ORDER BY rowid DESC LIMIT 1").fetchone()
+                    if (not latest or latest["id"] != automatic_after_run_id or
+                            latest["status"] != "complete" or latest["run_kind"] != "triage"):
+                        raise ValueError("The completed Workday run changed before automatic follow-up; no worker started")
                 prior = self._tried_today(db, bool(paused and paused["value"] == "1"))
                 issue = next((item for item in queue if self._eligible(item, all_issue_types) and item["url"] not in prior), None)
                 if not issue:
