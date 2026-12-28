@@ -393,6 +393,7 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 'recheck-comments': '/api/workday/recheck-comments',
                 'qa-prepare': '/api/workday/qa/prepare',
                 'code-prepare': '/api/workday/code/prepare',
+                'code-start': '/api/workday/code/start',
                 'qa-fixtures': '/api/workday/qa/fixtures',
                 pause: '/api/workday/pause',
                 history: `/api/workday/history?search=${encodeURIComponent(data.search || '')}&offset=${encodeURIComponent(data.offset || 0)}`,
@@ -417,6 +418,7 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     'recheck-comments',
                     'qa-prepare',
                     'code-prepare',
+                    'code-start',
                     'decision-demo',
                     'decision-respond',
                 ].includes(request.command)

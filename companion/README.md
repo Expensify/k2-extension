@@ -69,7 +69,7 @@ Logs are in `~/.k2-todo/hook.log` and `~/.k2-todo/server.log`.
 ## Workday pilot
 
 The local K2 dashboard has a one-issue Workday pilot. After loading the unpacked `dist` extension, run
-`python3 companion/k2_todo.py install` from this checkout to install companion version 22 and restart it. Open
+`python3 companion/k2_todo.py install` from this checkout to install companion version 23 and restart it. Open
 **Assigned issues → Preview workday**, then click **Start workday**. K2 refreshes your assigned issues and starts
 the first ready issue of any type in Daily, Weekly, then Monthly order. The older extension remains BugBot-only
 until its unpacked `dist` is reloaded. A `[BugBot]` title match is case insensitive.
@@ -123,6 +123,8 @@ their saved report.
 Version 21 adds a no-cost **agent QA preflight** record for completed results whose next step explicitly says to retest or run browser QA. Future qualifying results create the record automatically instead of making a user-owned test request. For an older saved result, open it in **Workday history** and click **Prepare agent QA preflight**. K2 refreshes the assigned issue, stores the required integration and a local fixture lookup, and removes a pending request from **Needs you** for that run. The preflight appears in the run's history, including whether the issue changed. **QA fixture memory** in history lists verified account and workspace metadata with the source and check time; it contains no credentials. A stored fixture is at most a lead and must be rechecked before live testing. This slice does not start a QA worker, interact with a browser, or consume model tokens. The next slice will execute the agent-owned QA task.
 
 Version 22 adds a no-cost **agent implementation preflight** when a completed result proposes a code change, identifies no specific question for the user, and has a clear next step. It records the selected source checkout and whether the issue changed. For an earlier run, open it in **Workday history** and click **Prepare agent implementation preflight**. The original triage owner and question remain in the saved result, but the active handoff is labeled agent-owned. This preflight does not edit code, create a PR, start another Codex worker, or consume tokens. An isolated implementation worker is a later slice.
+
+Version 23 pilots that worker. On a ready implementation preflight, **Start isolated code worker** refreshes the issue, checks hold state, Pause, daily estimated usage, and the selected checkout. It fetches `origin/main` and creates a detached worktree under `~/.k2-todo/worktrees/<repo>/<run ID>` without changing the original checkout. One Codex CLI worker runs there with workspace write access, a ten-minute and 30-command cap, and the existing estimated usage reservation. Its instructions forbid commits, pushes, PR creation, external messages, production queries, and changes outside the worktree. The saved run shows the Codex session, base revision, worktree path, changed files, reported tests, and estimated usage. A `patch_ready` label requires changed files; review the diff and tests before using it. This is an explicit launch for the pilot. Automatic dispatch from a ready handoff and PR creation are later steps.
 
 For a completed issue-level triage that names exactly one available local checkout, history offers **Continue
 source inspection in [checkout]**. This pilot control refreshes the assigned issue, checks its hold/state and

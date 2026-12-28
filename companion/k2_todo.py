@@ -46,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 22
+VERSION = 23
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -643,6 +643,12 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                 return self.reply(200, get_workday().prepare_code(body["run_id"], body["issue"]))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path == "/api/workday/code/start":
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                return self.reply(200, get_workday().start_code(body["run_id"], body["issue"]))
             except (KeyError, ValueError, TypeError) as error:
                 return self.reply(400, {"error": str(error)})
         if self.path == "/api/workday/qa/fixture":

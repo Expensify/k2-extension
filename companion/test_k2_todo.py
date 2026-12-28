@@ -403,6 +403,7 @@ class ServerTest(CompanionTestCase):
         self.assertEqual(call("/api/workday/qa/fixtures", headers=header)[1]["fixtures"][0]["account"], "qa@example.com")
         self.assertEqual(call("/api/workday/qa/prepare", {"run_id": "missing", "issue": {}}, header)[0], 400)
         self.assertEqual(call("/api/workday/code/prepare", {"run_id": "missing", "issue": {}}, header)[0], 400)
+        self.assertEqual(call("/api/workday/code/start", {"run_id": "missing", "issue": {}}, header)[0], 400)
         self.assertEqual(call("/api/workday/history?search=receipt&offset=0", headers=header)[1]["issues"], [])
         self.assertEqual(call("/api/workday/issue?url=invalid", headers=header)[0], 400)
         self.assertEqual(call("/api/workday/decisions", headers=header)[1]["decisions"], [])

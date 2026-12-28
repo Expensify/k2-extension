@@ -3,6 +3,7 @@ import datetime
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -563,6 +564,58 @@ class WorkdayTest(unittest.TestCase):
         changed = self.workday.prepare_code("code-run", {**issue, "state": "On hold"})["code_handoff"]
         self.assertEqual(changed["status"], "review_changed")
         self.assertFalse(self.workday.issue(issue["url"])["runs"][0]["can_prepare_code"])
+
+    def test_bounded_code_worker_checks_freshness_isolation_budget_and_records_patch(self):
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/721156", "title": "[BugBot] Missing clientSecret", "body": "Spotnana webhook", "column": "Daily", "state": "Ready for triage"}
+        result = {"outcome": "triaged", "issue_type": "Webhook validation", "headline": "Missing input", "findings": [],
+                  "next_step": "Implement branch-specific input validation", "next_owner": "agent", "question": "", "evidence_links": []}
+        source = self.root / "Web-Expensify"
+        (source / ".git").mkdir(parents=True)
+        with self.workday._connect() as db:
+            db.execute("""INSERT INTO runs (id, issue_url, title, column_name, status, started_at, model,
+                       checkout_name, result_json, snapshot_digest) VALUES ('code-parent', ?, ?, 'Daily', 'complete',
+                       '2026-12-28', 'test-model', 'Web-Expensify', ?, ?)""",
+                       (issue["url"], issue["title"], json.dumps(result), Workday._snapshot_digest(issue)))
+        self.workday.prepare_code("code-parent", issue)
+        with self.assertRaisesRegex(ValueError, "changed since preflight"):
+            self.workday.start_code("code-parent", {**issue, "body": "Changed"})
+        with self.assertRaisesRegex(ValueError, "no longer ready"):
+            self.workday.start_code("code-parent", {**issue, "state": "On hold"})
+        self.workday.pause()
+        with self.assertRaisesRegex(ValueError, "paused"):
+            self.workday.start_code("code-parent", issue)
+        with self.workday._connect() as db:
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('paused', '0')")
+        base_sha = "a" * 40
+        git_calls = [subprocess.CompletedProcess([], 0, "", ""),
+                     subprocess.CompletedProcess([], 0, base_sha + "\n", ""),
+                     subprocess.CompletedProcess([], 0, "", "")]
+        with mock.patch("workday.shutil.which", side_effect=lambda name: "/usr/bin/git" if name == "git" else "/usr/bin/codex"), \
+             mock.patch("workday.subprocess.run", side_effect=git_calls) as git_run, \
+             mock.patch("workday.threading.Thread.start"):
+            started = self.workday.start_code("code-parent", issue)["run"]
+        self.assertEqual((started["run_kind"], started["base_sha"], started["checkout_name"]),
+                         ("implementation", base_sha, "Web-Expensify"))
+        self.assertIn("worktrees/Web-Expensify", started["worktree_path"])
+        self.assertEqual(git_run.call_count, 3)
+        with self.assertRaisesRegex(ValueError, "not ready"):
+            self.workday.start_code("code-parent", issue)
+
+        code_result = {**result, "outcome": "confirmed", "headline": "Patch prepared", "next_step": "Review the local patch",
+                       "implementation_status": "patch_ready", "changed_files": ["untrusted.txt"],
+                       "tests": ["php -l partners/spotnana/webhook.php: passed"]}
+        events = [{"type": "item.completed", "item": {"type": "agent_message", "text": json.dumps(code_result)}},
+                  {"type": "turn.completed", "usage": {"input_tokens": 100, "cached_input_tokens": 20, "output_tokens": 30}}]
+        fake_codex = self.root / "fake-code-worker"
+        fake_codex.write_text(f"#!{sys.executable}\nimport json, sys\nsys.stdin.read()\nfor event in {events!r}: print(json.dumps(event))\n")
+        fake_codex.chmod(0o755)
+        with mock.patch.object(Workday, "_worktree_changes", return_value=["partners/spotnana/webhook.php"]):
+            self.workday._run(started["id"], issue, str(fake_codex), Path(started["worktree_path"]), "test-model", implementation=True)
+        finished = self.workday.issue(issue["url"])["runs"][0]
+        self.assertEqual((finished["status"], finished["result"]["implementation_status"]), ("complete", "patch_ready"))
+        self.assertEqual(finished["result"]["changed_files"], ["partners/spotnana/webhook.php"])
+        self.assertEqual(self.workday.issue(issue["url"])["runs"][1]["code_handoff"]["status"], "patch_ready")
+        self.assertEqual(self.workday.decisions()["attention_count"], 0)
 
     def test_worker_result_without_a_user_question_does_not_create_a_request(self):
         issue = {"url": "https://github.com/Expensify/Expensify/issues/3", "title": "[BugBot] Receipt", "body": "Details", "column": "Daily", "state": "Ready for triage"}

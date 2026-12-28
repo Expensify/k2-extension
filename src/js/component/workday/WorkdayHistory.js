@@ -9,6 +9,7 @@ const propTypes = {
     onRecheckComments: PropTypes.func.isRequired,
     onPrepareQA: PropTypes.func.isRequired,
     onPrepareCode: PropTypes.func.isRequired,
+    onStartCode: PropTypes.func.isRequired,
     latestRun: PropTypes.shape({
         id: PropTypes.string,
         status: PropTypes.string,
@@ -335,6 +336,40 @@ class WorkdayHistory extends React.Component {
                                         {this.state.continuingRunID === run.id
                                             ? 'Checking implementation handoff…'
                                             : 'Prepare agent implementation preflight'}
+                                    </button>
+                                )}
+                                {run.can_start_code && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        disabled={!!this.state.continuingRunID}
+                                        onClick={() => {
+                                            this.setState({
+                                                continuingRunID: run.id,
+                                                error: null,
+                                                continuationMessage: null,
+                                            });
+                                            this.props
+                                                .onStartCode(run)
+                                                .then(() => {
+                                                    this.setState({
+                                                        continuationMessage:
+                                                            'Isolated code worker started. Open Preview workday to watch it; no PR will be created.',
+                                                    });
+                                                    this.loadIssue(run.issue_url);
+                                                    this.loadHistory();
+                                                })
+                                                .catch(error =>
+                                                    this.setState({error: error.message}),
+                                                )
+                                                .finally(() =>
+                                                    this.setState({continuingRunID: null}),
+                                                );
+                                        }}
+                                    >
+                                        {this.state.continuingRunID === run.id
+                                            ? 'Refreshing source and issue…'
+                                            : 'Start isolated code worker'}
                                     </button>
                                 )}
                                 {run.status === 'complete' && run.source_checkout && (

@@ -29,6 +29,9 @@ const propTypes = {
             source_checkout: PropTypes.string,
             next_action: PropTypes.string,
         }),
+        run_kind: PropTypes.string,
+        worktree_path: PropTypes.string,
+        base_sha: PropTypes.string,
     }).isRequired,
 };
 const NEXT_OWNER_LABELS = {user: 'You', other: 'Someone else', agent: 'Agent'};
@@ -41,6 +44,11 @@ const CODE_STATUS_LABELS = {
     ready: 'Source checkout identified',
     review_changed: 'Issue changed; agent review needed',
     checkout_check: 'Source checkout needed',
+    running: 'Code worker running',
+    patch_ready: 'Patch ready for review',
+    blocked: 'Code worker blocked',
+    failed: 'Code worker failed',
+    interrupted: 'Code worker interrupted',
 };
 
 function WorkdayResult({run}) {
@@ -49,6 +57,7 @@ function WorkdayResult({run}) {
     return (
         <div className="k2-workday-result">
             <span className="k2-workday-result-status">{run.status}</span>
+            {run.run_kind === 'implementation' && <p>Isolated implementation worker</p>}
             {result ? (
                 <div>
                     {result.issue_type && (
@@ -87,6 +96,21 @@ function WorkdayResult({run}) {
                             <summary>Original triage question</summary>
                             <p>{result.question}</p>
                         </details>
+                    )}
+                    {result.implementation_status && (
+                        <div>
+                            <p>{`Implementation: ${CODE_STATUS_LABELS[result.implementation_status] || result.implementation_status}`}</p>
+                            {!!(result.changed_files && result.changed_files.length) && (
+                                <p>{`Changed files: ${result.changed_files.join(', ')}`}</p>
+                            )}
+                            {!!(result.tests && result.tests.length) && (
+                                <ul>
+                                    {_.map(result.tests, test => (
+                                        <li key={test}>{test}</li>
+                                    ))}
+                                </ul>
+                            )}
+                        </div>
                     )}
                     {!!result.evidence_links.length && (
                         <div className="k2-workday-evidence">
@@ -127,6 +151,9 @@ function WorkdayResult({run}) {
                 </div>
             )}
             {run.session_id && <a href={`codex://threads/${run.session_id}`}>Open Codex session</a>}
+            {run.worktree_path && (
+                <small>{`Local patch: ${run.worktree_path} · base ${(run.base_sha && run.base_sha.slice(0, 12)) || 'unknown'}. No PR created.`}</small>
+            )}
             {run.checkout_name && (
                 <small>
                     {run.checkout_name === 'triage-workspace'
