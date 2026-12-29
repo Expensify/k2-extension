@@ -11,6 +11,8 @@ function WorkdayPREvidence({pr, children, plan, related, updateSteps}) {
     const automatic = plan && plan.evidence;
     const evidence =
         manual && (!automatic || manual.checked_at > automatic.checked_at) ? manual : automatic;
+    const vmTasks = (plan && plan.vmTasks) || [];
+    const fixturesPassed = vmTasks.length > 0 && _.every(vmTasks, task => task.status === 'Passed');
     async function applyStep(save) {
         setBusy(true);
         setError('');
@@ -67,7 +69,9 @@ function WorkdayPREvidence({pr, children, plan, related, updateSteps}) {
             {error && <p role="alert">{error}</p>}
             {plan && (
                 <section aria-label="PR work queue">
-                    <strong>PR work queue · {plan.status}</strong>
+                    <strong>
+                        {vmTasks.length ? 'Implementation worker' : 'PR work queue'} · {plan.status}
+                    </strong>
                     <p>{plan.step}</p>
                     {plan.status === 'queued' && (
                         <button
@@ -80,7 +84,26 @@ function WorkdayPREvidence({pr, children, plan, related, updateSteps}) {
                         </button>
                     )}
                     {plan.summary && <p>{plan.summary}</p>}
-                    {plan.next_step && <p>{plan.next_step}</p>}
+                    {plan.next_step && !fixturesPassed && <p>{plan.next_step}</p>}
+                    {_.map(vmTasks, task => (
+                        <p key={task.fixture}>
+                            <strong>VM verification · {task.status}</strong>
+                            {' · '}
+                            {task.fixture.split('/').pop()}
+                            {task.receipt && (
+                                <>
+                                    <br />
+                                    {task.receipt.detail}
+                                </>
+                            )}
+                        </p>
+                    ))}
+                    {fixturesPassed && (
+                        <p>
+                            Review the local patch in the PR worker session before applying it to
+                            the draft.
+                        </p>
+                    )}
                     {plan.worktree_path && (
                         <p>
                             Local patch checkout: <code>{plan.worktree_path}</code>

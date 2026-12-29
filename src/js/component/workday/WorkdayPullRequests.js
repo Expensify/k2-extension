@@ -8,7 +8,14 @@ import * as API from '../../lib/api';
 class WorkdayPullRequests extends React.Component {
     constructor(props) {
         super(props);
-        this.state = {busy: false, report: null, error: null, steps: [], queueError: null};
+        this.state = {
+            busy: false,
+            report: null,
+            error: null,
+            steps: [],
+            vmQueue: null,
+            queueError: null,
+        };
     }
 
     componentDidMount() {
@@ -29,7 +36,12 @@ class WorkdayPullRequests extends React.Component {
         if (!result.success) {
             throw new Error(result.error || 'Could not load the PR queue.');
         }
-        this.setState({steps: result.steps, queueError: null});
+        const vmTasks = _.groupBy((result.vm_queue && result.vm_queue.tasks) || [], 'run_id');
+        this.setState({
+            steps: _.map(result.steps, step => ({...step, vmTasks: vmTasks[step.run_id] || []})),
+            vmQueue: result.vm_queue,
+            queueError: null,
+        });
         return result.steps;
     }
 
@@ -118,6 +130,55 @@ class WorkdayPullRequests extends React.Component {
                         >
                             Refresh PRs
                         </button>
+                        {this.state.vmQueue && (
+                            <section aria-label="PR VM queue">
+                                <h4>PR VM queue ({this.state.vmQueue.tasks.length})</h4>
+                                <button
+                                    className="btn btn-sm"
+                                    type="button"
+                                    onClick={() =>
+                                        this.updateSteps('vm-queue-pause', {
+                                            paused: !this.state.vmQueue.paused,
+                                        }).catch(queueError =>
+                                            this.setState({queueError: queueError.message}),
+                                        )
+                                    }
+                                >
+                                    {this.state.vmQueue.paused
+                                        ? 'Resume VM queue'
+                                        : 'Pause VM queue'}
+                                </button>
+                                <p>
+                                    {this.state.vmQueue.paused || this.state.vmQueue.workday_paused
+                                        ? 'VM queue paused.'
+                                        : 'Automatic dispatch needs a VM controller that can reserve a VM and run the local patch.'}
+                                </p>
+                                {this.state.vmQueue.tasks.length === 0 && (
+                                    <p>No focused Web integration tests queued.</p>
+                                )}
+                                <ol>
+                                    {_.map(this.state.vmQueue.tasks, task => (
+                                        <li key={task.run_id + task.fixture}>
+                                            <a href={task.url}>
+                                                Web-Expensify #{task.url.split('/').pop()}
+                                            </a>
+                                            {' · '}
+                                            {task.fixture.split('/').pop()}
+                                            {' · '}
+                                            {task.status}
+                                            {task.receipt && (
+                                                <p>
+                                                    {task.receipt.detail} ·{' '}
+                                                    {new Date(
+                                                        task.receipt.checked_at,
+                                                    ).toLocaleString()}
+                                                </p>
+                                            )}
+                                        </li>
+                                    ))}
+                                </ol>
+                            </section>
+                        )}
                         {checked && <span> Last successful scan {checked}</span>}
                         {error && <p role="alert">{error}</p>}
                         {this.state.queueError && (

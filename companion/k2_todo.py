@@ -46,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 44
+VERSION = 45
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -703,6 +703,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed():
             return self.reply(403, {"error": "forbidden"})
+        if self.path in ("/api/workday/vm-queue/pause", "/api/workday/vm-queue/result"):
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if not 0 < length <= 8192:
+                    raise ValueError("Invalid VM queue request size.")
+                body = json.loads(self.rfile.read(length))
+                if not isinstance(body, dict):
+                    raise ValueError("Invalid VM queue request.")
+                workday = get_workday()
+                result = (workday.set_vm_queue_paused(body.get("paused")) if self.path.endswith("/pause")
+                          else workday.record_vm_result(body))
+                return self.reply(200, result)
+            except (ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
         if self.path in ("/api/workday/pr-step/save","/api/workday/pr-step/verify","/api/workday/pr-step/start"):
             try:
                 length = int(self.headers.get("Content-Length",0))

@@ -249,6 +249,11 @@ class Workday:
             db.execute("""CREATE TABLE IF NOT EXISTS pr_steps (
                 url TEXT NOT NULL, head TEXT NOT NULL, step TEXT NOT NULL, issue_url TEXT, status TEXT NOT NULL,
                 evidence_json TEXT, run_id TEXT UNIQUE, PRIMARY KEY(url,head))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS pr_vm_receipts (
+                run_id TEXT NOT NULL, fixture TEXT NOT NULL, head TEXT NOT NULL,
+                patch_sha256 TEXT NOT NULL, fixture_sha256 TEXT NOT NULL,
+                status TEXT NOT NULL, detail TEXT NOT NULL, checked_at TEXT NOT NULL,
+                PRIMARY KEY(run_id,fixture,patch_sha256))""")
             db.execute("""CREATE TABLE IF NOT EXISTS activity (
                 run_id TEXT NOT NULL, at TEXT NOT NULL, detail TEXT NOT NULL
             )""")
@@ -1470,8 +1475,104 @@ class Workday:
                 entry["status"] = report.get("implementation_status") or entry["run_status"]
             entry["summary"] = report.get("headline") or entry["error"] or entry["summary"]
             entry["next_step"] = report.get("next_step")
+            entry["_vm_fixtures"] = sorted({path for path in (report.get("changed_files") or [])
+                                            if isinstance(path, str) and re.fullmatch(
+                                                r"_tests/integration/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_]+Test\.php", path)})
             result.append(entry)
-        return {"steps": result}
+        queue = self._vm_queue(result)
+        for entry in result:
+            entry.pop("_vm_fixtures", None)
+        return {"steps": result, "vm_queue": queue}
+
+    def _vm_queue(self, steps):
+        # The saved run supplies the work item across restarts and repeated scans.
+        # A failed assertion and a missing runner both require a follow-up, not
+        # a blind retry of an unchanged patch.
+        tasks = []
+        with self._connect() as db:
+            flags = dict(db.execute("SELECT key,value FROM settings WHERE key IN ('paused','vm_queue_paused')"))
+            parked = {row[0] for row in db.execute("SELECT issue_url FROM personal_handoffs")}
+            receipts = {}
+            for row in db.execute("SELECT * FROM pr_vm_receipts ORDER BY checked_at"):
+                receipts.setdefault((row["run_id"], row["fixture"]), []).append(dict(row))
+        latest = set()
+        for step in steps:
+            if step["url"] in latest:
+                continue
+            latest.add(step["url"])
+            if (not step["url"].startswith("https://github.com/Expensify/Web-Expensify/pull/")
+                    or step["run_status"] != "complete" or step["status"] != "blocked"):
+                continue
+            for fixture in step["_vm_fixtures"]:
+                task = {"run_id": step["run_id"], "url": step["url"], "head": step["head"],
+                        "fixture": fixture, "status": "Waiting for VM runner", "receipt": None}
+                previous = receipts.get((step["run_id"], fixture), [])
+                if previous:
+                    try:
+                        patch, content = self._vm_source_identity(step, fixture)
+                        match = next((receipt for receipt in previous if receipt["patch_sha256"] == patch
+                                      and receipt["fixture_sha256"] == content and receipt["head"] == step["head"]), None)
+                    except ValueError:
+                        match = None
+                    if match:
+                        task.update(status=match["status"].capitalize(), receipt=match)
+                    else:
+                        task["status"] = "Patch changed or unavailable"
+                if step["issue_url"] in parked and not task["receipt"]:
+                    task["status"] = "Parked"
+                tasks.append(task)
+        return {"paused": flags.get("vm_queue_paused") == "1", "workday_paused": flags.get("paused") == "1",
+                "tasks": list(reversed(tasks))}
+
+    def _vm_source_identity(self, step, fixture):
+        tree = self.state_dir.resolve() / "worktrees" / "Web-Expensify" / step["run_id"]
+        path = tree / fixture
+        if (tree.resolve() != tree.absolute() or tree != Path(step["worktree_path"]).resolve()
+                or path.resolve() != path.absolute() or not path.is_file()):
+            raise ValueError("The saved fixture checkout is unavailable.")
+        def git(*args):
+            return subprocess.run(["git", "-C", str(tree), *args], capture_output=True,
+                                  check=True, timeout=15).stdout
+        try:
+            if git("rev-parse", "HEAD").decode().strip() != step["head"]:
+                raise ValueError("The checkout revision changed.")
+            # This pilot can attest a tracked patch. An untracked file could
+            # affect the test while being absent from git diff.
+            if git("ls-files", "--others", "--exclude-standard", "-z"):
+                raise ValueError("The checkout has untracked inputs.")
+            diff = git("diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD")
+            return hashlib.sha256(diff).hexdigest(), hashlib.sha256(path.read_bytes()).hexdigest()
+        except (OSError, subprocess.SubprocessError) as error:
+            raise ValueError("The checkout could not be fingerprinted.") from error
+
+    def set_vm_queue_paused(self, paused):
+        if type(paused) is not bool:
+            raise ValueError("Choose pause or resume.")
+        with self._connect() as db:
+            db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('vm_queue_paused',?)",
+                       ("1" if paused else "0",))
+        return self.pr_steps()
+
+    def record_vm_result(self, body):
+        state = self.pr_steps()
+        task = next((item for item in state["vm_queue"]["tasks"] if all(
+            item[key] == body.get(key) for key in ("run_id", "head", "fixture"))), None)
+        detail = body.get("detail")
+        if (not task or body.get("status") not in ("passed", "failed", "blocked")
+                or not isinstance(detail, str) or not 1 <= len(detail.strip()) <= 1000):
+            raise ValueError("Choose a saved VM task and supply its focused test result.")
+        step = next(s for s in state["steps"] if s["run_id"] == task["run_id"])
+        patch, content = self._vm_source_identity(step, task["fixture"])
+        if patch != body.get("patch_sha256") or content != body.get("fixture_sha256"):
+            raise ValueError("The tested patch differs from the current checkout.")
+        with self._connect() as db:
+            db.execute("""INSERT INTO pr_vm_receipts VALUES(?,?,?,?,?,?,?,?)
+                ON CONFLICT(run_id,fixture,patch_sha256) DO UPDATE SET
+                status=excluded.status,detail=excluded.detail,checked_at=excluded.checked_at
+                WHERE status!=excluded.status OR detail!=excluded.detail""",
+                       (task["run_id"], task["fixture"], task["head"], patch, content,
+                        body["status"], detail.strip(), timestamp()))
+        return self.pr_steps()
 
     def _pr_step_gate(self, db, plan, evidence):
         if plan["issue_url"]:

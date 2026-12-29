@@ -55,6 +55,43 @@ class WorkdayTest(unittest.TestCase):
         restarted = Workday(self.root / "state")
         self.assertEqual(restarted.pr_steps()["steps"][0]["status"], "interrupted")
 
+    def test_vm_backlog_survives_restart_and_only_accepts_matching_patch_receipts(self):
+        url = "https://github.com/Expensify/Web-Expensify/pull/17"
+        fixture = "_tests/integration/notifications/ExampleTest.php"
+        tree = self.workday.state_dir / "worktrees" / "Web-Expensify" / "sample-run"
+        path = tree / fixture
+        path.parent.mkdir(parents=True)
+        path.write_text("old fixture")
+        subprocess.run(["git", "init", "-q", str(tree)], check=True)
+        subprocess.run(["git", "-C", str(tree), "add", fixture], check=True)
+        subprocess.run(["git", "-C", str(tree), "-c", "user.name=Test", "-c", "user.email=t@example.org",
+                        "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"], check=True)
+        head = subprocess.check_output(["git", "-C", str(tree), "rev-parse", "HEAD"], text=True).strip()
+        path.write_text("tested fixture")
+        self.workday.save_pr_step(url, head, "Fix fixture")
+        with self.workday._connect() as db:
+            report = json.dumps({"implementation_status": "blocked", "changed_files": [fixture, fixture, "../bad.php"]})
+            db.execute("""INSERT INTO runs(id,issue_url,title,column_name,status,started_at,model,result_json,worktree_path)
+                VALUES('sample-run',?,'PR','PR','complete','2026-01-01','model',?,?)""", (url, report, str(tree)))
+            db.execute("UPDATE pr_steps SET run_id='sample-run' WHERE url=?", (url,))
+        state = self.workday.pr_steps()
+        self.assertEqual(len(state["vm_queue"]["tasks"]), 1)
+        task = state["vm_queue"]["tasks"][0]
+        self.assertEqual(task["status"], "Waiting for VM runner")
+        patch, content = self.workday._vm_source_identity(state["steps"][0], fixture)
+        receipt = {**task, "patch_sha256": patch, "fixture_sha256": content, "status": "passed",
+                   "detail": "1 test, 2 assertions"}
+        with self.assertRaisesRegex(ValueError, "differs"):
+            self.workday.record_vm_result({**receipt, "fixture_sha256": "0" * 64})
+        for _ in range(2):
+            self.assertEqual(self.workday.record_vm_result(receipt)["vm_queue"]["tasks"][0]["status"], "Passed")
+        self.workday.set_vm_queue_paused(True)
+        queue = Workday(self.workday.state_dir).pr_steps()["vm_queue"]
+        self.assertTrue(queue["paused"])
+        self.assertEqual(queue["tasks"][0]["receipt"]["detail"], "1 test, 2 assertions")
+        path.write_text("changed after verification")
+        self.assertEqual(self.workday.pr_steps()["vm_queue"]["tasks"][0]["status"], "Patch changed or unavailable")
+
     def test_changed_or_held_draft_cannot_dispatch_a_saved_step(self):
         url = "https://github.com/Expensify/App/pull/123"
         head = "a" * 40
