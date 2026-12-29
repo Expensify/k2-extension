@@ -46,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 45
+VERSION = 46
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -61,6 +61,7 @@ HEADING = re.compile(r"#{1,6}\s")
 SLACK = re.compile(r"https://[\w.-]+\.slack\.com/archives/([A-Z0-9]+)/p(\d{16})[^\s<>\"')\]]*", re.I)
 WORKDAY = None
 WORKDAY_INIT_LOCK = threading.Lock()
+VM_QUEUE_WAKE = threading.Event()
 
 
 def get_workday():
@@ -644,6 +645,27 @@ def read_pr_evidence(url):
             "checks": checks, "more_checks": bool((contexts.get("pageInfo") or {}).get("hasNextPage"))}
 
 
+def read_vm_pr_evidence(url, issue_url):
+    evidence = read_pr_evidence(url)
+    if issue_url:
+        match = re.fullmatch(r"https://github\.com/Expensify/([A-Za-z0-9][\w.-]{0,99})/issues/([1-9]\d{0,8})", issue_url, re.ASCII)
+        if not match:
+            raise ValueError("The linked issue is outside the supported PR verification scope.")
+        data, errors = _pr_read_query("""query($repo:String!, $number:Int!) {
+            repository(owner:"Expensify",name:$repo) {issue(number:$number) {
+              url state title labels(first:100){nodes{name} pageInfo{hasNextPage}}
+            }}}""", {"repo": match[1], "number": int(match[2])})
+        issue = (data.get("repository") or {}).get("issue") or {}
+        evidence["issue_title"] = issue.get("title")
+        labels = issue.get("labels") or {}
+        evidence["issue_eligible"] = bool(not errors and issue.get("url", "").lower() == issue_url.lower()
+            and issue.get("state") == "OPEN" and isinstance(issue.get("title"), str)
+            and not re.search(r"\[hold\b", issue["title"], re.I)
+            and labels.get("pageInfo", {}).get("hasNextPage") is False and
+            all(label["name"].lower() not in ("hold", "on hold") for label in labels["nodes"]))
+    return evidence
+
+
 class Handler(BaseHTTPRequestHandler):
     def allowed(self):
         # Rejects DNS-rebinding requests from sites that resolve to 127.0.0.1. Web pages can't send the custom
@@ -664,6 +686,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.reply(403, {"error": "forbidden"})
         url = urlparse(self.path)
+        if url.path == "/api/workday/vm-queue/health":
+            import workday_vm_controller
+            return self.reply(200, workday_vm_controller.health())
         if url.path == "/api/workday/pr-steps":
             return self.reply(200,get_workday().pr_steps())
         if url.path == "/api/workday/coverage":
@@ -714,6 +739,7 @@ class Handler(BaseHTTPRequestHandler):
                 workday = get_workday()
                 result = (workday.set_vm_queue_paused(body.get("paused")) if self.path.endswith("/pause")
                           else workday.record_vm_result(body))
+                VM_QUEUE_WAKE.set()
                 return self.reply(200, result)
             except (ValueError, TypeError) as error:
                 return self.reply(400, {"error": str(error)})
@@ -901,11 +927,28 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+def vm_dispatch_loop():
+    import workday_vm_controller
+    workday = get_workday()
+    while True:
+        VM_QUEUE_WAKE.clear()
+        try:
+            delay = workday.vm_tick(workday_vm_controller, read_vm_pr_evidence)
+        except Exception as exc:
+            # Keep servicing other HTTP requests; retain any recorded admission
+            # for reconciliation after an unexpected controller or local error.
+            with workday._connect() as db:
+                workday._vm_message(db, f"VM queue check could not finish ({type(exc).__name__}).")
+            delay = 60
+        VM_QUEUE_WAKE.wait(delay)
+
+
 def serve(port):
     try:
         server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     except OSError as error:
         raise SystemExit(f"Could not listen on 127.0.0.1:{port} ({error}). Is another companion running?")
+    threading.Thread(target=vm_dispatch_loop, daemon=True, name="workday-vm-dispatch").start()
     server.serve_forever()
 
 
@@ -963,6 +1006,9 @@ def install(manual_fistbumps=False):
         shutil.copy(Path(__file__), script)
     if WORKDAY_MODULE.resolve() != (STATE_DIR / "workday.py").resolve():
         shutil.copy(WORKDAY_MODULE, STATE_DIR / "workday.py")
+    controller = Path(__file__).with_name("workday_vm_controller.py")
+    if controller.resolve() != (STATE_DIR / controller.name).resolve():
+        shutil.copy(controller, STATE_DIR / controller.name)
     claude_events = {
         "UserPromptSubmit": None, "Stop": None, "StopFailure": None, "SessionEnd": None, "Notification": None,
         "PreToolUse": "AskUserQuestion", "PostToolUse": "AskUserQuestion", "SubagentStart": None, "SubagentStop": None,

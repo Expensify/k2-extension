@@ -92,6 +92,114 @@ class WorkdayTest(unittest.TestCase):
         path.write_text("changed after verification")
         self.assertEqual(self.workday.pr_steps()["vm_queue"]["tasks"][0]["status"], "Patch changed or unavailable")
 
+    def _pending_vm_step(self, number, issue_url=None):
+        run = f"00000000-0000-4000-a000-{number:012}"
+        url = f"https://github.com/Expensify/Web-Expensify/pull/{number}"
+        fixture = "_tests/integration/notifications/ExampleTest.php"
+        head = f"{number:040x}"
+        self.workday.save_pr_step(url, head, "Fix fixture", issue_url)
+        with self.workday._connect() as db:
+            report = json.dumps({"implementation_status": "blocked", "changed_files": [fixture]})
+            db.execute("""INSERT INTO runs(id,issue_url,title,column_name,status,started_at,model,result_json,worktree_path)
+                VALUES(?,?,'PR','PR','complete','2026-01-01','model',?,'/example')""", (run,url,report))
+            db.execute("UPDATE pr_steps SET run_id=? WHERE url=?", (run,url))
+        return {"url": url,"head": head,"mine": True,"draft": True,"state": "OPEN",
+                "reviewers":[],"held":False,"ci":"SUCCESS","title":"Draft"}
+
+    def test_vm_dispatch_is_serial_and_idle_until_enabled(self):
+        first, second = [self._pending_vm_step(n) for n in (11,12)]
+        evidence = {e["url"]:e for e in (first,second)}
+        read = lambda url, _issue: evidence[url]
+        controller = mock.Mock()
+        controller.prepare.return_value = {"state":"ready"}
+        controller.start.side_effect = lambda task: {"state":"running","job_id":task["run_id"]}
+        controller.poll.side_effect = lambda task: {**task,"restored":True,"state":
+            "passed" if task["url"] == first["url"] else "failed","detail":"PHPUnit result"}
+        with mock.patch.object(Workday, "_vm_source_identity", return_value=("a"*64,"b"*64)):
+            self.workday.vm_tick(controller, read)
+            controller.prepare.assert_not_called()
+            self.workday.set_vm_queue_paused(False)
+            self.workday.vm_tick(controller, read)
+            self.assertEqual(controller.start.call_args.args[0]["url"], first["url"])
+            self.workday.set_vm_queue_paused(True)
+            resumed = Workday(self.workday.state_dir)
+            resumed.vm_tick(controller, read)
+            resumed.vm_tick(controller, read)
+            controller.start.assert_called_once()
+            self.assertEqual(resumed.pr_steps()["vm_queue"]["tasks"][0]["status"], "Passed")
+            resumed.set_vm_queue_paused(False)
+            resumed.vm_tick(controller, read)
+            resumed.vm_tick(controller, read)
+            resumed.vm_tick(controller, read)
+            self.assertEqual(controller.start.call_count, 2)
+            queue = resumed.pr_steps()["vm_queue"]
+            self.assertIsNone(queue["active"])
+            self.assertEqual([t["status"] for t in queue["tasks"]], ["Passed","Failed"])
+            self.assertTrue(all(t["receipt"]["job_id"] and t["receipt"]["request_id"] for t in queue["tasks"]))
+
+    def test_vm_unknown_start_and_incomplete_receipt_hold_the_serial_slot(self):
+        evidence = self._pending_vm_step(11)
+        controller = mock.Mock()
+        controller.prepare.return_value = {"state":"ready"}
+        controller.start.side_effect = TimeoutError()
+        controller.poll.side_effect = lambda t: {**t,"state":"passed","restored":False}
+        read = lambda *_: evidence
+        self.workday.set_vm_queue_paused(False)
+        with mock.patch.object(Workday, "_vm_source_identity", return_value=("a"*64,"b"*64)):
+            self.workday.vm_tick(controller,read)
+            attempt = controller.start.call_args.args[0]["request_id"]
+            resumed = Workday(self.workday.state_dir)
+            resumed.vm_tick(controller,read)
+            self.assertEqual(resumed.pr_steps()["vm_queue"]["active"]["state"],"unknown")
+            controller.poll.side_effect = lambda t: {**t,"state":"passed","restored":True,"head":"0"*40}
+            resumed.vm_tick(controller,read)
+            self.assertEqual(controller.poll.call_args.args[0]["request_id"],attempt)
+            self.assertIsNone(resumed.pr_steps()["vm_queue"]["tasks"][0]["receipt"])
+            controller.start.assert_called_once()
+
+    def test_definitely_unadmitted_vm_job_reuses_request_id_across_restart(self):
+        evidence = self._pending_vm_step(11)
+        controller = mock.Mock()
+        controller.prepare.return_value = {"state": "ready"}
+        controller.start.return_value = {"state": "unavailable", "detail": "VM busy"}
+        self.workday.set_vm_queue_paused(False)
+        with mock.patch.object(Workday, "_vm_source_identity", return_value=("a"*64, "b"*64)):
+            self.workday.vm_tick(controller, lambda *_: evidence)
+            first = controller.start.call_args.args[0]["request_id"]
+            resumed = Workday(self.workday.state_dir)
+            self.assertIsNone(resumed.pr_steps()["vm_queue"]["active"])
+            resumed.vm_tick(controller, lambda *_: evidence)
+            self.assertEqual(controller.start.call_args.args[0]["request_id"], first)
+
+    def test_vm_rechecks_github_pause_and_local_patch_before_start(self):
+        first = self._pending_vm_step(11)
+        second = self._pending_vm_step(12)
+        controller = mock.Mock()
+        controller.prepare.return_value = {"state":"ready"}
+        read = lambda url, _: {**first,"held":True} if url == first["url"] else second
+        self.workday.set_vm_queue_paused(False)
+        with mock.patch.object(Workday, "_vm_source_identity", side_effect=[
+                ("a","b"),("a","b"),("a","b"),("c","b")]):
+            self.workday.vm_tick(controller,read)
+        queue = self.workday.pr_steps()["vm_queue"]
+        self.assertIn("hold",queue["tasks"][0]["status"])
+        self.assertIn("changed",queue["tasks"][1]["status"])
+        self.workday.pause()
+        self.workday.set_vm_queue_paused(False)
+        self.workday.vm_tick(controller,read)
+        controller.start.assert_not_called()
+
+    def test_unavailable_controller_keeps_work_pending_without_looking_up_github(self):
+        self._pending_vm_step(11)
+        self.workday.set_vm_queue_paused(False)
+        controller, read = mock.Mock(), mock.Mock()
+        controller.prepare.return_value = {"state":"unavailable","detail":"Service unavailable"}
+        with mock.patch.object(Workday, "_vm_source_identity", return_value=("a","b")):
+            self.workday.vm_tick(controller, read)
+        self.assertEqual(Workday(self.workday.state_dir).pr_steps()["vm_queue"]["message"], "Service unavailable")
+        controller.start.assert_not_called()
+        read.assert_not_called()
+
     def test_changed_or_held_draft_cannot_dispatch_a_saved_step(self):
         url = "https://github.com/Expensify/App/pull/123"
         head = "a" * 40

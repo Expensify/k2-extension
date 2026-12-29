@@ -20,10 +20,22 @@ class WorkdayPullRequests extends React.Component {
 
     componentDidMount() {
         this.progressTimer = setInterval(() => {
-            if (!this.props.open || !_.some(this.state.steps, step => step.status === 'running')) {
+            const queue = this.state.vmQueue;
+            if (
+                !this.props.open ||
+                this.polling ||
+                this.scanning ||
+                (!(queue && (queue.enabled || queue.active)) &&
+                    !_.some(this.state.steps, step => step.status === 'running'))
+            ) {
                 return;
             }
-            this.updateSteps().catch(error => this.setState({queueError: error.message}));
+            this.polling = true;
+            this.updateSteps()
+                .catch(error => this.setState({queueError: error.message}))
+                .finally(() => {
+                    this.polling = false;
+                });
         }, 5000);
     }
 
@@ -43,6 +55,20 @@ class WorkdayPullRequests extends React.Component {
             queueError: null,
         });
         return result.steps;
+    }
+
+    async checkVM() {
+        this.setState({checkingVM: true});
+        try {
+            const result = await Todo.workdayRequest('vm-queue-health');
+            this.setState({
+                vmHealth: result.detail || result.error || 'Controller check unavailable.',
+            });
+        } catch (err) {
+            this.setState({vmHealth: err.message});
+        } finally {
+            this.setState({checkingVM: false});
+        }
     }
 
     async verifySavedSteps(rows) {
@@ -95,7 +121,11 @@ class WorkdayPullRequests extends React.Component {
 
     render() {
         const {open, onToggle} = this.props;
-        const {report, busy, error, checked} = this.state;
+        const {report, busy, error, checked, vmQueue} = this.state;
+        let vmControl = 'Start VM queue';
+        if (vmQueue && vmQueue.enabled) {
+            vmControl = vmQueue.paused ? 'Resume VM queue' : 'Pause VM queue';
+        }
         return (
             <>
                 <button
@@ -138,21 +168,40 @@ class WorkdayPullRequests extends React.Component {
                                     type="button"
                                     onClick={() =>
                                         this.updateSteps('vm-queue-pause', {
-                                            paused: !this.state.vmQueue.paused,
+                                            paused:
+                                                this.state.vmQueue.enabled &&
+                                                !this.state.vmQueue.paused,
                                         }).catch(queueError =>
                                             this.setState({queueError: queueError.message}),
                                         )
                                     }
                                 >
-                                    {this.state.vmQueue.paused
-                                        ? 'Resume VM queue'
-                                        : 'Pause VM queue'}
+                                    {vmControl}
                                 </button>
-                                <p>
-                                    {this.state.vmQueue.paused || this.state.vmQueue.workday_paused
-                                        ? 'VM queue paused.'
-                                        : 'Automatic dispatch needs a VM controller that can reserve a VM and run the local patch.'}
+                                <button
+                                    className="btn btn-sm"
+                                    type="button"
+                                    disabled={this.state.checkingVM}
+                                    onClick={() => this.checkVM()}
+                                >
+                                    {this.state.checkingVM
+                                        ? 'Checking controller…'
+                                        : 'Check VM controller'}
+                                </button>
+                                {this.state.vmHealth && <p role="status">{this.state.vmHealth}</p>}
+                                <p role="status">
+                                    {this.state.vmQueue.message ||
+                                        'Start the queue to check eligible patches one at a time.'}
                                 </p>
+                                {this.state.vmQueue.active && (
+                                    <p>
+                                        <a href={this.state.vmQueue.active.url}>
+                                            PR #{this.state.vmQueue.active.url.split('/').pop()}
+                                        </a>
+                                        {' · '}
+                                        {this.state.vmQueue.active.detail}
+                                    </p>
+                                )}
                                 {this.state.vmQueue.tasks.length === 0 && (
                                     <p>No focused Web integration tests queued.</p>
                                 )}

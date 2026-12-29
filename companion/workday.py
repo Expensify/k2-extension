@@ -2,6 +2,7 @@
 
 import datetime
 import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -254,6 +255,15 @@ class Workday:
                 patch_sha256 TEXT NOT NULL, fixture_sha256 TEXT NOT NULL,
                 status TEXT NOT NULL, detail TEXT NOT NULL, checked_at TEXT NOT NULL,
                 PRIMARY KEY(run_id,fixture,patch_sha256))""")
+            vm_columns = {row[1] for row in db.execute("PRAGMA table_info(pr_vm_receipts)")}
+            for name in ("request_id", "job_id"):
+                if name not in vm_columns:
+                    db.execute(f"ALTER TABLE pr_vm_receipts ADD COLUMN {name} TEXT")
+            db.execute("""CREATE TABLE IF NOT EXISTS pr_vm_active (
+                slot INTEGER PRIMARY KEY CHECK(slot=1), task_json TEXT NOT NULL, state TEXT NOT NULL, detail TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS pr_vm_wait (
+                run_id TEXT NOT NULL, fixture TEXT NOT NULL, detail TEXT NOT NULL, retry_at TEXT NOT NULL,
+                PRIMARY KEY(run_id,fixture))""")
             db.execute("""CREATE TABLE IF NOT EXISTS activity (
                 run_id TEXT NOT NULL, at TEXT NOT NULL, detail TEXT NOT NULL
             )""")
@@ -1490,7 +1500,9 @@ class Workday:
         # a blind retry of an unchanged patch.
         tasks = []
         with self._connect() as db:
-            flags = dict(db.execute("SELECT key,value FROM settings WHERE key IN ('paused','vm_queue_paused')"))
+            flags = self._vm_controls(db)
+            active = self._vm_active(db)
+            waits = {(row["run_id"], row["fixture"]): row for row in db.execute("SELECT * FROM pr_vm_wait")}
             parked = {row[0] for row in db.execute("SELECT issue_url FROM personal_handoffs")}
             receipts = {}
             for row in db.execute("SELECT * FROM pr_vm_receipts ORDER BY checked_at"):
@@ -1520,9 +1532,158 @@ class Workday:
                         task["status"] = "Patch changed or unavailable"
                 if step["issue_url"] in parked and not task["receipt"]:
                     task["status"] = "Parked"
+                wait = waits.get((step["run_id"], fixture))
+                if wait and not task["receipt"] and task["status"] != "Parked":
+                    task.update(status=wait["detail"], retry_at=wait["retry_at"])
+                if active and (active["run_id"], active["fixture"]) == (step["run_id"], fixture):
+                    task["status"] = active["detail"]
                 tasks.append(task)
         return {"paused": flags.get("vm_queue_paused") == "1", "workday_paused": flags.get("paused") == "1",
-                "tasks": list(reversed(tasks))}
+                "enabled": flags.get("vm_queue_enabled") == "1",
+                "message": flags.get("vm_queue_message", ""),
+                "active": {k: active[k] for k in ("run_id","url","fixture","state","detail","job_id")
+                           if k in active} if active else None, "tasks": list(reversed(tasks))}
+
+    @staticmethod
+    def _vm_controls(db):
+        return dict(db.execute("""SELECT key,value FROM settings WHERE key IN
+            ('paused','vm_queue_paused','vm_queue_enabled','vm_queue_message')"""))
+
+    @staticmethod
+    def _vm_active(db):
+        row = db.execute("SELECT task_json, state, detail FROM pr_vm_active WHERE slot=1").fetchone()
+        if row:
+            return dict(json.loads(row["task_json"]), state=row["state"], detail=row["detail"])
+
+    @staticmethod
+    def _vm_message(db, detail):
+        db.execute("INSERT OR REPLACE INTO settings VALUES('vm_queue_message',?)", (detail,))
+
+    def _vm_defer(self, task, detail):
+        # Local holds are re-evaluated without calling GitHub on each poll.
+        next_check = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5)).isoformat()
+        with self._connect() as db:
+            db.execute("INSERT OR REPLACE INTO pr_vm_wait VALUES (?,?,?,?)",
+                       (task["run_id"], task["fixture"], detail, next_check))
+
+    def vm_tick(self, controller, read_evidence):
+        """Drive one admission or reconcile one active job. A restart always polls first."""
+        with (self.state_dir / "vm-dispatch.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return 5
+            with self._connect() as db:
+                active = self._vm_active(db)
+                flags = self._vm_controls(db)
+            if active:
+                return self._vm_process_response(active, controller.poll, polling=True)
+            if flags.get("vm_queue_enabled") != "1" or flags.get("vm_queue_paused") == "1" or flags.get("paused") == "1":
+                return 30
+            state = self.pr_steps()
+            steps = {step["run_id"]: step for step in state["steps"]}
+            for row in state["vm_queue"]["tasks"]:
+                if row["receipt"] or row["status"] == "Parked" or (row.get("retry_at") or "") > timestamp():
+                    continue
+                step = steps[row["run_id"]]
+                try:
+                    patch, content = self._vm_source_identity(step, row["fixture"])
+                except ValueError as exc:
+                    self._vm_defer(row, str(exc))
+                    continue
+                task = {key: row[key] for key in ("url", "head", "run_id", "fixture")}
+                # A transport-level rejection can be retried with the same request
+                # identity even if the companion restarts between attempts.
+                request_id = str(uuid.uuid5(uuid.NAMESPACE_URL, json.dumps(
+                    [task["url"], task["run_id"], task["head"], task["fixture"], patch, content])))
+                task.update(request_id=request_id, patch_sha256=patch, fixture_sha256=content,
+                            worktree_path=step["worktree_path"],
+                            workspace_root=str(Path(os.environ.get("K2_WORKDAY_ROOT", Path.home() / "Expensidev")).resolve()))
+                check = controller.prepare(task)
+                if check.get("state") != "ready":
+                    detail = str(check.get("detail") or "VM controller unavailable.")[:1000]
+                    if check.get("state") == "unsupported":
+                        self._vm_defer(task, detail)
+                        continue
+                    with self._connect() as db:
+                        self._vm_message(db, detail)
+                    return 60
+                try:
+                    evidence = read_evidence(task["url"], step["issue_url"])
+                    # Recheck identity after network I/O. The runner verifies these digests on staging.
+                    if self._vm_source_identity(step, task["fixture"]) != (patch, content):
+                        raise ValueError("The local patch changed during preparation.")
+                    with self._connect() as db:
+                        db.execute("BEGIN IMMEDIATE")
+                        flags = self._vm_controls(db)
+                        if flags.get("vm_queue_enabled") != "1" or flags.get("vm_queue_paused") == "1" or flags.get("paused") == "1":
+                            return 30
+                        status = self._pr_step_gate(db, step, evidence)
+                        if status != "queued":
+                            raise ValueError(status)
+                        if step["issue_url"]:
+                            if evidence.get("issue_eligible") is not True:
+                                raise ValueError("Linked issue is closed, on hold, or unavailable.")
+                            self._require_worker_issue(evidence.get("issue_title"))
+                            board = db.execute("SELECT rows_json FROM board_checks ORDER BY day DESC LIMIT 1").fetchone()
+                            linked = next((r for r in json.loads(board[0]) if r["url"] == step["issue_url"]), {}) if board else {}
+                            if linked.get("state") in ("Owned by someone else", "On hold"):
+                                raise ValueError(f'Linked board issue: {linked["state"]}.')
+                        current = db.execute("SELECT run_id FROM pr_steps WHERE url=? ORDER BY rowid DESC LIMIT 1",
+                                             (task["url"],)).fetchone()
+                        if not current or current[0] != task["run_id"]:
+                            continue
+                        if db.execute("""SELECT 1 FROM pr_vm_receipts WHERE run_id=? AND fixture=?
+                            AND patch_sha256=?""", (task["run_id"], task["fixture"], patch)).fetchone():
+                            continue
+                        db.execute("INSERT INTO pr_vm_active VALUES (1,?,'submitting',?)",
+                                   (json.dumps(task), "Checking VM admission."))
+                        db.execute("DELETE FROM pr_vm_wait WHERE run_id=? AND fixture=?", (task["run_id"], task["fixture"]))
+                    return self._vm_process_response(task, controller.start, polling=False)
+                except ValueError as exc:
+                    self._vm_defer(task, str(exc))
+            with self._connect() as db:
+                self._vm_message(db, "Waiting for an eligible PR test.")
+            return 30
+
+    def _vm_process_response(self, task, call, polling):
+        try:
+            reply = call(task)
+            if not isinstance(reply, dict):
+                raise ValueError()
+        except Exception:
+            reply = {"state": "unknown", "detail": "VM admission or execution is unconfirmed. Checking the same request."}
+        state = reply.get("state")
+        detail = str(reply.get("detail") or "Waiting for the VM controller.")[:1000]
+        terminal = state in ("passed", "failed", "blocked")
+        if terminal and (reply.get("restored") is not True or any(reply.get(key) != task[key] for key in
+                ("request_id", "head", "fixture", "patch_sha256", "fixture_sha256"))):
+            terminal = False
+            state = "unknown"
+            detail = "Waiting for test identity and service restoration to be confirmed."
+        job = reply.get("job_id")
+        if task.get("job_id") and job and task["job_id"] != job:
+            state, terminal, detail = "unknown", False, "Controller returned a different job. Checking the original job."
+        elif isinstance(job, str) and 0 < len(job) < 256:
+            task["job_id"] = job
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if terminal:
+                db.execute("""INSERT INTO pr_vm_receipts(run_id,fixture,head,patch_sha256,fixture_sha256,status,detail,checked_at,request_id,job_id) VALUES(?,?,?,?,?,?,?,?,?,?)
+                    ON CONFLICT(run_id,fixture,patch_sha256) DO UPDATE SET status=excluded.status,
+                    detail=excluded.detail,checked_at=excluded.checked_at,request_id=excluded.request_id,job_id=excluded.job_id""",
+                           (task["run_id"], task["fixture"], task["head"], task["patch_sha256"],
+                            task["fixture_sha256"], state, detail, timestamp(), task["request_id"], task.get("job_id")))
+            elif not (not task.get("job_id") and
+                      ((not polling and state == "unavailable") or
+                       (polling and state == "unadmitted" and reply.get("request_id") == task["request_id"]))):
+                state = "running" if state == "running" else "unknown"
+                db.execute("UPDATE pr_vm_active SET task_json=?,state=?,detail=? WHERE slot=1",
+                           (json.dumps({k:v for k,v in task.items() if k not in ("detail","state")}), state, detail))
+                return 10
+            db.execute("DELETE FROM pr_vm_active WHERE slot=1")
+            self._vm_message(db, detail)
+        return 1 if terminal else 60
 
     def _vm_source_identity(self, step, fixture):
         tree = self.state_dir.resolve() / "worktrees" / "Web-Expensify" / step["run_id"]
@@ -1549,6 +1710,9 @@ class Workday:
         if type(paused) is not bool:
             raise ValueError("Choose pause or resume.")
         with self._connect() as db:
+            if not paused:
+                db.execute("INSERT OR REPLACE INTO settings VALUES('vm_queue_enabled','1')")
+                db.execute("DELETE FROM pr_vm_wait")
             db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('vm_queue_paused',?)",
                        ("1" if paused else "0",))
         return self.pr_steps()
@@ -1566,9 +1730,9 @@ class Workday:
         if patch != body.get("patch_sha256") or content != body.get("fixture_sha256"):
             raise ValueError("The tested patch differs from the current checkout.")
         with self._connect() as db:
-            db.execute("""INSERT INTO pr_vm_receipts VALUES(?,?,?,?,?,?,?,?)
+            db.execute("""INSERT INTO pr_vm_receipts(run_id,fixture,head,patch_sha256,fixture_sha256,status,detail,checked_at) VALUES(?,?,?,?,?,?,?,?)
                 ON CONFLICT(run_id,fixture,patch_sha256) DO UPDATE SET
-                status=excluded.status,detail=excluded.detail,checked_at=excluded.checked_at
+                status=excluded.status,detail=excluded.detail,checked_at=excluded.checked_at,request_id=NULL,job_id=NULL
                 WHERE status!=excluded.status OR detail!=excluded.detail""",
                        (task["run_id"], task["fixture"], task["head"], patch, content,
                         body["status"], detail.strip(), timestamp()))

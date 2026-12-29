@@ -387,6 +387,7 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 status: '/api/workday/status',
                 coverage: '/api/workday/coverage',
                 'pr-steps': '/api/workday/pr-steps',
+                'vm-queue-health': '/api/workday/vm-queue/health',
                 'vm-queue-pause': '/api/workday/vm-queue/pause',
                 'pr-step-save': '/api/workday/pr-step/save',
                 'pr-step-verify': '/api/workday/pr-step/verify',

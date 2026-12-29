@@ -1,0 +1,317 @@
+"""Run revision-pinned Workday fixtures through the existing local VM controller."""
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import stat
+import subprocess
+import tempfile
+import uuid
+
+
+class ControllerError(Exception):
+    """Safe message. Transport exceptions may contain the private endpoint."""
+
+
+def _state_dir():
+    return Path(os.environ.get("K2_TODO_DIR", Path.home() / ".k2-todo")).resolve()
+
+
+def _root():
+    return Path(os.environ.get("K2_WORKDAY_ROOT", Path.home() / "Expensidev")).resolve()
+
+
+def _rpc(method, arguments):
+    token_file = _root() / ".vagrant/vm-mcp-control-token"
+    try:
+        info = token_file.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise ControllerError("VM controller token permissions need repair.")
+        token = token_file.read_text().strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{40,100}", token):
+            raise ControllerError("VM controller configuration needs repair.")
+        client = http.client.HTTPConnection("127.0.0.1", 8767, timeout=65)
+        try:
+            client.request("POST", "/" + token + "/mcp", json.dumps({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": method, "arguments": arguments},
+            }), {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+                 "MCP-Protocol-Version": "2025-03-26"})
+            response = client.getresponse()
+            if response.status != 200:
+                raise ControllerError("VM controller did not accept the request.")
+            raw = response.read(2_000_001)
+            if len(raw) > 2_000_000:
+                raise ValueError("Oversized controller reply")
+            payload = json.loads(raw)
+            result = payload.get("result") or {}
+            if result.get("isError") or not result.get("content"):
+                raise ControllerError("VM controller does not provide the required patch operation.")
+            data = json.loads(result["content"][0]["text"])
+            if not isinstance(data, dict):
+                raise ValueError()
+            return data
+        finally:
+            client.close()
+    except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError):
+        raise ControllerError("VM controller is unavailable or returned an unreadable result.") from None
+
+
+def _answer(state, detail, **fields):
+    return {"state": state, "detail": detail, **fields}
+
+
+def _identity(task):
+    return {key: task[key] for key in ("request_id", "head", "fixture", "patch_sha256", "fixture_sha256")}
+
+
+def _recipe(task):
+    return _rpc("workday_fixture_recipe", {
+        "expected_web_sha": task["head"], "test_file": task["fixture"],
+        "patch_sha256": task["patch_sha256"], "fixture_sha256": task["fixture_sha256"],
+    })
+
+
+def prepare(task):
+    try:
+        recipe = _recipe(task)
+        if recipe.get("supported") is not True or recipe.get("protocol_version") != 1:
+            return _answer("unsupported", "This fixture and local patch need a supported VM test recipe.")
+        return _answer("ready", "The controller recognizes the fixture and patch.")
+    except ControllerError as error:
+        return _answer("unavailable", str(error))
+
+
+def _git(tree, *args, data=None, env=None):
+    return subprocess.run(["git", "-C", str(tree), *args], input=data, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, env=env, timeout=40, check=True).stdout
+
+
+def _snapshot(task, expected_tree=None):
+    """Build one commit object from verified bytes. No branch, checkout or shared index writes."""
+    tree = _state_dir() / "worktrees" / "Web-Expensify" / str(uuid.UUID(task["run_id"]))
+    fixture = task["fixture"]
+    if not re.fullmatch(r"_tests/integration/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+Test\.php", fixture):
+        raise ValueError("invalid test file")
+    path = tree / fixture
+    if tree != tree.resolve() or tree != Path(task["worktree_path"]) or path != path.resolve():
+        raise ValueError("fixture checkout changed")
+    if Path(_git(tree, "rev-parse", "--path-format=absolute", "--git-common-dir").decode().strip()).resolve() != (
+            _root() / "Web-Expensify/.git").resolve():
+        raise ValueError("wrong object store")
+    if _git(tree, "rev-parse", "HEAD").decode().strip() != task["head"]:
+        raise ValueError("revision changed")
+    if _git(tree, "ls-files", "--others", "--exclude-standard", "-z"):
+        raise ValueError("untracked inputs")
+    data = path.read_bytes()
+    diff = _git(tree, "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD")
+    if (hashlib.sha256(data).hexdigest() != task["fixture_sha256"] or
+            hashlib.sha256(diff).hexdigest() != task["patch_sha256"] or
+            _git(tree, "diff", "--name-only", "-z", "HEAD") != fixture.encode() + b"\0"):
+        raise ValueError("patch changed or includes additional files")
+    entry = _git(tree, "ls-tree", "HEAD", "--", fixture)
+    if not entry.startswith(b"100644 blob ") or entry.split(b"\t", 1)[1].rstrip(b"\n") != fixture.encode():
+        raise ValueError("test is not a tracked regular file")
+    blob = _git(tree, "hash-object", "-w", "--stdin", data=data).decode().strip()
+    with tempfile.TemporaryDirectory() as directory:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(directory) / "index"),
+               "GIT_AUTHOR_NAME": "K2 Workday", "GIT_COMMITTER_NAME": "K2 Workday",
+               "GIT_AUTHOR_EMAIL": "workday@localhost", "GIT_COMMITTER_EMAIL": "workday@localhost",
+               "GIT_AUTHOR_DATE": "2000-01-01T00:00:00Z", "GIT_COMMITTER_DATE": "2000-01-01T00:00:00Z"}
+        _git(tree, "read-tree", task["head"], env=env)
+        _git(tree, "update-index", "--cacheinfo", f"100644,{blob},{fixture}", env=env)
+        tree_id = _git(tree, "write-tree", env=env).decode().strip()
+        if expected_tree is not None and tree_id != expected_tree:
+            raise ValueError("local snapshot differs from reviewed tree")
+        return _git(tree, "-c", "commit.gpgsign=false", "commit-tree", tree_id, "-p", task["head"],
+                    "-m", "Verify local Workday fixture", env=env).decode().strip()
+
+
+def _journal(task):
+    directory = _state_dir() / "vm-attempts"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    return directory / str(uuid.UUID(task["request_id"]))
+
+
+def _save(path, record):
+    # Persist the intent before calling the service. Never repeat an ambiguous start.
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as handle:
+        json.dump(record, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(handle.name, path)
+    fd = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _primary():
+    for row in _rpc("vm_pool_status", {}).get("instances", []):
+        if row.get("instance_id") == "primary":
+            return row
+    raise ControllerError("The controller cannot identify the primary VM.")
+
+
+def _healthy(row):
+    return (row.get("vagrant_state") == "running" and row.get("guest_reachable") is True and
+            row.get("auth_port_4444") == "listening" and
+            all((row.get("services") or {}).get(s) == "active" for s in ("auth", "bedrock")))
+
+
+def _release(path, rec):
+    # An interrupted release is reconciled against the saved reservation identity.
+    row = _primary()
+    if not _healthy(row) or row.get("active_job"):
+        return _answer("unknown", "Waiting for primary VM cleanup and service health.")
+    reservation = row.get("reservation") or {}
+    if reservation.get("state") == "reserved" and reservation.get("contact_session_id") == rec["request_id"]:
+        if _rpc("vm_release", {"reservation_token": rec["capability"]}).get("released") is not True:
+            return _answer("unknown", "VM reservation release is unconfirmed.")
+    elif reservation.get("state") != "available" and reservation.get("state") != "unreserved":
+        return _answer("unknown", "Waiting for confirmation of the original VM reservation release.")
+    rec["phase"] = "done"
+    _save(path, rec)
+    return rec["outcome"]
+
+
+def start(task):
+    path = _journal(task)
+    history = []
+    if path.exists():
+        previous = json.loads(path.read_text())
+        if (previous.get("phase") != "done" or previous.get("outcome", {}).get("state") not in ("unavailable", "unadmitted")
+                or any(previous.get(k) != v for k, v in _identity(task).items())):
+            return poll(task)
+        # Closed before test admission. Preserve the logical request; acquire a new lease only after confirmed closure.
+        history = previous.get("previous_reservations", [])
+        history.append({"outcome": previous["outcome"], "reservation_id": previous.get("reservation_id")})
+    try:
+        recipe = _recipe(task)
+        if recipe.get("supported") is not True or recipe.get("protocol_version") != 1:
+            return _answer("unavailable", "VM recipe is unavailable for this patch.")
+        if (not re.fullmatch(r"[a-f0-9]{40}", str(recipe.get("snapshot_tree", ""))) or
+                recipe.get("test_resource_slot") != 2 or recipe.get("chatgpt_mode") != "mock"):
+            return _answer("unavailable", "The controller returned an incompatible fixture recipe.")
+        sha = _snapshot(task, recipe["snapshot_tree"])
+        if _rpc("web_prepare_commits", {"expected_web_shas": [sha]}).get("prepared") is not True:
+            return _answer("unavailable", "The controller could not prepare the pinned Web revision and dependencies.")
+        primary = _primary()
+        if not _healthy(primary) or primary.get("active_job") or (primary.get("reservation") or {}).get("state") == "reserved":
+            return _answer("unavailable", "Waiting for a healthy and available primary VM.")
+    except ControllerError as error:
+        return _answer("unavailable", str(error))
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return _answer("unavailable", "The exact local patch could not be staged.")
+    rec = {**_identity(task), "commit": sha, "case": recipe["test_case"], "capability": secrets.token_urlsafe(32),
+           "phase": "reserving", "previous_reservations": history}
+    _save(path, rec)
+    try:
+        reservation = _rpc("vm_reserve", {"instance_id": "primary", "request_capability": rec["capability"],
+                                          "contact_session_id": task["request_id"]})
+        if reservation.get("reserved") is not True:
+            if reservation.get("wait_id"):
+                _rpc("vm_wait_cancel", {"wait_id": reservation["wait_id"]})
+            if reservation.get("reserved") is not False:
+                raise ControllerError("VM reservation outcome is unknown.")
+            rec["phase"] = "done"
+            rec["outcome"] = _answer("unavailable", "Primary VM reservation was declined.")
+            _save(path, rec)
+            return rec["outcome"]
+        if reservation.get("instance_id") != "primary" or reservation.get("reservation_token") != rec["capability"]:
+            raise ControllerError("VM reservation identity could not be confirmed.")
+        rec["reservation_id"] = reservation.get("reservation_id")
+        rec["phase"] = "starting"
+        _save(path, rec)
+        result = _rpc("web_start", {"instance_id": "primary", "expected_web_sha": sha,
+                      "test_file": task["fixture"], "test_case": rec["case"], "chatgpt_mode": "mock", "test_resource_slot": 2,
+                      "reservation_token": rec["capability"], "contact_session_id": task["request_id"]})
+        if result.get("started") is False and not result.get("job_id"):
+            rec.update(phase="releasing", outcome=_answer("unavailable", "Controller declined the test before admission."))
+            _save(path, rec)
+            return _release(path, rec)
+        if result.get("started") is not True or not re.fullmatch(r"[a-f0-9]{32}", str(result.get("job_id", ""))):
+            raise ControllerError("Test submission needs reconciliation.")
+        rec.update(phase="running", job_id=result["job_id"])
+        _save(path, rec)
+        return _answer("running", "Running the focused fixture on the primary VM.", job_id=rec["job_id"])
+    except ControllerError as error:
+        return _answer("unknown", str(error))
+
+
+def poll(task):
+    path = _journal(task)
+    if not path.exists():
+        # The driver has not yet recorded a reservation intent. No mutating VM operation preceded it.
+        return _answer("unadmitted", "No VM reservation was attempted.", request_id=task["request_id"])
+    rec = json.loads(path.read_text())
+    if any(rec.get(k) != v for k, v in _identity(task).items()):
+        return _answer("unknown", "Saved VM attempt identity does not match.")
+    try:
+        if rec["phase"] == "done":
+            if rec["outcome"]["state"] == "unavailable":
+                return _answer("unadmitted", rec["outcome"]["detail"], request_id=rec["request_id"])
+            return rec["outcome"]
+        if rec["phase"] == "releasing":
+            outcome = _release(path, rec)
+            if outcome["state"] == "unavailable":
+                return _answer("unadmitted", outcome["detail"], request_id=rec["request_id"])
+            return outcome
+        if rec["phase"] == "reserving":
+            row = _primary()
+            if (row.get("reservation") or {}).get("contact_session_id") != rec["request_id"]:
+                return _answer("unknown", "The controller has not confirmed the original reservation outcome.")
+            rec.update(phase="releasing", outcome=_answer("unadmitted", "Reservation recovered before test admission.", request_id=rec["request_id"]))
+            _save(path, rec)
+            return _release(path, rec)
+        if rec["phase"] == "starting":
+            job = _primary().get("active_job") or {}
+            if job.get("contact_session_id") != rec["request_id"] or not re.fullmatch(r"[a-f0-9]{32}", str(job.get("job_id", ""))):
+                return _answer("unknown", "The original test submission needs its controller job ID.")
+            rec.update(phase="running", job_id=job["job_id"])
+            _save(path, rec)
+        job = _rpc("vm_job", {"job_id": rec["job_id"], "reservation_token": rec["capability"]})
+        if job.get("state") in ("queued", "running"):
+            return _answer("running", "Waiting for the focused VM test.", job_id=rec["job_id"])
+        if (job.get("job_id") != rec["job_id"] or job.get("state") != "completed" or
+                job.get("instance_id") != "primary" or job.get("operation") != "web_test" or
+                job.get("contact_session_id") != rec["request_id"] or job.get("expected_web_sha") != rec["commit"] or job.get("test_file") != rec["fixture"] or
+                job.get("test_case") != rec["case"] or job.get("web_snapshot_cleanup_pending") or
+                job.get("test_resource_cleanup_pending") or job.get("web_snapshot_cleanup_status") != "clean" or job.get("cleanup_status") != "clean"):
+            return _answer("unknown", "Waiting for verified completion and cleanup of the original VM job.", job_id=rec["job_id"])
+        selected = job.get("selected_test_result")
+        status = "blocked"
+        if (selected == {"executed": True, "status": "passed"} and job.get("exit_code") == 0 and
+                job.get("test_exit_code") == 0 and job.get("result_category") == "passed" and
+                job.get("cleanup_status") == "clean"):
+            status = "passed"
+        elif selected == {"executed": True, "status": "failed"}:
+            status = "failed"
+        detail = {"passed": "Focused PHPUnit test passed.", "failed": "Focused PHPUnit test failed.",
+                  "blocked": "The VM job finished without a verified PHPUnit result."}[status]
+        rec.update(phase="releasing", outcome=_answer(status, detail, restored=True, job_id=rec["job_id"], **_identity(task)))
+        _save(path, rec)
+        return _release(path, rec)
+    except ControllerError as error:
+        return _answer("unknown", str(error), job_id=rec.get("job_id"))
+
+
+def health():
+    """Check recipe protocol and primary availability without acquiring a lease."""
+    try:
+        probe = _rpc("workday_fixture_recipe", {"expected_web_sha": "0" * 40, "test_file": "",
+                     "patch_sha256": "0" * 64, "fixture_sha256": "0" * 64})
+        if probe.get("protocol_version") != 1:
+            return _answer("unavailable", "Install the controller with Workday patch support.")
+        row = _primary()
+        if not _healthy(row):
+            return _answer("unavailable", "Controller connected. Check primary VM service health.")
+        if row.get("active_job") or (row.get("reservation") or {}).get("state") == "reserved":
+            return _answer("busy", "Controller connected. The primary VM is in use.")
+        return _answer("ready", "Controller ready. The primary VM is available.")
+    except ControllerError as error:
+        return _answer("unavailable", str(error))
