@@ -28,8 +28,6 @@ const defaultProps = {
     preferences: {},
 };
 
-const COMPANION_POLL_MS = 2000;
-
 /**
  * @param {String} html
  * @returns {String}
@@ -60,16 +58,8 @@ function TodoPanel(props) {
         if (!isShown) {
             return undefined;
         }
-        const poll = () => {
-            if (document.visibilityState !== 'visible') {
-                return;
-            }
-            Todo.dropEarlierDone();
-            Todo.pollCompanion().then(setCompanionStatus);
-        };
-        poll();
-        const interval = setInterval(poll, COMPANION_POLL_MS);
-        return () => clearInterval(interval);
+        Todo.dropEarlierDone();
+        return Todo.listenToCompanion(setCompanionStatus);
     }, [isShown]);
 
     const gitHubURLs = _.compact(_.map(items, TodoList.getGitHubURL)).join(' ');
