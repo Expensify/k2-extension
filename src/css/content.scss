@@ -76,11 +76,16 @@ $color-dark-yellow: #daa520;
     padding: 12px 32px;
     position: sticky;
     top: 0;
-    transition: box-shadow 0.15s;
     z-index: 30;
 
+    // Paints the background and a bottom line across the whole window, past the edges of the
+    // dashboard. A border image that reaches outside its element adds no horizontal scrollbar.
     &.k2-stuck {
-        box-shadow: 0 6px 12px -6px rgba(0, 0, 0, 0.35);
+        border-image: linear-gradient(
+                var(--bgColor-default, #ffffff) calc(100% - 1px),
+                var(--borderColor-default, #d1d9e0) 0
+            )
+            fill 0 / 0 / 0 100vw;
     }
 }
 

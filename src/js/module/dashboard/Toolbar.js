@@ -14,7 +14,7 @@ function Toolbar() {
     const [isStuck, setIsStuck] = useState(false);
     const header = useRef(null);
 
-    // The toolbar gets a shadow once the lists scroll under it
+    // The toolbar gets a line under it, across the window, once the lists scroll under it
     useEffect(() => {
         const update = () =>
             setIsStuck(window.scrollY > 0 && header.current.getBoundingClientRect().top <= 0);
