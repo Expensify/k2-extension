@@ -3,10 +3,36 @@ import _ from 'underscore';
 import PropTypes from 'prop-types';
 import * as Todo from '../../lib/actions/Todo';
 
-function WorkdayPREvidence({pr, children}) {
-    const [evidence, setEvidence] = useState(null);
+function WorkdayPREvidence({pr, children, plan, related, updateSteps}) {
+    const [manual, setEvidence] = useState(null);
+    const [guidance, setGuidance] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const automatic = plan && plan.evidence;
+    const evidence =
+        manual && (!automatic || manual.checked_at > automatic.checked_at) ? manual : automatic;
+    async function applyStep(save) {
+        setBusy(true);
+        setError('');
+        try {
+            if (save) {
+                const head = pr.headRefOid || (evidence && evidence.head);
+                await updateSteps('pr-step-save', {
+                    url: pr.url,
+                    head,
+                    step: guidance,
+                    issue_url: related.length === 1 ? related[0] : null,
+                });
+                await updateSteps('pr-step-verify', {url: pr.url, head});
+            } else {
+                await updateSteps('pr-step-start', {url: pr.url, head: plan.head});
+            }
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setBusy(false);
+        }
+    }
     async function verify() {
         setBusy(true);
         setError('');
@@ -39,6 +65,53 @@ function WorkdayPREvidence({pr, children}) {
                 {busy ? 'Checking local GitHub…' : 'Verify with local GitHub'}
             </button>
             {error && <p role="alert">{error}</p>}
+            {plan && (
+                <section aria-label="PR work queue">
+                    <strong>PR work queue · {plan.status}</strong>
+                    <p>{plan.step}</p>
+                    {plan.status === 'queued' && (
+                        <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={busy}
+                            onClick={() => applyStep(false)}
+                        >
+                            Start queued PR step
+                        </button>
+                    )}
+                    {plan.summary && <p>{plan.summary}</p>}
+                    {plan.next_step && <p>{plan.next_step}</p>}
+                    {plan.worktree_path && (
+                        <p>
+                            Local patch checkout: <code>{plan.worktree_path}</code>
+                        </p>
+                    )}
+                    {plan.session_id && (
+                        <a href={`codex://threads/${plan.session_id}`}>Open PR worker session</a>
+                    )}
+                </section>
+            )}
+            {!plan && pr.isDraft && (pr.headRefOid || evidence) && (
+                <details>
+                    <summary>Track a next step for this draft</summary>
+                    <label>
+                        Local implementation task{' '}
+                        <textarea
+                            value={guidance}
+                            maxLength={2000}
+                            onChange={e => setGuidance(e.target.value)}
+                        />
+                    </label>
+                    <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={busy || !guidance.trim()}
+                        onClick={() => applyStep(true)}
+                    >
+                        Save next step and verify
+                    </button>
+                </details>
+            )}
             {evidence ? (
                 <>
                     <section aria-label="Local GitHub evidence">
@@ -105,5 +178,8 @@ function WorkdayPREvidence({pr, children}) {
 WorkdayPREvidence.propTypes = {
     pr: PropTypes.object.isRequired,
     children: PropTypes.node.isRequired,
+    related: PropTypes.array.isRequired,
+    plan: PropTypes.object,
+    updateSteps: PropTypes.func.isRequired,
 };
 export default WorkdayPREvidence;

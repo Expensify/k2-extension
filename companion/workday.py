@@ -15,6 +15,7 @@ import uuid
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 
+PR_URL = re.compile(r"https://github\.com/Expensify/([A-Za-z0-9][\w.-]{0,99})/pull/([1-9]\d{0,8})", re.ASCII)
 ISSUE_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/issues/\d+$", re.I)
 FISTBUMP = re.compile(r"^\s*(?:\[[^\]\n]+\]\s*)*(?:fist[ -]?bumps?\s*(?:[:–—-]|$)|\[fist[ -]?bumps?\])", re.I)
 BUGBOT = re.compile(r"\[bugbot\]", re.I)
@@ -211,6 +212,7 @@ class Workday:
         self.database = self.state_dir / "workday.sqlite"
         self.manual_fistbumps = (self.state_dir / "manual-fistbumps").is_file()
         self._lock = threading.Lock()
+        self._pr_verify_lock = threading.Lock()
         self._process = None
         self._process_run_id = None
         self._pause_requested = set()
@@ -244,6 +246,9 @@ class Workday:
                 ended_at TEXT, model TEXT NOT NULL, session_id TEXT, input_tokens INTEGER,
                 cached_input_tokens INTEGER, output_tokens INTEGER, summary TEXT, error TEXT
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS pr_steps (
+                url TEXT NOT NULL, head TEXT NOT NULL, step TEXT NOT NULL, issue_url TEXT, status TEXT NOT NULL,
+                evidence_json TEXT, run_id TEXT UNIQUE, PRIMARY KEY(url,head))""")
             db.execute("""CREATE TABLE IF NOT EXISTS activity (
                 run_id TEXT NOT NULL, at TEXT NOT NULL, detail TEXT NOT NULL
             )""")
@@ -649,7 +654,7 @@ class Workday:
     def history(self, search="", offset=0):
         if not isinstance(search, str) or len(search) > 150 or not isinstance(offset, int) or offset < 0:
             raise ValueError("Invalid history search or offset")
-        condition = "r.rowid = (SELECT MAX(prior.rowid) FROM runs prior WHERE prior.issue_url = r.issue_url) AND (instr(lower(r.title), lower(?)) > 0 OR instr(lower(r.issue_url), lower(?)) > 0)"
+        condition = "r.run_kind != 'pr_implementation' AND r.rowid = (SELECT MAX(prior.rowid) FROM runs prior WHERE prior.issue_url = r.issue_url) AND (instr(lower(r.title), lower(?)) > 0 OR instr(lower(r.issue_url), lower(?)) > 0)"
         with self._connect() as db:
             total = db.execute(f"SELECT COUNT(*) FROM runs r WHERE {condition}", (search, search)).fetchone()[0]
             rows = db.execute(
@@ -1179,6 +1184,8 @@ class Workday:
                 (*fields.values(), run_id),
             )
             run = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if run and run["run_kind"] == "pr_implementation":
+                return  # The PR card reads this result directly from the run.
             if run and run["parent_run_id"]:
                 parent = db.execute("""SELECT id FROM decisions WHERE run_id=? AND status='closed'
                     AND check_result LIKE 'Read-only follow-up started:%'""", (run["parent_run_id"],)).fetchone()
@@ -1432,6 +1439,131 @@ class Workday:
         if len(matches) != 1:
             raise ValueError("Triage did not identify one available source checkout; no worker started")
         return matches[0].resolve()
+
+    def save_pr_step(self, url, head, step, issue_url=None):
+        if (not isinstance(url, str) or not PR_URL.fullmatch(url)
+                or not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head)
+                or not isinstance(step, str) or not 1 <= len(step.strip()) <= 2000
+                or (issue_url is not None and (not isinstance(issue_url, str) or not ISSUE_URL.fullmatch(issue_url)))):
+            raise ValueError("Choose a PR revision and describe its next step.")
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if issue_url:
+                self._require_unparked(db, issue_url)
+            existing = db.execute("SELECT * FROM pr_steps WHERE url=? AND head=?", (url, head)).fetchone()
+            if existing and (existing["step"] != step.strip() or existing["issue_url"] != issue_url):
+                raise ValueError("A different step is already saved for this PR revision.")
+            db.execute("INSERT OR IGNORE INTO pr_steps(url,head,step,issue_url,status) VALUES(?,?,?,?,'awaiting verification')",
+                       (url, head, step.strip(), issue_url))
+        return self.pr_steps()
+
+    def pr_steps(self):
+        with self._connect() as db:
+            rows = db.execute("""SELECT p.*,r.status AS run_status,r.result_json,r.summary,r.error,r.worktree_path,r.session_id
+                FROM pr_steps p LEFT JOIN runs r ON r.id=p.run_id ORDER BY p.rowid DESC""").fetchall()
+        result = []
+        for row in rows:
+            entry = dict(row)
+            entry["evidence"] = json.loads(entry.pop("evidence_json") or "null")
+            report = json.loads(entry.pop("result_json") or "{}")
+            if entry["run_status"]:
+                entry["status"] = report.get("implementation_status") or entry["run_status"]
+            entry["summary"] = report.get("headline") or entry["error"] or entry["summary"]
+            entry["next_step"] = report.get("next_step")
+            result.append(entry)
+        return {"steps": result}
+
+    def _pr_step_gate(self, db, plan, evidence):
+        if plan["issue_url"]:
+            self._require_unparked(db, plan["issue_url"])
+        self._require_worker_issue(evidence.get("title"))
+        if evidence["url"] != plan["url"] or evidence["head"] != plan["head"]:
+            return "PR revision changed"
+        if evidence["state"] != "OPEN" or not evidence["draft"] or evidence.get("held") is not False:
+            return "PR closed, on hold, or no longer a draft"
+        if evidence.get("mine") is not True:
+            return "Local GitHub account does not own this draft"
+        if evidence["reviewers"] != [] or evidence.get("more_reviewers"):
+            return "Review request present or unavailable"
+        if evidence["ci"] == "UNAVAILABLE":
+            return "CI evidence still unavailable"
+        return "queued"
+
+    def verify_pr_step(self, url, head, read_evidence, force=False):
+        # Keep network I/O outside SQLite transactions. One local lookup at a time also coalesces tab refreshes.
+        with self._pr_verify_lock:
+            with self._connect() as db:
+                row = db.execute("SELECT * FROM pr_steps WHERE url=? AND head=?", (url,head)).fetchone()
+                if not row:
+                    raise ValueError("Save a step for this revision first.")
+                if row["run_id"]:
+                    return self.pr_steps()
+                paused = db.execute("SELECT value FROM settings WHERE key='paused'").fetchone()
+                if paused and paused[0] == "1":
+                    raise ValueError("Workday is paused.")
+                if row["issue_url"]:
+                    self._require_unparked(db, row["issue_url"])
+            evidence = json.loads(row["evidence_json"] or "null")
+            if force or not evidence or (datetime.datetime.now(datetime.timezone.utc) -
+                    datetime.datetime.fromisoformat(evidence["checked_at"])).total_seconds() >= 300:
+                evidence = read_evidence(url)
+            with self._connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                status = self._pr_step_gate(db,row,evidence)
+                db.execute("UPDATE pr_steps SET status=?, evidence_json=? WHERE url=? AND head=? AND run_id IS NULL",
+                           (status,json.dumps(evidence),url,head))
+        return self.pr_steps()
+
+    def start_pr_step(self, url, head, read_evidence):
+        self.verify_pr_step(url,head,read_evidence,force=True)
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM pr_steps WHERE url=? AND head=?",(url,head)).fetchone()
+            if row["run_id"]:
+                return self.pr_steps()
+            if row["status"] != "queued":
+                raise ValueError("The PR changed or needs more evidence. Refresh PR readiness.")
+            evidence = json.loads(row["evidence_json"])
+            if self._pr_step_gate(db,row,evidence) != "queued":
+                raise ValueError("The PR is no longer eligible.")
+            if self._dispatch_state(db).get("active") or db.execute("SELECT 1 FROM runs WHERE status='running'").fetchone():
+                raise ValueError("Another Workday worker is active; the step stays queued.")
+            paused = db.execute("SELECT value FROM settings WHERE key='paused'").fetchone()
+            if paused and paused[0] == "1":
+                raise ValueError("Workday is paused.")
+            model = os.environ.get("K2_WORKDAY_MODEL","gpt-6-luna")
+            budget = self._budget(db,model)
+            if model not in MODEL_RATES or not budget["can_start_usd"]:
+                raise ValueError("No Workday budget reservation available.")
+            repo, number = PR_URL.fullmatch(url).groups()
+            root = Path(os.environ.get("K2_WORKDAY_ROOT", Path.home() / "Expensidev")).resolve()
+            source = (root / repo).resolve()
+            git, codex = shutil.which("git"), shutil.which("codex")
+            if not git or not codex or source.parent != root or not (source / ".git").exists():
+                raise ValueError("A local source checkout, git and Codex are required.")
+            run_id = str(uuid.uuid4())
+            tree = self.state_dir / "worktrees" / repo / run_id
+            try:
+                def git_read(*args):
+                    return subprocess.run([git,"-C",str(source),*args],check=True,capture_output=True,text=True,timeout=60).stdout.strip()
+                # Resolve the PR ref even when main is newer or an unrelated branch is checked out.
+                git_read("fetch","--quiet","origin",f"refs/pull/{number}/head")
+                if git_read("rev-parse","FETCH_HEAD") != head:
+                    raise ValueError("Fetched PR head differs from the verified revision. Refresh PR readiness.")
+                tree.parent.mkdir(parents=True,exist_ok=True)
+                git_read("worktree","add","--detach",str(tree),head)
+            except (OSError,subprocess.SubprocessError) as error:
+                raise ValueError("Could not create the verified PR worktree.") from error
+            issue = {"url":url,"title":evidence["title"],"body":row["step"],"column":"PR","state":"Ready for triage"}
+            db.execute("""INSERT INTO runs(id,issue_url,title,column_name,status,started_at,model,reserved_tokens,
+                       checkout_name,rate_json,run_kind,worktree_path,base_sha)
+                       VALUES(?,?,?,'PR','running',?,?,?,?,?,'pr_implementation',?,?)""",
+                       (run_id,url,issue["title"],timestamp(),model,budget["run_reservation"],repo,
+                        json.dumps(MODEL_RATES[model]),str(tree),head))
+            db.execute("UPDATE pr_steps SET run_id=?,status='running' WHERE url=? AND head=?",(run_id,url,head))
+        self._activity(run_id, f"Started the queued PR step at {head[:12]}")
+        threading.Thread(target=self._run,args=(run_id,issue,codex,tree,model),kwargs={"implementation":True,"pr_step":True},daemon=True).start()
+        return self.pr_steps()
 
     def start_code(self, parent_run_id, issue):
         """Start one bounded patch worker in a new detached worktree; never publish its changes."""
@@ -1971,7 +2103,7 @@ class Workday:
             and issue.get("state") == "Ready for triage"
         )
 
-    def _run(self, run_id, issue, codex, root, model, prior_result=None, review_comments=False, implementation=False, evidence_check=None):
+    def _run(self, run_id, issue, codex, root, model, prior_result=None, review_comments=False, implementation=False, evidence_check=None, pr_step=False):
         bugbot = bool(BUGBOT.search(issue["title"]))
         has_checkout = (root / ".git").exists()
         shared_instructions = (
@@ -1990,7 +2122,15 @@ class Workday:
             "availability. Route QA fixture discovery to the agent before asking the user for staging access. "
             "Do not assign agent-executable work to the user.\n\n"
         )
-        if implementation:
+        if pr_step:
+            task = ("Implement the user's saved next step on this existing PR revision. "
+                    "Use only the isolated checkout. Inspect relevant source, add a focused fix, and run "
+                    "available local checks. Never publish, commit, push, change GitHub, contact anyone, "
+                    "use production, control the VM, or edit other checkouts. Leave the patch locally. "
+                    "Report exactly which checks passed and what remains unverified. Use patch_ready only "
+                    "if the relevant tests pass. Return the implementation result schema.\n")
+            shared_instructions = ""
+        elif implementation:
             with self._connect() as db:
                 saved = db.execute("SELECT base_sha FROM runs WHERE id = ?", (run_id,)).fetchone()
                 handoff = db.execute("SELECT run_id FROM code_handoffs WHERE worker_run_id = ?", (run_id,)).fetchone()

@@ -46,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 43
+VERSION = 44
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -573,7 +573,7 @@ def read_pr_evidence(url):
         raise ValueError("Choose an Expensify pull request from the inventory.")
     data, errors = _pr_read_query("""query($repo: String!, $number: Int!) {
       repository(owner:"Expensify", name:$repo) { pullRequest(number:$number) {
-        url state isDraft headRefOid mergeable reviewDecision
+        url title viewerDidAuthor labels(first:100){nodes{name} pageInfo{hasNextPage}} state isDraft headRefOid mergeable reviewDecision
         reviewRequests(first:50) {pageInfo{hasNextPage} nodes{requestedReviewer{... on User{login} ... on Team{slug}}}}
         reviewThreads(first:100) {pageInfo{hasNextPage} nodes{isResolved}}
         commits(last:1) {nodes{commit{oid statusCheckRollup{state contexts(first:75) {
@@ -629,7 +629,13 @@ def read_pr_evidence(url):
         if check and ("name" in check or "context" in check):
             checks.append({"name": check.get("name") or check.get("context"),
                            "state": check.get("conclusion") or check.get("status") or check.get("state")})
-    return {"url": pr["url"], "head": pr["headRefOid"], "checked_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    labels = pr.get("labels")
+    held = None if not labels or denied("labels") or labels["pageInfo"]["hasNextPage"] else any(
+        label["name"].lower() in ("hold","on hold") for label in labels["nodes"])
+    if re.search(r"\[hold\b", pr.get("title",""),re.I):
+        held = True
+    return {"title": pr.get("title",""), "mine":pr.get("viewerDidAuthor"), "held":held,
+            "url": pr["url"], "head": pr["headRefOid"], "checked_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "state": pr["state"], "draft": pr["isDraft"], "mergeable": pr.get("mergeable"), "review": pr.get("reviewDecision"),
             "reviewers": people if requests else None, "more_reviewers": bool(requests and requests["pageInfo"]["hasNextPage"]),
             "unresolved": sum(not t["isResolved"] for t in threads["nodes"]) if threads else None,
@@ -658,6 +664,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.reply(403, {"error": "forbidden"})
         url = urlparse(self.path)
+        if url.path == "/api/workday/pr-steps":
+            return self.reply(200,get_workday().pr_steps())
         if url.path == "/api/workday/coverage":
             return self.reply(200, get_workday().coverage())
         if url.path == "/api/workday/status":
@@ -695,6 +703,24 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed():
             return self.reply(403, {"error": "forbidden"})
+        if self.path in ("/api/workday/pr-step/save","/api/workday/pr-step/verify","/api/workday/pr-step/start"):
+            try:
+                length = int(self.headers.get("Content-Length",0))
+                if not 0 < length <= 16000:
+                    raise ValueError("Invalid PR step request size.")
+                body = json.loads(self.rfile.read(length))
+                if not isinstance(body,dict) or not all(isinstance(body.get(k),str) for k in ("url","head")):
+                    raise ValueError("Choose a PR revision.")
+                workday = get_workday()
+                if self.path.endswith("/save"):
+                    result = workday.save_pr_step(body["url"],body["head"],body.get("step"),body.get("issue_url"))
+                elif self.path.endswith("/verify"):
+                    result = workday.verify_pr_step(body["url"],body["head"],read_pr_evidence)
+                else:
+                    result = workday.start_pr_step(body["url"],body["head"],read_pr_evidence)
+                return self.reply(200,result)
+            except (TypeError,ValueError) as error:
+                return self.reply(400,{"error":str(error)})
         if self.path == "/api/workday/pr-evidence":
             try:
                 length = int(self.headers.get("Content-Length", 0))

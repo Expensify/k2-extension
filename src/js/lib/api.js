@@ -821,6 +821,18 @@ async function getWorkdayPRInventory(board) {
     );
     return {
         rows: _.map(pulls, pr => ({
+            needsLocalEvidence:
+                unavailableChecks.has(pr.id) ||
+                pr.reviewThreads.pageInfo.hasNextPage ||
+                pr.reviewRequests.pageInfo.hasNextPage ||
+                _.some(pr.reviewRequests.nodes, r => {
+                    const reviewerLogin = _.get(r, ['requestedReviewer', 'login']);
+                    return (
+                        reviewerLogin &&
+                        !roles.engineering.has(reviewerLogin.toLowerCase()) &&
+                        !roles.contributors.has(reviewerLogin.toLowerCase())
+                    );
+                }),
             ...WorkdayPullRequests.assessPull(
                 {...pr, commits: commits.get(pr.id)},
                 issues,
@@ -833,6 +845,7 @@ async function getWorkdayPRInventory(board) {
                 pr,
                 linked: [],
                 requested: null,
+                needsLocalEvidence: true,
                 related: [...(related.get(pr.id) || [])],
                 actions: [
                     {

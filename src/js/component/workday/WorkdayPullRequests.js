@@ -2,12 +2,57 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import _ from 'underscore';
 import WorkdayPREvidence from './WorkdayPREvidence';
+import * as Todo from '../../lib/actions/Todo';
 import * as API from '../../lib/api';
 
 class WorkdayPullRequests extends React.Component {
     constructor(props) {
         super(props);
-        this.state = {busy: false, report: null, error: null};
+        this.state = {busy: false, report: null, error: null, steps: [], queueError: null};
+    }
+
+    componentDidMount() {
+        this.progressTimer = setInterval(() => {
+            if (!this.props.open || !_.some(this.state.steps, step => step.status === 'running')) {
+                return;
+            }
+            this.updateSteps().catch(error => this.setState({queueError: error.message}));
+        }, 5000);
+    }
+
+    componentWillUnmount() {
+        clearInterval(this.progressTimer);
+    }
+
+    async updateSteps(command = 'pr-steps', data = {}) {
+        const result = await Todo.workdayRequest(command, data);
+        if (!result.success) {
+            throw new Error(result.error || 'Could not load the PR queue.');
+        }
+        this.setState({steps: result.steps, queueError: null});
+        return result.steps;
+    }
+
+    async verifySavedSteps(rows) {
+        const steps = await this.updateSteps();
+        const eligible = _.filter(steps, plan => {
+            const row = _.find(rows, item => item.pr.url === plan.url);
+            return (
+                row &&
+                !plan.run_id &&
+                row.actions[0].action !== 'On hold' &&
+                (!row.pr.headRefOid || row.pr.headRefOid === plan.head) &&
+                (plan.status === 'awaiting verification' || row.needsLocalEvidence)
+            );
+        });
+        for (const plan of eligible) {
+            try {
+                // eslint-disable-next-line no-await-in-loop
+                await this.updateSteps('pr-step-verify', {url: plan.url, head: plan.head});
+            } catch (error) {
+                this.setState({queueError: error.message});
+            }
+        }
     }
 
     async refresh(board) {
@@ -25,6 +70,9 @@ class WorkdayPullRequests extends React.Component {
                 );
             }
             this.setState({report, checked: new Date().toLocaleTimeString()});
+            await this.verifySavedSteps(report.rows).catch(error =>
+                this.setState({queueError: error.message}),
+            );
         } catch (error) {
             this.setState({error: error.message});
         } finally {
@@ -72,6 +120,9 @@ class WorkdayPullRequests extends React.Component {
                         </button>
                         {checked && <span> Last successful scan {checked}</span>}
                         {error && <p role="alert">{error}</p>}
+                        {this.state.queueError && (
+                            <p role="alert">PR queue · {this.state.queueError}</p>
+                        )}
                         {report && _.map(_.uniq(report.warnings), w => <p key={w}>{w}</p>)}
                         {report && !report.rows.length && (
                             <p>
@@ -92,7 +143,21 @@ class WorkdayPullRequests extends React.Component {
                                         <a href={pr.url} target="_blank" rel="noreferrer">
                                             Open pull request
                                         </a>
-                                        <WorkdayPREvidence key={`${pr.id}-${checked}`} pr={pr}>
+                                        <WorkdayPREvidence
+                                            key={`${pr.id}-${checked}`}
+                                            pr={pr}
+                                            related={related}
+                                            plan={_.find(
+                                                this.state.steps,
+                                                entry =>
+                                                    entry.url === pr.url &&
+                                                    (!pr.headRefOid ||
+                                                        entry.head === pr.headRefOid),
+                                            )}
+                                            updateSteps={(command, data) =>
+                                                this.updateSteps(command, data)
+                                            }
+                                        >
                                             <p>
                                                 Requested reviewers:{' '}
                                                 {requested

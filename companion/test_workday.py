@@ -32,6 +32,40 @@ class WorkdayTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
+    def test_pr_queue_replays_once_and_pins_the_worker_to_the_pr_head(self):
+        url = "https://github.com/Expensify/Web-Expensify/pull/48388"
+        head = "a" * 40
+        evidence = {"url": url, "head": head, "state": "OPEN", "mine": True, "held": False,
+                    "title": "Notification migration", "draft": True, "ci": "NO_CHECKS", "reviewers": [],
+                    "checked_at": datetime.datetime.now(datetime.timezone.utc).isoformat()}
+        read = mock.Mock(return_value=evidence)
+        for _ in range(2):
+            self.workday.save_pr_step(url, head, "Repair the missing fixture")
+            self.assertEqual(self.workday.verify_pr_step(url, head, read)["steps"][0]["status"], "queued")
+        read.assert_called_once()
+        self.assertEqual(len(self.workday.pr_steps()["steps"]), 1)
+        (self.root / "Web-Expensify" / ".git").mkdir(parents=True)
+        with mock.patch("workday.subprocess.run", return_value=mock.Mock(stdout=head)) as git, mock.patch("workday.threading.Thread.start") as worker:
+            step = self.workday.start_pr_step(url, head, read)["steps"][0]
+            self.assertEqual(step["status"], "running")
+            self.assertEqual(git.call_args_list[0].args[0][-1], "refs/pull/48388/head")
+            self.assertEqual(git.call_args_list[-1].args[0][-1], head)
+            self.assertEqual(self.workday.start_pr_step(url, head, read)["steps"][0]["run_id"], step["run_id"])
+            worker.assert_called_once()
+        restarted = Workday(self.root / "state")
+        self.assertEqual(restarted.pr_steps()["steps"][0]["status"], "interrupted")
+
+    def test_changed_or_held_draft_cannot_dispatch_a_saved_step(self):
+        url = "https://github.com/Expensify/App/pull/123"
+        head = "a" * 40
+        self.workday.save_pr_step(url, head, "Check fixture")
+        evidence = {"url": url, "head": head, "state": "OPEN", "mine": True, "held": False, "title": "Draft",
+                    "draft": True, "ci": "SUCCESS", "reviewers": [], "checked_at": datetime.datetime.now(datetime.timezone.utc).isoformat()}
+        for change in ({"head": "b" * 40}, {"held": True}, {"draft": False}, {"mine": False}, {"ci": "UNAVAILABLE"}, {"reviewers": None}):
+            with self.assertRaisesRegex(ValueError,"no longer eligible|changed or needs"):
+                self.workday.start_pr_step(url, head, lambda _: {**evidence, **change})
+        self.assertIsNone(self.workday.pr_steps()["steps"][0]["run_id"])
+
     def test_handoff_survives_restart_and_gates_selection_and_start(self):
         first, second = [{"url": f"https://github.com/example/app/issues/{i}", "title": "Retest",
                           "column": "Daily", "state": "Ready for triage", "updatedAt": "v1"} for i in (1, 2)]
