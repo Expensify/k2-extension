@@ -1,3 +1,4 @@
+import * as IssueTitle from './lib/issueTitle';
 import _ from 'underscore';
 import React, {useCallback, useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -136,7 +137,7 @@ function TestPage() {
                 <ul>
                     {_.map(history, run => (
                         <li key={run.id}>
-                            {run.title} · {run.status}
+                            {IssueTitle.numberedIssueTitle(run.title, run.issue_url)} · {run.status}
                         </li>
                     ))}
                 </ul>

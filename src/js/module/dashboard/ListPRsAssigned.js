@@ -10,7 +10,7 @@ import ListItemPull from '../../component/list-item/ListItemPull';
 import * as PullRequests from '../../lib/actions/PullRequests';
 import * as Preferences from '../../lib/actions/Preferences';
 import openAllUrls from '../../lib/openAllUrls';
-import parseIssueTitle from '../../lib/issueTitle';
+import parseIssueTitle, * as IssueTitle from '../../lib/issueTitle';
 import {SortableContext, verticalListSortingStrategy, arrayMove} from '@dnd-kit/sortable';
 import SortableItem from '../../component/list-item/SortableItem';
 import applySavedOrder from '../../lib/applySavedOrder';
@@ -185,7 +185,10 @@ class ListPRsAssigned extends React.Component {
                                             target="_blank"
                                             rel="noreferrer noopener"
                                         >
-                                            {parseIssueTitle(group.issue.title).displayTitle}
+                                            {IssueTitle.numberedIssueTitle(
+                                                parseIssueTitle(group.issue.title).displayTitle,
+                                                group.issue.url,
+                                            )}
                                         </a>
                                     </span>
                                 ) : (

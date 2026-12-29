@@ -1,3 +1,4 @@
+import * as IssueTitle from '../../lib/issueTitle';
 import React from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
@@ -225,7 +226,7 @@ class WorkdayNeedsYou extends React.Component {
             <li key={decision.id} className="k2-workday-decision">
                 <div>
                     <a href={decision.issue_url} target="_blank" rel="noopener noreferrer">
-                        {decision.title}
+                        {IssueTitle.numberedIssueTitle(decision.title, decision.issue_url)}
                     </a>
                     <span className="k2-workday-decision-status">{decision.status}</span>
                     <span className="k2-workday-decision-status">
@@ -305,7 +306,7 @@ class WorkdayNeedsYou extends React.Component {
                         <label htmlFor={`k2-dismiss-${decision.id}`}>Reason for dismissal</label>
                         <textarea
                             id={`k2-dismiss-${decision.id}`}
-                            aria-label={`Reason to dismiss ${decision.title}`}
+                            aria-label={`Reason to dismiss ${IssueTitle.numberedIssueTitle(decision.title, decision.issue_url)}`}
                             value={this.state.dismissReasons[decision.id] || ''}
                             onChange={event => {
                                 const value = event.target.value;
@@ -360,7 +361,7 @@ class WorkdayNeedsYou extends React.Component {
                                 </label>
                                 <textarea
                                     id={`k2-guidance-${decision.id}`}
-                                    aria-label={`${actor === 'agent' ? 'Revised guidance' : 'Clarification question'} for ${decision.title}`}
+                                    aria-label={`${actor === 'agent' ? 'Revised guidance' : 'Clarification question'} for ${IssueTitle.numberedIssueTitle(decision.title, decision.issue_url)}`}
                                     placeholder={
                                         actor === 'agent'
                                             ? 'What should change about the proposed next step?'
@@ -527,7 +528,8 @@ class WorkdayNeedsYou extends React.Component {
                 {!this.state.decisions.length && <p>No input requests yet.</p>}
                 {_.map(this.state.reviews, row => (
                     <section key={row.url}>
-                        <strong>Review handoff</strong> <a href={row.url}>{row.title}</a>
+                        <strong>Review handoff</strong>{' '}
+                        <a href={row.url}>{IssueTitle.numberedIssueTitle(row.title, row.url)}</a>
                         {this.props.renderHandoff(row.url)}
                     </section>
                 ))}

@@ -1,3 +1,4 @@
+import * as IssueTitle from '../../lib/issueTitle';
 import React from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
@@ -121,26 +122,28 @@ class WorkdayHistory extends React.Component {
             error: null,
             issues: offset ? prevState.issues : [],
         }));
-        Todo.workdayRequest('history', {search, offset}).then(response => {
-            if (requestID !== this.historyRequestID) {
-                return;
-            }
-            if (!response.success) {
-                this.setState({
+        Todo.workdayRequest('history', {search: IssueTitle.historySearchTerm(search), offset}).then(
+            response => {
+                if (requestID !== this.historyRequestID) {
+                    return;
+                }
+                if (!response.success) {
+                    this.setState({
+                        loading: false,
+                        error: response.error,
+                        needsPermission: !!response.needsPermission,
+                    });
+                    return;
+                }
+                this.setState(prevState => ({
                     loading: false,
-                    error: response.error,
-                    needsPermission: !!response.needsPermission,
-                });
-                return;
-            }
-            this.setState(prevState => ({
-                loading: false,
-                needsPermission: false,
-                issues: offset ? [...prevState.issues, ...response.issues] : response.issues,
-                issueTotal: response.total,
-                issueOffset: response.next_offset,
-            }));
-        });
+                    needsPermission: false,
+                    issues: offset ? [...prevState.issues, ...response.issues] : response.issues,
+                    issueTotal: response.total,
+                    issueOffset: response.next_offset,
+                }));
+            },
+        );
     }
 
     loadIssue(url, offset = 0) {
@@ -359,7 +362,7 @@ class WorkdayHistory extends React.Component {
                                 className="k2-workday-history-link"
                                 onClick={() => this.loadIssue(issue.issue_url)}
                             >
-                                {issue.title}
+                                {IssueTitle.numberedIssueTitle(issue.title, issue.issue_url)}
                             </button>
                             <span>{issue.status}</span>
                             {issue.result && <p>{issue.result.headline}</p>}

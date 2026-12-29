@@ -1,3 +1,4 @@
+import * as IssueTitle from '../../lib/issueTitle';
 import React from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
@@ -144,7 +145,7 @@ class ListItemIssue extends React.Component {
                     {this.isWhatsNext}
                     {this.isNewhire}
                     {this.isWaitingForCustomer}
-                    {displayTitle}
+                    {IssueTitle.numberedIssueTitle(displayTitle, this.props.issue.url)}
                 </a>
 
                 {this.props.showAttendees && (

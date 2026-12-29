@@ -1,3 +1,4 @@
+import * as IssueTitle from '../../lib/issueTitle';
 import _ from 'underscore';
 import React, {useState} from 'react';
 
@@ -105,7 +106,7 @@ export default function WorkdayCoverage({coverage, save}) {
                         <li key={row.url}>
                             <strong>{row.column}</strong>{' '}
                             <a href={row.url} target="_blank" rel="noreferrer">
-                                {row.title}
+                                {IssueTitle.numberedIssueTitle(row.title, row.url)}
                             </a>
                             {' — '}
                             {row.disposition}

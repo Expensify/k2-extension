@@ -39,4 +39,23 @@ function parseIssueTitle(title) {
     };
 }
 
+function issueNumberLabel(url) {
+    const match = /^https:\/\/github\.com\/[^/?#]+\/[^/?#]+\/issues\/(\d+)\/?(?:[?#].*)?$/i.exec(
+        url || '',
+    );
+    return match ? `[#${match[1]}]` : '';
+}
+
+function numberedIssueTitle(title, url) {
+    const label = issueNumberLabel(url);
+    return label && !title.startsWith(label) ? `${label} ${title}` : title;
+}
+
+function historySearchTerm(value) {
+    const term = value.trim();
+    const match = /^\[#(\d+)\]$|^#(\d+)$/.exec(term);
+    return match ? match[1] || match[2] : term;
+}
+
+export {historySearchTerm, issueNumberLabel, numberedIssueTitle};
 export default parseIssueTitle;

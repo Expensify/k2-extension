@@ -1,3 +1,4 @@
+import * as IssueTitle from '../../lib/issueTitle';
 import React from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
@@ -847,7 +848,7 @@ class ListIssuesAssigned extends React.Component {
 
             // Free text search filter (case insensitive)
             // Title must contain ALL include terms
-            const titleLower = item.title.toLowerCase();
+            const titleLower = IssueTitle.numberedIssueTitle(item.title, item.url).toLowerCase();
             const matchesAllIncludes = _.every(
                 includeTerms,
                 term => titleLower.indexOf(term) !== -1,
@@ -902,6 +903,11 @@ class ListIssuesAssigned extends React.Component {
 
         const {activeTags} = this.state.tagFilter;
         const workdayRun = this.state.workdayStatus && this.state.workdayStatus.run;
+        const runTitle =
+            workdayRun && IssueTitle.numberedIssueTitle(workdayRun.title, workdayRun.issue_url);
+        const nextIssueTitle =
+            nextWorkdayIssue &&
+            IssueTitle.numberedIssueTitle(nextWorkdayIssue.title, nextWorkdayIssue.url);
         const workdayRunToday =
             workdayRun &&
             workdayRun.started_at &&
@@ -928,14 +934,14 @@ class ListIssuesAssigned extends React.Component {
             workdayState = 'idle';
             workdayStateText =
                 workdayRun && workdayRun.status === 'running'
-                    ? `Stopping worker — ${workdayRun.title}`
+                    ? `Stopping worker — ${runTitle}`
                     : 'Paused — no worker is running. Resume workday rechecks the queue before starting one issue.';
         } else if (workdayRunToday && workdayRun.status === 'running') {
             workdayState = 'running';
-            workdayStateText = `Running — ${workdayRun.title}`;
+            workdayStateText = `Running — ${runTitle}`;
         } else if (workdayRunToday) {
             workdayState = workdayRun.status === 'complete' ? 'complete' : 'idle';
-            workdayStateText = `Latest run today: ${workdayRun.status} — ${workdayRun.title}. Open Workday history for details.`;
+            workdayStateText = `Latest run today: ${workdayRun.status} — ${runTitle}. Open Workday history for details.`;
         } else if (!this.state.workdayStatus) {
             workdayStateText = 'Checking the local companion for a Workday run…';
         }
@@ -1007,8 +1013,8 @@ class ListIssuesAssigned extends React.Component {
                         )}
                         <input
                             type="search"
-                            placeholder="Filter issues by title"
-                            aria-label="Filter issues by title"
+                            placeholder="Filter issues by title or number"
+                            aria-label="Filter issues by title or number"
                             className="k2-search"
                             value={this.state.searchInputText}
                             onChange={this.applySearchFilter}
@@ -1146,7 +1152,10 @@ class ListIssuesAssigned extends React.Component {
                                                                     target="_blank"
                                                                     rel="noopener noreferrer"
                                                                 >
-                                                                    {issue.title}
+                                                                    {IssueTitle.numberedIssueTitle(
+                                                                        issue.title,
+                                                                        issue.issue_url,
+                                                                    )}
                                                                 </a>
                                                                 {` — ${issue.reported_tokens.toLocaleString()} reported tokens; ${issue.estimated_counted_usd === null ? 'estimate unavailable' : `$${issue.estimated_counted_usd.toFixed(2)} estimated`}`}
                                                             </li>
@@ -1175,7 +1184,7 @@ class ListIssuesAssigned extends React.Component {
                                         the source needed for deeper work.
                                     </small>
                                     {nextWorkdayIssue && (
-                                        <small>{`Next eligible issue: ${nextWorkdayIssue.title}`}</small>
+                                        <small>{`Next eligible issue: ${nextIssueTitle}`}</small>
                                     )}
                                 </div>
                                 <div className="k2-workday-controls">
@@ -1260,14 +1269,14 @@ class ListIssuesAssigned extends React.Component {
                                             target="_blank"
                                             rel="noopener noreferrer"
                                         >
-                                            {workdayRun.title}
+                                            {runTitle}
                                         </a>
                                         <WorkdayResult run={workdayRun} />
                                     </div>
                                 )}
                                 <p>
                                     {nextWorkdayIssue
-                                        ? `First to triage: ${nextWorkdayIssue.title}`
+                                        ? `First to triage: ${nextIssueTitle}`
                                         : 'No issue is ready for triage in these columns.'}
                                 </p>
                                 {unprioritizedCount > 0 && (

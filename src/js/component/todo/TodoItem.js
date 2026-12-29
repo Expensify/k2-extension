@@ -2,6 +2,7 @@ import React, {useCallback, useLayoutEffect, useEffect, useRef, useState} from '
 import _ from 'underscore';
 import PropTypes from 'prop-types';
 import * as FormatPlan from '../../lib/todo/formatPlan';
+import * as IssueTitle from '../../lib/issueTitle';
 import * as TodoList from '../../lib/todo/todoList';
 import * as Todo from '../../lib/actions/Todo';
 import ChatChip from './ChatChip';
@@ -290,6 +291,7 @@ function TodoItem(props) {
 
     const priority = FormatPlan.getItemPriority(item, props.gitHubPriorities);
     const gitHubURL = TodoList.getGitHubURL(item);
+    const issueLabel = !isHeading && IssueTitle.issueNumberLabel(gitHubURL);
     const gitHubPriority = gitHubURL && props.gitHubPriorities[gitHubURL.toLowerCase()];
     const autoLabel =
         gitHubPriority && gitHubPriority.priority
@@ -326,6 +328,7 @@ function TodoItem(props) {
                     onChange={event => Todo.updateItem(item.id, {done: event.target.checked})}
                 />
             )}
+            {issueLabel && <span>{issueLabel}</span>}
             <div
                 ref={textRef}
                 className="k2-todo-text"
