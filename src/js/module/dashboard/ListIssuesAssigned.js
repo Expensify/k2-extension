@@ -98,9 +98,7 @@ class ListIssuesAssigned extends React.Component {
             // The statuses and tags the user clicked on a card to show only matching issues.
             // Kept as one object so the context value only changes when the filter does.
             tagFilter: {activeTags: [], toggleTag: tag => this.toggleTag(tag)},
-            showWorkdayPreview: false,
-            showWorkdayHistory: false,
-            showWorkdayNeedsYou: false,
+            workdayPanel: null,
             needsYouCount: null,
             coverage: null,
             handoffVersion: 0,
@@ -152,9 +150,7 @@ class ListIssuesAssigned extends React.Component {
         this.needsYouInterval = setInterval(this.pollNeedsYouCount, 30000);
         this.workdayInterval = setInterval(() => {
             if (
-                !this.state.showWorkdayPreview &&
-                !this.state.showWorkdayHistory &&
-                !this.state.showWorkdayNeedsYou &&
+                !['preview', 'history', 'requests'].includes(this.state.workdayPanel) &&
                 !(
                     this.state.workdayStatus &&
                     this.state.workdayStatus.dispatch &&
@@ -164,7 +160,7 @@ class ListIssuesAssigned extends React.Component {
                 return;
             }
             this.pollWorkday();
-            if (this.state.showWorkdayPreview) {
+            if (this.state.workdayPanel === 'preview') {
                 this.pollWorkdayBudget();
                 this.refreshCoverage().catch(error => this.setState({workdayError: error.message}));
             }
@@ -242,14 +238,12 @@ class ListIssuesAssigned extends React.Component {
     }
 
     previewWorkday() {
-        if (this.state.showWorkdayPreview) {
-            this.setState({showWorkdayPreview: false});
+        if (this.state.workdayPanel === 'preview') {
+            this.setState({workdayPanel: null});
             return;
         }
         this.setState({
-            showWorkdayPreview: true,
-            showWorkdayHistory: false,
-            showWorkdayNeedsYou: false,
+            workdayPanel: 'preview',
             workdayCheckedAt: null,
             workdayError: null,
         });
@@ -1036,58 +1030,64 @@ class ListIssuesAssigned extends React.Component {
                         <button
                             type="button"
                             className="btn btn-sm"
-                            aria-expanded={this.state.showWorkdayPreview}
+                            aria-expanded={this.state.workdayPanel === 'preview'}
                             onClick={this.previewWorkday}
                         >
-                            {this.state.showWorkdayPreview ? 'Hide preview' : 'Preview workday'}
+                            {this.state.workdayPanel === 'preview'
+                                ? 'Hide preview'
+                                : 'Preview workday'}
                         </button>
                         <button
                             type="button"
                             className="btn btn-sm k2-workday-history-toggle"
-                            aria-expanded={this.state.showWorkdayHistory}
+                            aria-expanded={this.state.workdayPanel === 'history'}
                             onClick={() => {
-                                const openingHistory = !this.state.showWorkdayHistory;
-                                this.setState(prevState => ({
-                                    showWorkdayHistory: !prevState.showWorkdayHistory,
-                                    showWorkdayPreview: openingHistory
-                                        ? false
-                                        : prevState.showWorkdayPreview,
-                                    showWorkdayNeedsYou: openingHistory
-                                        ? false
-                                        : prevState.showWorkdayNeedsYou,
-                                }));
+                                const openingHistory = this.state.workdayPanel !== 'history';
+                                this.setState({workdayPanel: openingHistory ? 'history' : null});
                                 if (openingHistory) {
                                     this.pollWorkday();
                                 }
                             }}
                         >
-                            {this.state.showWorkdayHistory ? 'Hide history' : 'Workday history'}
+                            {this.state.workdayPanel === 'history'
+                                ? 'Hide history'
+                                : 'Workday history'}
                         </button>
                         <button
                             type="button"
                             className="btn btn-sm k2-workday-history-toggle"
-                            aria-expanded={this.state.showWorkdayNeedsYou}
+                            aria-expanded={this.state.workdayPanel === 'requests'}
                             onClick={() => {
-                                const openingRequests = !this.state.showWorkdayNeedsYou;
-                                this.setState({
-                                    showWorkdayNeedsYou: openingRequests,
-                                    showWorkdayPreview: false,
-                                    showWorkdayHistory: false,
-                                });
+                                const openingRequests = this.state.workdayPanel !== 'requests';
+                                this.setState({workdayPanel: openingRequests ? 'requests' : null});
                                 if (openingRequests) {
                                     this.pollWorkday();
                                     this.pollNeedsYouCount();
                                 }
                             }}
                         >
-                            {`${this.state.showWorkdayNeedsYou ? 'Hide requests' : 'Needs you'} (${this.state.needsYouCount === null ? '?' : this.state.needsYouCount})`}
+                            {`${this.state.workdayPanel === 'requests' ? 'Hide requests' : 'Needs you'} (${this.state.needsYouCount === null ? '?' : this.state.needsYouCount})`}
                         </button>
-                        <WorkdayOverdue />
+                        <WorkdayOverdue
+                            open={this.state.workdayPanel === 'overdue'}
+                            onToggle={() =>
+                                this.setState(prev => ({
+                                    workdayPanel:
+                                        prev.workdayPanel === 'overdue' ? null : 'overdue',
+                                }))
+                            }
+                        />
                         <WorkdayPullRequests
                             ref={this.prPanel}
+                            open={this.state.workdayPanel === 'pulls'}
+                            onToggle={() =>
+                                this.setState(prev => ({
+                                    workdayPanel: prev.workdayPanel === 'pulls' ? null : 'pulls',
+                                }))
+                            }
                             getBoard={() => Issues.getAllAssigned(true)}
                         />
-                        {this.state.showWorkdayPreview && (
+                        {this.state.workdayPanel === 'preview' && (
                             <div className="k2-workday-preview-content">
                                 <div className="k2-workday-budget">
                                     <strong>Estimated Workday usage</strong>
@@ -1305,7 +1305,7 @@ class ListIssuesAssigned extends React.Component {
                                 />
                             </div>
                         )}
-                        {this.state.showWorkdayHistory && (
+                        {this.state.workdayPanel === 'history' && (
                             <WorkdayHistory
                                 renderHandoff={this.renderHandoff}
                                 latestRun={workdayRun}
@@ -1317,7 +1317,7 @@ class ListIssuesAssigned extends React.Component {
                                 onStartCode={run => this.startWorkdayCode(run)}
                             />
                         )}
-                        {this.state.showWorkdayNeedsYou && (
+                        {this.state.workdayPanel === 'requests' && (
                             <WorkdayNeedsYou
                                 key={this.state.handoffVersion}
                                 renderHandoff={this.renderHandoff}

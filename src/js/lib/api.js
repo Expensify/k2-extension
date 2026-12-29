@@ -593,49 +593,102 @@ async function getWorkdayPRInventory(board) {
     if (!/^[\w-]+$/.test(login)) {
         throw new Error('Could not identify the dashboard user.');
     }
-    const authored = await getFullResultsUsingPagination(`query($cursor: String) {
+    // Discover basic PRs independently of fields that can require additional GitHub App permissions.
+    const identity = 'id state title number url repository{name nameWithOwner} isDraft';
+    const warnings = new Set();
+    async function queryVisible(query, variables, warning) {
+        try {
+            return {data: await getOctokit().graphql(query, variables), errors: []};
+        } catch (error) {
+            const errors = error.errors || [];
+            if (
+                !errors.length ||
+                !_.every(
+                    errors,
+                    e =>
+                        ['FORBIDDEN', 'NOT_FOUND'].includes(e.type) ||
+                        /resource not accessible by integration/i.test(e.message),
+                )
+            ) {
+                throw error;
+            }
+            warnings.add(warning);
+            return {data: error.data || {}, errors};
+        }
+    }
+    const known = new Map();
+    let authoredVisible = false;
+    let searchCursor = null;
+    const seenCursors = new Set();
+    do {
+        // eslint-disable-next-line no-await-in-loop
+        const {data} = await queryVisible(
+            `query($cursor: String) {
         search(query:"org:Expensify is:pr is:open author:${login}",type:ISSUE,first:100,after:$cursor){
-            pageInfo {hasNextPage endCursor} nodes {... on PullRequest {id}}
-        }}`);
-    const ids = new Set(_.map(authored, p => p.id));
+            pageInfo {hasNextPage endCursor} nodes {... on PullRequest {${identity}}}
+        }}`,
+            {cursor: searchCursor},
+            'Some authored PRs are inaccessible to K2.',
+        );
+        if (!data.search) {
+            break;
+        }
+        authoredVisible = true;
+        _.each(data.search.nodes, pr => {
+            if (!pr || !pr.id) {
+                return;
+            }
+            known.set(pr.id, pr);
+        });
+        searchCursor = data.search.pageInfo.endCursor;
+        if (data.search.pageInfo.hasNextPage && (!searchCursor || seenCursors.has(searchCursor))) {
+            throw new Error('GitHub returned an invalid PR search cursor.');
+        }
+        seenCursors.add(searchCursor);
+        if (!data.search.pageInfo.hasNextPage) {
+            break;
+        }
+    } while (searchCursor);
     const related = new Map();
-    const warnings = [];
+
     const records = _.filter(board, i => i.id && !/^\s*\[?fistbump\b/i.test(i.title));
     const recordPR = (url, pr) => {
         if (!pr || pr.state !== 'OPEN') {
             return;
         }
-        ids.add(pr.id);
+        known.set(pr.id, pr);
         if (!related.has(pr.id)) {
             related.set(pr.id, new Set());
         }
         related.get(pr.id).add(url);
     };
     const connections = {
-        closing:
-            'closedByPullRequestsReferences(first:50,after:$cursor){pageInfo{hasNextPage endCursor} nodes{id state}}',
-        mentions:
-            'timelineItems(first:50,after:$cursor,itemTypes:[CROSS_REFERENCED_EVENT]){pageInfo{hasNextPage endCursor} nodes{... on CrossReferencedEvent{source{... on PullRequest{id state}}}}}',
+        closing: `closedByPullRequestsReferences(first:50,after:$cursor){pageInfo{hasNextPage endCursor} nodes{${identity}}}`,
+        mentions: `timelineItems(first:50,after:$cursor,itemTypes:[CROSS_REFERENCED_EVENT]){pageInfo{hasNextPage endCursor} nodes{... on CrossReferencedEvent{source{... on PullRequest{${identity}}}}}}`,
     };
     const collect = (url, key, page) =>
-        _.each(page.nodes, node => recordPR(url, key === 'closing' ? node : node.source));
+        _.each(page.nodes, node => recordPR(url, key === 'closing' ? node : node && node.source));
     const nextPages = [];
     for (const group of _.chunk(records, 20)) {
         // Limit concurrent GitHub queries across large boards.
         // eslint-disable-next-line no-await-in-loop
-        const data = await getOctokit().graphql(
+        const {data} = await queryVisible(
             `query($ids:[ID!]!, $cursor:String) { nodes(ids:$ids) {... on Issue {
             id url closing:${connections.closing} mentions:${connections.mentions}
         }}}`,
             {ids: _.pluck(group, 'id'), cursor: null},
+            'Some assigned issue links are inaccessible to K2.',
         );
         _.each(data.nodes, issue => {
             if (!issue) {
-                warnings.push('An assigned issue was inaccessible.');
+                warnings.add('An assigned issue was inaccessible.');
                 return;
             }
             _.each(connections, (fields, key) => {
                 const page = issue[key];
+                if (!page) {
+                    return;
+                }
                 collect(issue.url, key, page);
                 if (page.pageInfo.hasNextPage) {
                     nextPages.push({issue, fields, key, info: page.pageInfo});
@@ -653,23 +706,31 @@ async function getWorkdayPRInventory(board) {
             }
             seen.add(cursor);
             // eslint-disable-next-line no-await-in-loop
-            const {node} = await getOctokit().graphql(
+            const pageResult = await queryVisible(
                 `query($id:ID!,$cursor:String){node(id:$id){... on Issue{page:${fields}}}}`,
                 {id: issue.id, cursor},
+                'Some assigned issue links are inaccessible to K2.',
             );
-            if (!node) {
-                warnings.push(`Some links were inaccessible for ${issue.url}`);
+            const node = pageResult.data.node;
+            if (!node || !node.page) {
+                warnings.add(`Some links were inaccessible for ${issue.url}`);
                 break;
             }
             collect(issue.url, key, node.page);
             pageInfo = node.page.pageInfo;
         }
     }
+    if (!authoredVisible && !known.size) {
+        throw new Error('K2 could not read the PR inventory with its current GitHub access.');
+    }
     const pulls = [];
-    for (const group of _.chunk([...ids], 10)) {
+    const limited = [];
+    const commits = new Map();
+    const unavailableChecks = new Set();
+    for (const group of _.chunk([...known.keys()], 10)) {
         // Limit concurrent GitHub queries across large boards.
         // eslint-disable-next-line no-await-in-loop
-        const data = await getOctokit().graphql(
+        const {data, errors} = await queryVisible(
             `query($ids:[ID!]!) {nodes(ids:$ids){... on PullRequest {
             id title url number state body headRefOid repository{name nameWithOwner} mergeable isDraft reviewDecision
             assignees(first:50){nodes{login}} labels(first:100){nodes{name}}
@@ -678,11 +739,49 @@ async function getWorkdayPRInventory(board) {
             reviewThreads(first:60){pageInfo{hasNextPage} nodes{isResolved}}
             latestReviews(first:40){nodes{state body url commit{oid} author{login}}}
             comments(last:25){nodes{body url author{login}}}
-            commits(last:1){nodes{commit{statusCheckRollup{state}}}}
+
         }}}`,
             {ids: group},
+            'Some PR review details are inaccessible to K2.',
         );
-        pulls.push(..._.filter(data.nodes, pr => pr && pr.state === 'OPEN'));
+        _.each(group, (id, index) => {
+            const pr = _.get(data, ['nodes', index]);
+            if (pr && pr.state !== 'OPEN') {
+                return;
+            }
+            if (
+                !pr ||
+                _.some(errors, e => !Number.isInteger(_.get(e, ['path', 1])) || e.path[1] === index)
+            ) {
+                limited.push(known.get(id));
+                warnings.add('Some PR review details are inaccessible to K2.');
+                return;
+            }
+            pulls.push(pr);
+        });
+    }
+    for (const group of _.chunk(pulls, 30)) {
+        // CI visibility can differ from pull request visibility in the same repository.
+        // eslint-disable-next-line no-await-in-loop
+        const {data, errors} = await queryVisible(
+            `query($ids:[ID!]!) {nodes(ids:$ids){... on PullRequest {
+            id commits(last:1){nodes{commit{statusCheckRollup{state}}}}
+        }}}`,
+            {ids: _.pluck(group, 'id')},
+            'Some CI results are inaccessible to K2.',
+        );
+        _.each(group, (pr, index) => {
+            const node = _.get(data, ['nodes', index]);
+            if (
+                !node ||
+                _.some(errors, e => !Number.isInteger(_.get(e, ['path', 1])) || e.path[1] === index)
+            ) {
+                unavailableChecks.add(pr.id);
+                warnings.add('Some CI results are inaccessible to K2.');
+                return;
+            }
+            commits.set(pr.id, node.commits);
+        });
     }
     const templateLinks = _.uniq(pulls.flatMap(pr => WorkdayPullRequests.fixedIssues(pr.body)));
     const issues = new Map();
@@ -692,16 +791,12 @@ async function getWorkdayPRInventory(board) {
             (url, index) =>
                 `r${index}: resource(url:${JSON.stringify(url)}){... on Issue{url state}}`,
         );
-        let result;
-        try {
-            // eslint-disable-next-line no-await-in-loop
-            result = await getOctokit().graphql(`query { ${fields.join('\n')} }`);
-        } catch (error) {
-            if (!error.data) {
-                throw error;
-            }
-            result = error.data;
-        }
+        // eslint-disable-next-line no-await-in-loop
+        const {data: result} = await queryVisible(
+            `query { ${fields.join('\n')} }`,
+            {},
+            'Some linked issue states are inaccessible to K2.',
+        );
         _.values(result).forEach(issue => {
             if (!issue || !issue.url) {
                 return;
@@ -720,16 +815,34 @@ async function getWorkdayPRInventory(board) {
                 const set = slug === 'engineering' ? roles.engineering : roles.contributors;
                 members.forEach(m => set.add(m.login.toLowerCase()));
             } catch {
-                warnings.push(`Could not verify membership of the ${slug} team.`);
+                warnings.add(`Could not verify membership of the ${slug} team.`);
             }
         }),
     );
     return {
         rows: _.map(pulls, pr => ({
-            ...WorkdayPullRequests.assessPull(pr, issues, roles),
+            ...WorkdayPullRequests.assessPull(
+                {...pr, commits: commits.get(pr.id)},
+                issues,
+                roles,
+                unavailableChecks.has(pr.id),
+            ),
             related: [...(related.get(pr.id) || [])],
-        })),
-        warnings,
+        })).concat(
+            _.map(limited, pr => ({
+                pr,
+                linked: [],
+                requested: null,
+                related: [...(related.get(pr.id) || [])],
+                actions: [
+                    {
+                        action: 'Review details unavailable',
+                        reason: 'Open the PR in GitHub to inspect its checks and review requests.',
+                    },
+                ],
+            })),
+        ),
+        warnings: [...warnings],
     };
 }
 

@@ -6,7 +6,7 @@ import * as API from '../../lib/api';
 class WorkdayPullRequests extends React.Component {
     constructor(props) {
         super(props);
-        this.state = {open: false, busy: false, report: null, error: null};
+        this.state = {busy: false, report: null, error: null};
     }
 
     async refresh(board) {
@@ -16,11 +16,13 @@ class WorkdayPullRequests extends React.Component {
         this.scanning = true;
         this.setState({busy: true, error: null});
         try {
-            const assigned = board || (await this.props.getBoard());
+            const assigned = board || (await this.props.getBoard().catch(() => null));
+            const report = await API.getWorkdayPRInventory(_.values(assigned || {}));
             if (!assigned) {
-                throw new Error('Could not load assigned issues.');
+                report.warnings.push(
+                    'Assigned issues could not be loaded. This scan covers authored PRs only.',
+                );
             }
-            const report = await API.getWorkdayPRInventory(_.values(assigned));
             this.setState({report, checked: new Date().toLocaleTimeString()});
         } catch (error) {
             this.setState({error: error.message});
@@ -31,7 +33,8 @@ class WorkdayPullRequests extends React.Component {
     }
 
     render() {
-        const {report, open, busy, error, checked} = this.state;
+        const {open, onToggle} = this.props;
+        const {report, busy, error, checked} = this.state;
         return (
             <>
                 <button
@@ -39,7 +42,7 @@ class WorkdayPullRequests extends React.Component {
                     type="button"
                     aria-expanded={open}
                     onClick={() => {
-                        this.setState({open: !open});
+                        onToggle();
                         if (!open && !report) {
                             this.refresh();
                         }
@@ -49,6 +52,7 @@ class WorkdayPullRequests extends React.Component {
                     {report && ` (${report.rows.length})`}
                     {busy && ' · scanning…'}
                     {error && ' · scan failed'}
+                    {!error && !busy && report && report.warnings.length > 0 && ' · partial scan'}
                 </button>
                 {open && (
                     <section className="k2-workday-preview-content">
@@ -68,7 +72,13 @@ class WorkdayPullRequests extends React.Component {
                         {checked && <span> Last successful scan {checked}</span>}
                         {error && <p role="alert">{error}</p>}
                         {report && _.map(_.uniq(report.warnings), w => <p key={w}>{w}</p>)}
-                        {report && !report.rows.length && <p>No matching open PRs.</p>}
+                        {report && !report.rows.length && (
+                            <p>
+                                {report.warnings.length
+                                    ? 'No open PRs were visible in the available results.'
+                                    : 'No matching open PRs.'}
+                            </p>
+                        )}
                         {report &&
                             _.map(
                                 report.rows,
@@ -81,7 +91,12 @@ class WorkdayPullRequests extends React.Component {
                                         <a href={pr.url} target="_blank" rel="noreferrer">
                                             Open pull request
                                         </a>
-                                        <p>Requested reviewers: {requested.join(', ') || 'None'}</p>
+                                        <p>
+                                            Requested reviewers:{' '}
+                                            {requested
+                                                ? requested.join(', ') || 'None'
+                                                : 'Unavailable'}
+                                        </p>
                                         {_.map(actions, a => (
                                             <p key={a.action}>
                                                 <strong>{a.action}</strong> · {a.reason}
@@ -124,5 +139,9 @@ class WorkdayPullRequests extends React.Component {
         );
     }
 }
-WorkdayPullRequests.propTypes = {getBoard: PropTypes.func.isRequired};
+WorkdayPullRequests.propTypes = {
+    getBoard: PropTypes.func.isRequired,
+    open: PropTypes.bool.isRequired,
+    onToggle: PropTypes.func.isRequired,
+};
 export default WorkdayPullRequests;

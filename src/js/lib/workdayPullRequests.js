@@ -17,7 +17,7 @@ function fixedIssues(body) {
     ];
 }
 
-function assessPull(pr, issues, roles) {
+function assessPull(pr, issues, roles, checksUnavailable = false) {
     const body = pr.body.replace(/<!--[\s\S]*?-->/g, '');
     const section = name =>
         _.get(
@@ -146,7 +146,9 @@ function assessPull(pr, issues, roles) {
             'Retest the affected UI and attach screenshots or recordings, or confirm the delegated tester and checklist.',
         );
     }
-    if (ci !== 'SUCCESS') {
+    if (checksUnavailable) {
+        add('CI unavailable to K2', 'Open the checks on GitHub to verify this commit.');
+    } else if (ci !== 'SUCCESS') {
         add(
             'Verify CI',
             ci ? `Latest check state: ${ci}` : 'No check result recorded for the head commit.',

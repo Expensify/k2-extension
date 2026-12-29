@@ -97,8 +97,7 @@ function OverdueRow({row, draft, onEdit, edited}) {
     );
 }
 
-export default function WorkdayOverdue() {
-    const [open, setOpen] = useState(false);
+export default function WorkdayOverdue({open, onToggle}) {
     const [loading, setLoading] = useState(false);
     const [report, setReport] = useState(null);
     const [error, setError] = useState('');
@@ -188,7 +187,7 @@ export default function WorkdayOverdue() {
                     if (!open) {
                         load();
                     }
-                    setOpen(!open);
+                    onToggle();
                 }}
             >
                 {open ? 'Hide Overdue drafts' : 'Overdue drafts'}
