@@ -137,6 +137,80 @@ class WorkdayTest(unittest.TestCase):
             self.assertEqual([t["status"] for t in queue["tasks"]], ["Passed","Failed"])
             self.assertTrue(all(t["receipt"]["job_id"] and t["receipt"]["request_id"] for t in queue["tasks"]))
 
+    def test_explicit_vm_retest_preserves_history_and_deduplicates_after_restart(self):
+        evidence = self._pending_vm_step(17)
+        read = mock.Mock(return_value=evidence)
+        controller = mock.Mock()
+        controller.prepare.return_value = {"state":"ready"}
+        controller.start.side_effect = lambda task: {"state":"running", "job_id":task["request_id"]}
+        controller.poll.side_effect = lambda task: {**task, "restored":True, "state":"failed", "detail":"An assertion failed"}
+        with mock.patch.object(Workday, "_vm_source_identity", return_value=("a"*64,"b"*64)):
+            task, = self.workday.pr_steps()["vm_queue"]["tasks"]
+            original = {**task, "patch_sha256":"a"*64,"fixture_sha256":"b"*64,"status":"passed","detail":"Supervised pass"}
+            result = self.workday.record_vm_result(original)["vm_queue"]["tasks"][0]
+            self.assertIsNone(result["receipt"]["request_id"])
+            click = result["retest_action"]
+            for bad in ({"url":"wrong"}, {"patch_sha256":"wrong"}, {"fixture_sha256":"wrong"},
+                        {"issue_url":"wrong"}, {"basis":"wrong"}, {"head":"wrong"}):
+                with self.assertRaises(ValueError):
+                    self.workday.queue_vm_retest({**click, **bad})
+            for _ in range(2):
+                queue = self.workday.queue_vm_retest(click)["vm_queue"]
+                self.assertFalse(queue["enabled"])
+                self.assertEqual(queue["tasks"][0]["status"], "Retest queued")
+                self.assertNotIn("retest_action", queue["tasks"][0])
+            worker = Workday(self.workday.state_dir)
+            worker.vm_tick(controller, read)
+            controller.prepare.assert_not_called()
+            worker.set_vm_queue_paused(False)
+            worker.vm_tick(controller, read)
+            active_id = controller.start.call_args.args[0]["request_id"]
+            self.assertEqual(active_id, queue["tasks"][0]["retest_id"])
+            worker.queue_vm_retest(click)
+            worker = Workday(self.workday.state_dir)
+            worker.vm_tick(controller, read)
+            worker.queue_vm_retest(click)
+            worker.vm_tick(controller, read)
+            controller.start.assert_called_once()
+            result, = worker.pr_steps()["vm_queue"]["tasks"]
+            self.assertEqual([r["status"] for r in result["test_history"]], ["passed","failed"])
+            self.assertEqual(result["test_history"][0], queue["tasks"][0]["receipt"])
+            self.assertEqual(result["receipt"]["request_id"], active_id)
+            with self.assertRaisesRegex(ValueError, "history"):
+                worker.record_vm_result({**original, "status":"blocked"})
+            next_request = worker.queue_vm_retest(result["retest_action"])["vm_queue"]["tasks"][0]
+            self.assertNotEqual(active_id, next_request["retest_id"])
+
+    def test_vm_retest_checks_handoff_hold_and_fingerprint_before_admission(self):
+        issue = "https://github.com/Expensify/App/issues/20"
+        evidence = self._pending_vm_step(18, issue)
+        controller = mock.Mock()
+        controller.prepare.return_value = {"state":"ready"}
+        with mock.patch.object(Workday, "_vm_source_identity", return_value=("a"*64,"b"*64)) as identity:
+            task, = self.workday.pr_steps()["vm_queue"]["tasks"]
+            result = self.workday.record_vm_result({**task,"patch_sha256":"a"*64,"fixture_sha256":"b"*64,
+                                                    "status":"passed","detail":"Supervised pass"})
+            click = result["vm_queue"]["tasks"][0]["retest_action"]
+            self.workday.handoff(issue, owner="QA", reason="Contributor testing")
+            with self.assertRaisesRegex(ValueError, "parked"):
+                self.workday.queue_vm_retest(click)
+            self.workday.handoff(issue, undo=True)
+            self.workday.queue_vm_retest(click)
+            self.workday.set_vm_queue_paused(False)
+            self.workday.handoff(issue, owner="QA", reason="Contributor testing")
+            self.workday.vm_tick(controller, lambda *_: self.fail("parked"))
+            controller.prepare.assert_not_called()
+            self.workday.handoff(issue, undo=True)
+            identity.return_value = ("c"*64,"b"*64)
+            self.workday.vm_tick(controller, lambda *_: self.fail("changed patch"))
+            controller.prepare.assert_not_called()
+            identity.return_value = ("a"*64,"b"*64)
+            self.workday.vm_tick(controller, lambda *_: {**evidence, "held":True, "issue_eligible":True})
+            controller.start.assert_not_called()
+            queue = self.workday.pr_steps()["vm_queue"]
+            self.assertIn("hold", queue["tasks"][0]["status"])
+            self.assertIsNone(queue["active"])
+
     def test_unqualified_auth_baseline_defers_task_and_allows_next_after_restart(self):
         first, second = [self._pending_vm_step(n) for n in (11, 12)]
         evidence = {e["url"]: e for e in (first, second)}

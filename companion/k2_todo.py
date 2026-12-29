@@ -46,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 48
+VERSION = 49
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -728,7 +728,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed():
             return self.reply(403, {"error": "forbidden"})
-        if self.path in ("/api/workday/vm-queue/pause", "/api/workday/vm-queue/result"):
+        if self.path in ("/api/workday/vm-queue/pause", "/api/workday/vm-queue/result", "/api/workday/vm-queue/retest"):
             try:
                 length = int(self.headers.get("Content-Length", 0))
                 if not 0 < length <= 8192:
@@ -737,8 +737,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise ValueError("Invalid VM queue request.")
                 workday = get_workday()
-                result = (workday.set_vm_queue_paused(body.get("paused")) if self.path.endswith("/pause")
-                          else workday.record_vm_result(body))
+                if self.path.endswith("/pause"):
+                    result = workday.set_vm_queue_paused(body.get("paused"))
+                elif self.path.endswith("/retest"):
+                    result = workday.queue_vm_retest(body)
+                else:
+                    result = workday.record_vm_result(body)
                 VM_QUEUE_WAKE.set()
                 return self.reply(200, result)
             except (ValueError, TypeError) as error:

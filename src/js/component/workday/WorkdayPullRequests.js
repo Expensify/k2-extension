@@ -215,13 +215,66 @@ class WorkdayPullRequests extends React.Component {
                                             {task.fixture.split('/').pop()}
                                             {' · '}
                                             {task.status}
+                                            {task.retest_action && (
+                                                <button
+                                                    className="btn btn-sm"
+                                                    type="button"
+                                                    onClick={() =>
+                                                        this.updateSteps(
+                                                            'vm-queue-retest',
+                                                            task.retest_action,
+                                                        ).catch(queueError =>
+                                                            this.setState({
+                                                                queueError: queueError.message,
+                                                            }),
+                                                        )
+                                                    }
+                                                >
+                                                    Queue retest
+                                                </button>
+                                            )}
+                                            {task.retest_id &&
+                                                task.status === 'Retest queued' &&
+                                                (!vmQueue.enabled ||
+                                                    vmQueue.paused ||
+                                                    vmQueue.workday_paused) && (
+                                                    <p>
+                                                        {vmQueue.workday_paused
+                                                            ? 'Resume Workday'
+                                                            : vmControl}{' '}
+                                                        to run this retest.
+                                                    </p>
+                                                )}
                                             {task.receipt && (
                                                 <p>
+                                                    Last result: {task.receipt.status} ·{' '}
                                                     {task.receipt.detail} ·{' '}
                                                     {new Date(
                                                         task.receipt.checked_at,
                                                     ).toLocaleString()}
                                                 </p>
+                                            )}
+                                            {task.test_history && task.test_history.length > 1 && (
+                                                <details>
+                                                    <summary>
+                                                        Test history ({task.test_history.length})
+                                                    </summary>
+                                                    <ol>
+                                                        {_.map(task.test_history, receipt => (
+                                                            <li
+                                                                key={
+                                                                    receipt.request_id || 'original'
+                                                                }
+                                                            >
+                                                                {receipt.status} ·{' '}
+                                                                {new Date(
+                                                                    receipt.checked_at,
+                                                                ).toLocaleString()}{' '}
+                                                                · {receipt.detail}
+                                                            </li>
+                                                        ))}
+                                                    </ol>
+                                                </details>
                                             )}
                                         </li>
                                     ))}

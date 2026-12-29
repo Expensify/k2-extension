@@ -259,6 +259,11 @@ class Workday:
             for name in ("request_id", "job_id"):
                 if name not in vm_columns:
                     db.execute(f"ALTER TABLE pr_vm_receipts ADD COLUMN {name} TEXT")
+            db.execute("""CREATE TABLE IF NOT EXISTS pr_vm_retests (
+                request_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, fixture TEXT NOT NULL, head TEXT NOT NULL,
+                patch_sha256 TEXT NOT NULL, fixture_sha256 TEXT NOT NULL, basis TEXT NOT NULL, issue_url TEXT,
+                status TEXT NOT NULL DEFAULT 'queued', detail TEXT, checked_at TEXT, job_id TEXT,
+                UNIQUE(run_id,fixture,patch_sha256,basis))""")
             db.execute("""CREATE TABLE IF NOT EXISTS pr_vm_active (
                 slot INTEGER PRIMARY KEY CHECK(slot=1), task_json TEXT NOT NULL, state TEXT NOT NULL, detail TEXT NOT NULL)""")
             db.execute("""CREATE TABLE IF NOT EXISTS pr_vm_wait (
@@ -1504,6 +1509,9 @@ class Workday:
             active = self._vm_active(db)
             waits = {(row["run_id"], row["fixture"]): row for row in db.execute("SELECT * FROM pr_vm_wait")}
             parked = {row[0] for row in db.execute("SELECT issue_url FROM personal_handoffs")}
+            retests = {}
+            for row in db.execute("SELECT * FROM pr_vm_retests ORDER BY rowid"):
+                retests.setdefault((row["run_id"], row["fixture"], row["patch_sha256"]), []).append(dict(row))
             receipts = {}
             for row in db.execute("SELECT * FROM pr_vm_receipts ORDER BY checked_at"):
                 receipts.setdefault((row["run_id"], row["fixture"]), []).append(dict(row))
@@ -1527,15 +1535,31 @@ class Workday:
                     except ValueError:
                         match = None
                     if match:
-                        task.update(status=match["status"].capitalize(), receipt=match)
+                        attempts = retests.get((step["run_id"], fixture, patch), [])
+                        history = [match] + [r for r in attempts if r["status"] != "queued"]
+                        latest_receipt = history[-1]
+                        task.update(status=latest_receipt["status"].capitalize(), receipt=latest_receipt,
+                                    test_history=history)
+                        if attempts and attempts[-1]["status"] == "queued":
+                            if attempts[-1]["issue_url"] == step["issue_url"]:
+                                task.update(retest_id=attempts[-1]["request_id"], status="Retest queued")
+                            else:
+                                task["status"] = "PR handoff changed"
+                        elif step["issue_url"] not in parked:
+                            # A supervised legacy result has no request ID. Hash its exact recorded contents.
+                            basis = self._vm_receipt_basis(latest_receipt)
+                            task["retest_action"] = {k:task[k] for k in ("run_id", "url", "head", "fixture")}
+                            task["retest_action"].update(issue_url=step["issue_url"], basis=basis,
+                                                         patch_sha256=patch, fixture_sha256=content)
                     else:
                         task["status"] = "Patch changed or unavailable"
-                if step["issue_url"] in parked and not task["receipt"]:
+                if step["issue_url"] in parked and (not task["receipt"] or task.get("retest_id")):
                     task["status"] = "Parked"
                 wait = waits.get((step["run_id"], fixture))
-                if wait and not task["receipt"] and task["status"] != "Parked":
+                if wait and task["status"] in ("Waiting for VM runner", "Retest queued"):
                     task.update(status=wait["detail"], retry_at=wait["retry_at"])
                 if active and (active["run_id"], active["fixture"]) == (step["run_id"], fixture):
+                    task.pop("retest_action", None)
                     task["status"] = active["detail"]
                 tasks.append(task)
         return {"paused": flags.get("vm_queue_paused") == "1", "workday_paused": flags.get("paused") == "1",
@@ -1543,6 +1567,48 @@ class Workday:
                 "message": flags.get("vm_queue_message", ""),
                 "active": {k: active[k] for k in ("run_id","url","fixture","state","detail","job_id")
                            if k in active} if active else None, "tasks": list(reversed(tasks))}
+
+    def queue_vm_retest(self, body):
+        if not isinstance(body.get("basis"), str):
+            raise ValueError("Choose a saved test result before requesting a retest.")
+        state = self.pr_steps()
+        task = next((t for t in state["vm_queue"]["tasks"] if all(
+            t[k] == body.get(k) for k in ("run_id", "url", "fixture", "head"))), None)
+        if not task:
+            raise ValueError("The saved PR test has changed. Refresh the queue.")
+        step = next(s for s in state["steps"] if s["run_id"] == task["run_id"])
+        patch, content = self._vm_source_identity(step, task["fixture"])
+        if (patch, content, step["issue_url"]) != (body.get("patch_sha256"), body.get("fixture_sha256"), body.get("issue_url")):
+            raise ValueError("The local PR patch, fixture, or linked issue changed. Refresh the queue.")
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            current = db.execute("SELECT run_id, issue_url FROM pr_steps WHERE url=? ORDER BY rowid DESC LIMIT 1",
+                                 (task["url"],)).fetchone()
+            if not current or (current["run_id"], current["issue_url"]) != (task["run_id"], step["issue_url"]):
+                raise ValueError("The PR handoff changed. Refresh the queue.")
+            if step["issue_url"]:
+                self._require_unparked(db, step["issue_url"])
+            duplicate = db.execute("""SELECT 1 FROM pr_vm_retests WHERE run_id=? AND fixture=? AND patch_sha256=? AND basis=?""",
+                                   (task["run_id"], task["fixture"], patch, body.get("basis"))).fetchone()
+            if not duplicate:
+                latest = db.execute("""SELECT request_id, status FROM pr_vm_retests WHERE
+                    run_id=? AND fixture=? AND patch_sha256=? ORDER BY rowid DESC LIMIT 1""",
+                                    (task["run_id"], task["fixture"], patch)).fetchone()
+                original = db.execute("""SELECT * FROM pr_vm_receipts WHERE run_id=? AND fixture=?
+                    AND patch_sha256=? AND fixture_sha256=? AND head=?""",
+                    (task["run_id"], task["fixture"], patch, content, task["head"])).fetchone()
+                if (not original or task.get("retest_action") != body or
+                        (latest and (latest["status"] == "queued" or latest["request_id"] != body["basis"])) or
+                        (not latest and self._vm_receipt_basis(dict(original)) != body["basis"])):
+                    raise ValueError("The test result changed. Refresh the queue before requesting a retest.")
+                db.execute("""INSERT INTO pr_vm_retests(request_id,run_id,fixture,head,patch_sha256,fixture_sha256,basis,issue_url)
+                    VALUES(?,?,?,?,?,?,?,?)""", (str(uuid.uuid4()), task["run_id"], task["fixture"], task["head"],
+                                                patch, content, body["basis"], step["issue_url"]))
+        return self.pr_steps()
+
+    @staticmethod
+    def _vm_receipt_basis(receipt):
+        return receipt.get("request_id") or hashlib.sha256(json.dumps(receipt, sort_keys=True).encode()).hexdigest()
 
     @staticmethod
     def _vm_controls(db):
@@ -1583,7 +1649,8 @@ class Workday:
             state = self.pr_steps()
             steps = {step["run_id"]: step for step in state["steps"]}
             for row in state["vm_queue"]["tasks"]:
-                if row["receipt"] or row["status"] == "Parked" or (row.get("retry_at") or "") > timestamp():
+                if ((row["receipt"] and not row.get("retest_id")) or row["status"] in ("Parked", "Patch changed or unavailable")
+                        or (row.get("retry_at") or "") > timestamp()):
                     continue
                 step = steps[row["run_id"]]
                 try:
@@ -1596,6 +1663,10 @@ class Workday:
                 # identity even if the companion restarts between attempts.
                 request_id = str(uuid.uuid5(uuid.NAMESPACE_URL, json.dumps(
                     [task["url"], task["run_id"], task["head"], task["fixture"], patch, content])))
+                if row.get("retest_id"):
+                    if (patch, content) != (row["receipt"]["patch_sha256"], row["receipt"]["fixture_sha256"]):
+                        continue
+                    task["retest_id"] = request_id = row["retest_id"]
                 task.update(request_id=request_id, patch_sha256=patch, fixture_sha256=content,
                             worktree_path=step["worktree_path"],
                             workspace_root=str(Path(os.environ.get("K2_WORKDAY_ROOT", Path.home() / "Expensidev")).resolve()))
@@ -1629,11 +1700,16 @@ class Workday:
                             linked = next((r for r in json.loads(board[0]) if r["url"] == step["issue_url"]), {}) if board else {}
                             if linked.get("state") in ("Owned by someone else", "On hold"):
                                 raise ValueError(f'Linked board issue: {linked["state"]}.')
-                        current = db.execute("SELECT run_id FROM pr_steps WHERE url=? ORDER BY rowid DESC LIMIT 1",
+                        current = db.execute("SELECT run_id,issue_url FROM pr_steps WHERE url=? ORDER BY rowid DESC LIMIT 1",
                                              (task["url"],)).fetchone()
-                        if not current or current[0] != task["run_id"]:
+                        if not current or (current["run_id"], current["issue_url"]) != (task["run_id"], step["issue_url"]):
                             continue
-                        if db.execute("""SELECT 1 FROM pr_vm_receipts WHERE run_id=? AND fixture=?
+                        if task.get("retest_id"):
+                            if not db.execute("""SELECT 1 FROM pr_vm_retests WHERE request_id=? AND status='queued'
+                                    AND run_id=? AND head=? AND fixture=? AND patch_sha256=? AND fixture_sha256=?""",
+                                    (request_id, task["run_id"], task["head"], task["fixture"], patch, content)).fetchone():
+                                continue
+                        elif db.execute("""SELECT 1 FROM pr_vm_receipts WHERE run_id=? AND fixture=?
                             AND patch_sha256=?""", (task["run_id"], task["fixture"], patch)).fetchone():
                             continue
                         db.execute("INSERT INTO pr_vm_active VALUES (1,?,'submitting',?)",
@@ -1668,7 +1744,11 @@ class Workday:
             task["job_id"] = job
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            if terminal:
+            if terminal and task.get("retest_id"):
+                db.execute("""UPDATE pr_vm_retests SET status=?,detail=?,checked_at=?,job_id=?
+                    WHERE request_id=? AND status='queued'""",
+                           (state, detail, timestamp(), task.get("job_id"), task["retest_id"]))
+            elif terminal:
                 db.execute("""INSERT INTO pr_vm_receipts(run_id,fixture,head,patch_sha256,fixture_sha256,status,detail,checked_at,request_id,job_id) VALUES(?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(run_id,fixture,patch_sha256) DO UPDATE SET status=excluded.status,
                     detail=excluded.detail,checked_at=excluded.checked_at,request_id=excluded.request_id,job_id=excluded.job_id""",
@@ -1736,6 +1816,10 @@ class Workday:
         if patch != body.get("patch_sha256") or content != body.get("fixture_sha256"):
             raise ValueError("The tested patch differs from the current checkout.")
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM pr_vm_retests WHERE run_id=? AND fixture=? AND patch_sha256=?",
+                          (task["run_id"], task["fixture"], patch)).fetchone():
+                raise ValueError("This fixture has a retest history. Queue a new retest to record another result.")
             db.execute("""INSERT INTO pr_vm_receipts(run_id,fixture,head,patch_sha256,fixture_sha256,status,detail,checked_at) VALUES(?,?,?,?,?,?,?,?)
                 ON CONFLICT(run_id,fixture,patch_sha256) DO UPDATE SET
                 status=excluded.status,detail=excluded.detail,checked_at=excluded.checked_at,request_id=NULL,job_id=NULL
