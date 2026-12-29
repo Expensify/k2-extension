@@ -1248,14 +1248,15 @@ class Workday:
                        (run["id"], now, "Waiting for your input in K2 Needs you"))
 
     def respond_to_decision(self, decision_id, choice, guidance="", issue=None, actor=None):
-        choices = ("approve", "approve_agent", "revise", "user_take", "ask_clarification", "snooze", "reopen", "complete", "dismiss")
+        snoozes = {"snooze": (1, "Snoozed for one day"), "snooze_week": (7, "Snoozed for one week")}
+        choices = ("approve", "approve_agent", "revise", "user_take", "ask_clarification", *snoozes, "reopen", "complete", "dismiss")
         if not isinstance(decision_id, str) or len(decision_id) > 100 or choice not in choices:
             raise ValueError("Invalid decision response")
         if not isinstance(guidance, str) or len(guidance) > 2000 or (choice in ("revise", "ask_clarification", "dismiss") and not guidance.strip()):
             raise ValueError("Guidance or clarification question must be 1 to 2000 characters")
         if choice in ("approve", "revise") and actor is None:
             actor = "agent"  # Compatibility with the extension before actor selection was added.
-        if choice in ("snooze", "reopen", "complete", "dismiss"):
+        if choice in (*snoozes, "reopen", "complete", "dismiss"):
             actor = None
         if choice in ("approve_agent", "revise") and actor != "agent":
             raise ValueError("Choose the agent as the next actor")
@@ -1303,9 +1304,12 @@ class Workday:
             if issue is not None and issue["url"] != row["issue_url"]:
                 raise ValueError("Refreshed issue does not match this decision")
             now = timestamp()
-            if choice == "snooze":
-                status, note, check_result = "snoozed", "Snoozed for one day", "Waiting until snooze ends or you reopen it"
-                snoozed_until = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)).isoformat(timespec="seconds")
+            if choice in snoozes:
+                if row["status"] != "pending":
+                    return {"decision": self._decision_view(db, row)}
+                days, note = snoozes[choice]
+                status, check_result = "snoozed", "Waiting until snooze ends or you reopen it"
+                snoozed_until = (datetime.datetime.fromisoformat(now) + datetime.timedelta(days=days)).isoformat(timespec="seconds")
             elif choice == "reopen":
                 status, note, check_result, snoozed_until = "pending", "Reopened for input", None, None
             elif row["source"] == "worker" and actor == "agent" and issue and issue["state"] == "Ready for triage":

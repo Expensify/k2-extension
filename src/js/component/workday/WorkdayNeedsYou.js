@@ -498,6 +498,14 @@ class WorkdayNeedsYou extends React.Component {
                             >
                                 Snooze one day
                             </button>
+                            <button
+                                type="button"
+                                className="btn btn-sm"
+                                disabled={this.state.busy}
+                                onClick={() => this.respond(decision, 'snooze_week')}
+                            >
+                                Snooze one week
+                            </button>
                         </div>
                     </div>
                 )}

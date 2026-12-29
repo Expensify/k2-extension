@@ -154,6 +154,17 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(self.workday.decisions()["decisions"][0]["closure"]["saved"], draft)
         with self.assertRaisesRegex(ValueError, "changed elsewhere"):
             self.workday.save_closure_draft(d["id"], {**draft, "body": "Other edit"}, None)
+        snoozed = self.workday.respond_to_decision(d["id"], "snooze_week")["decision"]
+        deadline = datetime.datetime.fromisoformat(snoozed["snoozed_until"])
+        self.assertEqual(deadline - datetime.datetime.fromisoformat(snoozed["updated_at"]), datetime.timedelta(days=7))
+        self.assertEqual(self.workday.decisions()["attention_count"], 0)
+        self.assertTrue(self.workday.next_issue([issue], True, True)["exhausted"])
+        self.workday = Workday(self.root / "state")
+        self.assertEqual(self.workday.decisions()["decisions"][0]["snoozed_until"], snoozed["snoozed_until"])
+        with mock.patch("workday.timestamp", return_value=snoozed["snoozed_until"]):
+            resumed = self.workday.decisions()
+        self.assertEqual(resumed["attention_count"], 1)
+        self.assertEqual(resumed["decisions"][0]["closure"]["saved"], draft)
         checked = {"id": d["id"], "url": issue["url"], "closed_at": "2099-01-01T00:00:00Z", "reason": "NOT_PLANNED"}
         self.assertEqual(self.workday.sync_closed_issues([{**checked, "url": issue["url"]+"2"}])["attention_count"], 1)
         self.assertEqual(self.workday.sync_closed_issues([{**checked, "closed_at": "2000-01-01T00:00:00Z"}])["attention_count"], 1)
