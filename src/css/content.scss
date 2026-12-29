@@ -1122,6 +1122,10 @@ $color-dark-yellow: #daa520;
     &.help-wanted {
         color: var(--fgColor-success, #1a7f37);
     }
+    &.contributor-assigned,
+    &.waiting-for-customer {
+        color: var(--fgColor-done, #8250df);
+    }
 }
 
 .k2-tag {

@@ -13,7 +13,10 @@ test('lists the statuses and tags of an issue', () => {
     assert.deepEqual(getIssueTags(issue), {
         displayTitle: 'TrackExpense fails',
         owner: 'Owner',
-        statuses: [{text: 'Overdue', className: 'overdue'}],
+        statuses: [
+            {text: 'Overdue', className: 'overdue'},
+            {text: 'Contributor assigned', className: 'contributor-assigned'},
+        ],
         cells: [
             {key: 'bounty', tags: ['$175']},
             {key: 'payment', tags: ['Payment due 15 Dec']},
@@ -25,6 +28,16 @@ test('lists the statuses and tags of an issue', () => {
 
 test('gives no status to an issue that is only open', () => {
     assert.deepEqual(getIssueTags({title: 'Plain issue', labels: []}).statuses, []);
+});
+
+test('shows a contributor as assigned only once an external issue stops asking for help', () => {
+    const texts = labels => {
+        const {statuses} = getIssueTags({title: 'Plain issue', labels});
+        return [statuses.length, statuses[0] && statuses[0].text];
+    };
+    assert.deepEqual(texts([{name: 'External'}]), [1, 'Contributor assigned']);
+    assert.deepEqual(texts([{name: 'External'}, {name: 'Help Wanted'}]), [1, 'Help wanted']);
+    assert.deepEqual(texts([{name: 'Task'}]), [0, undefined]);
 });
 
 test('marks an issue owned by someone else', () => {

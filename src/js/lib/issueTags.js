@@ -33,6 +33,10 @@ function getIssueTags(issue) {
                 className: 'hold',
             },
             isHelpWanted && {text: 'Help wanted', className: 'help-wanted'},
+
+            // An external issue that no longer asks for help has a contributor working on it
+            hasLabel(issue, 'External') &&
+                !isHelpWanted && {text: 'Contributor assigned', className: 'contributor-assigned'},
             hasLabel(issue, 'Waiting for customer') && {
                 text: 'Waiting for customer',
                 className: 'waiting-for-customer',
