@@ -240,3 +240,48 @@ class ControllerBridgeTest(unittest.TestCase):
             vm.start(self.task)
             self.assertEqual(vm.poll(self.task)["state"], "unknown")
             self.assertTrue(self.held)
+
+    def test_recovered_missing_result_releases_only_with_complete_proof(self):
+        changes = {}
+
+        def recovered(method, args):
+            result = self.rpc(method, args)
+            if method == "vm_job":
+                for field in ("cleanup_status", "selected_test_result", "test_exit_code"):
+                    del result[field]
+                result.update(failure_category="guest_result_missing", result_category="cleanup_failed",
+                              exit_code=2, recovery_probe="stopped", test_resource_cleanup_pending=False,
+                              web_snapshot_cleanup_pending=False)
+                for field, value in changes.items():
+                    if value is None:
+                        result.pop(field)
+                    else:
+                        result[field] = value
+            return result
+
+        with patch.object(vm, "_rpc", recovered):
+            self.assertEqual(vm.start(self.task)["state"], "running")
+            for field, value in (
+                ("exit_code", 0), ("exit_code", 2.0), ("failure_category", None), ("result_category", "passed"),
+                ("state", "recovery_required"), ("recovery_probe", "snapshot_cleanup_pending"),
+                ("web_snapshot_cleanup_status", "deferred"), ("web_snapshot_cleanup_pending", True),
+                ("web_snapshot_cleanup_pending", None), ("test_resource_cleanup_pending", None),
+                ("test_resource_cleanup_pending", 0), ("cleanup_status", "failed"), ("test_exit_code", 0),
+                ("selected_test_result", {"executed": True, "status": "passed"}),
+                ("job_id", "cd" * 16), ("operation", "web_prepare"), ("instance_id", "workday2"),
+                ("test_file", "other.php"), ("test_case", "Other::test"), ("expected_web_sha", "0" * 40),
+                ("contact_session_id", str(uuid.uuid4())),
+            ):
+                with self.subTest(field=field, value=value):
+                    changes[field] = value
+                    self.assertEqual(vm.poll(self.task)["state"], "unknown")
+                    self.assertTrue(self.held)
+                    del changes[field]
+            receipt = vm.poll(self.task)
+            self.assertEqual(receipt["state"], "blocked")
+            self.assertIn("no PHPUnit result", receipt["detail"])
+            self.assertTrue(receipt["restored"])
+            self.assertFalse(self.held)
+            self.assertEqual(vm.poll(self.task), receipt)
+            self.assertEqual(self.calls.count("vm_release"), 1)
+            self.assertEqual(self.calls.count("web_start"), 1)

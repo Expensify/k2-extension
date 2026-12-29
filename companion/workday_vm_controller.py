@@ -339,11 +339,19 @@ def poll(task):
             if job.get("job_id") != rec["job_id"] or job.get("instance_id") != rec.get("instance_id", "primary"):
                 return _answer("unknown", "Waiting for the original VM job identity.", job_id=rec["job_id"])
             return _answer("running", f"Waiting for the focused test on {rec.get('instance_id', 'primary')}.", job_id=rec["job_id"])
+        # Recovery can verify cleanup even when the original guest never returned test evidence.
+        recovered_without_result = (
+            job.get("failure_category") == "guest_result_missing" and job.get("result_category") == "cleanup_failed"
+            and type(job.get("exit_code")) is int and job["exit_code"] == 2 and job.get("recovery_probe") == "stopped"
+            and job.get("test_resource_cleanup_pending") is False and job.get("web_snapshot_cleanup_pending") is False
+            and all(field not in job for field in ("cleanup_status", "selected_test_result", "test_exit_code"))
+        )
         if (job.get("job_id") != rec["job_id"] or job.get("state") != "completed" or
                 job.get("instance_id") != rec.get("instance_id", "primary") or job.get("operation") != "web_test" or
                 job.get("contact_session_id") != rec["request_id"] or job.get("expected_web_sha") != rec["commit"] or job.get("test_file") != rec["fixture"] or
                 job.get("test_case") != rec["case"] or job.get("web_snapshot_cleanup_pending") or
-                job.get("test_resource_cleanup_pending") or job.get("web_snapshot_cleanup_status") != "clean" or job.get("cleanup_status") != "clean"):
+                job.get("test_resource_cleanup_pending") or job.get("web_snapshot_cleanup_status") != "clean" or
+                (job.get("cleanup_status") != "clean" and not recovered_without_result)):
             return _answer("unknown", "Waiting for verified completion and cleanup of the original VM job.", job_id=rec["job_id"])
         selected = job.get("selected_test_result")
         status = "blocked"
@@ -355,6 +363,8 @@ def poll(task):
             status = "failed"
         detail = {"passed": "Focused PHPUnit test passed.", "failed": "Focused PHPUnit test failed.",
                   "blocked": "The VM job finished without a verified PHPUnit result."}[status]
+        if recovered_without_result:
+            detail = "VM recovery confirmed cleanup. The guest returned no PHPUnit result."
         rec.update(phase="releasing", outcome=_answer(status, detail + f" VM: {rec.get('instance_id', 'primary')}.", restored=True, job_id=rec["job_id"], **_identity(task)))
         _save(path, rec)
         return _release(path, rec)
