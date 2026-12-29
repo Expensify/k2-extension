@@ -682,6 +682,70 @@ describe('getSelectionMarkdown', () => {
     });
 });
 
+describe('getPastedMarkdown', () => {
+    test('a link copied from a web page', () => {
+        const html =
+            '<meta charset=\'utf-8\'><a href="https://github.com/Expensify/App/pull/109859#top" class="title" style="color: red">Keep [violation] expenses selected</a>';
+
+        const markdown = TodoList.getPastedMarkdown(html, 'Keep [violation] expenses selected');
+
+        assert.strictEqual(
+            markdown,
+            '[Keep \\[violation\\] expenses selected](https://github.com/Expensify/App/pull/109859#top)',
+        );
+        assert.strictEqual(
+            TodoList.insertItem([], null, TodoList.escapeHTML(markdown), 0).items[0].html,
+            '<a href="https://github.com/Expensify/App/pull/109859#top">Keep [violation] expenses selected</a>',
+        );
+
+        // Words the link shares with the plain text before it stay plain
+        assert.strictEqual(
+            TodoList.getPastedMarkdown(
+                'Run the test, then read the <a href="https://example.com/doc">test</a> doc',
+                'Run the test, then read the test doc',
+            ),
+            'Run the test, then read the [test](https://example.com/doc) doc',
+        );
+
+        // A bare URL before the link isn't read by its short name
+        assert.strictEqual(
+            TodoList.getPastedMarkdown(
+                'https://github.com/Expensify/App/pull/5 then <a href="https://example.com/doc">#5</a>',
+                'https://github.com/Expensify/App/pull/5 then #5',
+            ),
+            'https://github.com/Expensify/App/pull/5 then [#5](https://example.com/doc)',
+        );
+    });
+
+    test('a row selected across lines the page lays out with CSS, with an image link and an email link', () => {
+        const html =
+            '<a href="https://github.com/Expensify/App/pull/1"><img src="avatar.png"></a>' +
+            '<a href="https://github.com/Expensify/App/pull/1">\n  <span>Fix bug</span>\n</a>' +
+            '<span>#1</span><span>opened by <a href="mailto:author@example.com">Author</a></span>' +
+            '<span>see https://example.com/a</span>';
+
+        const markdown = TodoList.getPastedMarkdown(
+            html,
+            'Fix bug\n#1\nopened by Author\nsee https://example.com/a',
+        );
+
+        assert.strictEqual(
+            markdown,
+            '[Fix bug](https://github.com/Expensify/App/pull/1) #1 opened by [Author](mailto:author@example.com) see https://example.com/a',
+        );
+        assert.strictEqual(
+            TodoList.insertItem([], null, TodoList.escapeHTML(markdown), 0).items[0].html,
+            '<a href="https://github.com/Expensify/App/pull/1">Fix bug</a> #1 opened by <a href="mailto:author@example.com">Author</a> ' +
+                'see <a href="https://example.com/a">https://example.com/a</a>',
+        );
+    });
+
+    test('text without a link', () => {
+        assert.strictEqual(TodoList.getPastedMarkdown('<b>Fix</b> it', 'Fix it'), null);
+        assert.strictEqual(TodoList.getPastedMarkdown('', ''), null);
+    });
+});
+
 describe('isCaretAtStart', () => {
     test('the caret is at the start only before all of the text, including inside a leading link', () => {
         const text = document.createElement('div');
