@@ -56,6 +56,11 @@ RESULT_SCHEMA = {
     "required": ["outcome", "issue_type", "headline", "findings", "next_step", "next_owner", "question", "evidence_links"],
     "additionalProperties": False,
 }
+OVERDUE_RESULT_SCHEMA = {
+    **RESULT_SCHEMA,
+    "properties": {**RESULT_SCHEMA["properties"], "status_draft": {"type": "string"}},
+    "required": [*RESULT_SCHEMA["required"], "status_draft"],
+}
 IMPLEMENTATION_RESULT_SCHEMA = {
     **RESULT_SCHEMA,
     "properties": {
@@ -620,6 +625,32 @@ class Workday:
                 (search, search, HISTORY_PAGE_SIZE, offset),
             ).fetchall()
             return {"issues": [self._view_run(db, row) for row in rows], "total": total, "next_offset": offset + len(rows)}
+
+    def overdue_context(self, issues):
+        """Return only the local evidence needed by the draft panel."""
+        if not isinstance(issues, list) or len(issues) > 1000:
+            raise ValueError("Invalid Overdue issue list")
+        context = {}
+        with self._connect() as db:
+            for issue in issues:
+                if (not isinstance(issue, dict) or not isinstance(issue.get("url"), str)
+                        or not ISSUE_URL.fullmatch(issue["url"]) or not isinstance(issue.get("title"), str)):
+                    raise ValueError("Invalid Overdue issue")
+                url = issue["url"]
+                if self._manual_only(issue["title"]):
+                    context[url] = {"manual_only": True}
+                    continue
+                handoff = db.execute("SELECT owner,reason,follow_up FROM personal_handoffs WHERE issue_url=?", (url,)).fetchone()
+                run = db.execute("""SELECT status,started_at,ended_at,result_json FROM runs WHERE issue_url=?
+                                    ORDER BY rowid DESC LIMIT 1""", (url,)).fetchone()
+                local = {"handoff": dict(handoff) if handoff else None}
+                if run:
+                    result = json.loads(run["result_json"] or "{}")
+                    local["run"] = {"status": run["status"], "at": run["ended_at"] or run["started_at"],
+                                    "headline": result.get("headline"), "next_step": result.get("next_step"),
+                                    "draft": result.get("status_draft"), "revision": result.get("draft_revision")}
+                context[url] = local
+        return {"context": context}
 
     def issue(self, url, offset=0):
         if not isinstance(url, str) or not ISSUE_URL.fullmatch(url) or not isinstance(offset, int) or offset < 0:
@@ -1953,7 +1984,17 @@ class Workday:
         trace_dir = self.state_dir / "workday-traces"
         trace_dir.mkdir(parents=True, exist_ok=True)
         schema_path = trace_dir / f"{run_id}.schema.json"
-        schema_path.write_text(json.dumps(IMPLEMENTATION_RESULT_SCHEMA if implementation else RESULT_SCHEMA))
+        schema = IMPLEMENTATION_RESULT_SCHEMA if implementation else RESULT_SCHEMA
+        draft_requested = (issue.get("overdue") is True and not notes and not prior_result
+                           and not implementation and not evidence_check and not review_comments)
+        if draft_requested:
+            schema = OVERDUE_RESULT_SCHEMA
+            prompt += ("\nAlso draft a short GitHub status update for the assignee to review. Use only issue-shareable "
+                       "facts supported by the discussion or linked work. Give the concrete next action and owner. "
+                       "Separate completed work from proposals. Omit customer identifiers, account details, logs, "
+                       "private notes and unsupported deadlines. If there is insufficient safe evidence, return an "
+                       "empty status_draft. Never post.\n")
+        schema_path.write_text(json.dumps(schema))
         command = [codex, "-a", "never", "exec", "--json", "--output-schema", str(schema_path), "--sandbox", "workspace-write" if implementation else "read-only", "-c", "model_reasoning_effort=low", "-m", model, "-C", str(root), "-"]
         if implementation:
             command[4:4] = ["--ignore-user-config", "--web-search", "disabled", "--no-subagents"]
@@ -2048,6 +2089,13 @@ class Workday:
             if complete and last_message:
                 fields["summary"] = last_message
                 result = result_from_message(last_message)
+                if draft_requested:
+                    try:
+                        draft = json.loads(last_message).get("status_draft")
+                    except (ValueError, AttributeError, TypeError):
+                        draft = None
+                    if isinstance(draft, str) and draft.strip():
+                        result.update(status_draft=draft.strip()[:1500], draft_revision=issue.get("updatedAt"))
                 fields["result_json"] = json.dumps(result)
             else:
                 result = None

@@ -357,7 +357,7 @@ class WorkdayNeedsYou extends React.Component {
                                 <label htmlFor={`k2-guidance-${decision.id}`}>
                                     {actor === 'agent'
                                         ? 'Revised guidance (required to send a revision)'
-                                        : 'Clarification question (required to request an answer)'}
+                                        : 'Clarification question (saved locally; no worker starts)'}
                                 </label>
                                 <textarea
                                     id={`k2-guidance-${decision.id}`}

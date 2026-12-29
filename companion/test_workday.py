@@ -52,6 +52,38 @@ class WorkdayTest(unittest.TestCase):
         self.assertEqual(self.workday.decisions()["attention_count"], 0)
         self.assertEqual(self.workday.next_issue(queue, True)["issue_url"], url)
 
+    def test_overdue_worker_draft_is_revision_bound_and_skips_shared_guidance(self):
+        for number, shared in enumerate((False, True), 1):
+            issue = {"url": f"https://github.com/Expensify/App/issues/{number}", "title": "Review selector",
+                     "state": "Ready for triage", "column": "Daily", "body": "Verify the selector",
+                     "overdue": True, "updatedAt": "2026-12-29T10:00:00Z"}
+            if shared:
+                note = self.workday.add_issue_note(issue["url"], "Private working context")["note"]
+                self.workday.share_issue_note(issue["url"], note["id"], True)
+            with mock.patch("workday.threading.Thread.start"):
+                run = self.workday.start([issue], all_issue_types=True)["run"]
+            message = {"headline": "Selector ready for QA", "status_draft": "Verify the selected vendor."}
+            event = {"type": "item.completed", "item": {"type": "agent_message", "text": json.dumps(message)}}
+            fake = self.root / "fake-draft-worker"
+            fake.write_text(f"#!{sys.executable}\nimport sys\nsys.stdin.read()\nprint({json.dumps(event)!r})\n")
+            fake.chmod(0o755)
+            self.workday._run(run["id"], issue, str(fake), self.root, "test-model")
+            context = self.workday.overdue_context([issue])["context"][issue["url"]]["run"]
+            self.assertEqual(context["draft"], None if shared else message["status_draft"])
+            self.assertEqual(context["revision"], None if shared else issue["updatedAt"])
+
+    def test_overdue_context_excludes_personal_issues_and_private_notes(self):
+        url = "https://github.com/Expensify/App/issues/123"
+        self.workday.manual_fistbumps = True
+        self.workday.add_issue_note(url, "private note")
+        self.workday.handoff(url, owner="@Owner", reason="Waiting on feedback")
+        self.assertEqual(self.workday.overdue_context([{"url": url, "title": "FistBump: scheduling"}])["context"][url],
+                         {"manual_only": True})
+        context = self.workday.overdue_context([{"url": url, "title": "Waiting on feedback"}])
+        self.assertEqual(context["context"][url]["handoff"]["owner"], "@Owner")
+        self.assertNotIn("private note", json.dumps(context))
+        self.assertIsNone(self.workday.status()["run"])
+
     def test_routed_followup_uses_fresh_evidence_once(self):
         issue = {"url": "https://github.com/Expensify/App/issues/123", "title": "Mileage pilot",
                  "body": "Mileage fix", "state": "Ready for triage", "column": "Daily", "comments": []}

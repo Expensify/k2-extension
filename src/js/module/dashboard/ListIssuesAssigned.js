@@ -20,6 +20,7 @@ import * as WorkdayPreview from '../../lib/workdayPreview';
 import workdayAutoDispatch from '../../lib/workdayAutoDispatch';
 import readWorkdayPriorities from '../../lib/workdayPriorities';
 import WorkdayCoverage, {Handoff, WorkdayRunLimit} from '../../component/workday/WorkdayCoverage';
+import WorkdayOverdue from '../../component/workday/WorkdayOverdue';
 import WorkdayHistory from '../../component/workday/WorkdayHistory';
 import WorkdayNeedsYou from '../../component/workday/WorkdayNeedsYou';
 import WorkdayResult from '../../component/workday/WorkdayResult';
@@ -481,6 +482,7 @@ class ListIssuesAssigned extends React.Component {
                     url: row.issue.url,
                     title: row.issue.title,
                     body: row.issue.body,
+                    overdue: _.some(row.issue.labels, label => label.name === 'Overdue'),
                     updatedAt: row.issue.updatedAt,
                     column: row.column,
                     state: row.state,
@@ -1072,6 +1074,7 @@ class ListIssuesAssigned extends React.Component {
                         >
                             {`${this.state.showWorkdayNeedsYou ? 'Hide requests' : 'Needs you'} (${this.state.needsYouCount === null ? '?' : this.state.needsYouCount})`}
                         </button>
+                        <WorkdayOverdue />
                         {this.state.showWorkdayPreview && (
                             <div className="k2-workday-preview-content">
                                 <div className="k2-workday-budget">

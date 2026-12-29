@@ -46,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 38
+VERSION = 39
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -605,12 +605,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed():
             return self.reply(403, {"error": "forbidden"})
-        if self.path in ("/api/workday/coverage", "/api/workday/handoff"):
+        if self.path in ("/api/workday/coverage", "/api/workday/handoff", "/api/workday/overdue-context"):
             try:
                 size = int(self.headers.get("Content-Length", 0))
                 if not 0 < size <= 2000000:
                     raise ValueError("Invalid request size")
                 body = json.loads(self.rfile.read(size))
+                if self.path.endswith("/overdue-context"):
+                    return self.reply(200, get_workday().overdue_context(body["issues"]))
                 if self.path.endswith("/coverage"):
                     return self.reply(200, get_workday().coverage(body["queue"]))
                 return self.reply(200, get_workday().handoff(body["issue_url"], body.get("owner", ""),

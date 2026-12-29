@@ -2957,3 +2957,19 @@ body:not(.k2-page-active) .k2-dashboard-host {
 .panel-item > .k2-add-to-plan {
     float: right;
 }
+
+.k2dashboard .k2-workday-overdue {
+    margin-top: 10px;
+    article {
+        margin: 12px 0;
+        border-top: 1px solid var(--borderColor-muted, #d0d7de);
+        padding: 12px 0;
+    }
+    textarea {
+        display: block;
+        margin: 4px 0 8px;
+        width: min(100%, 720px);
+        min-height: 72px;
+        font-weight: normal;
+    }
+}
