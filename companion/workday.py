@@ -187,7 +187,13 @@ def evidence_route(question, action, title=""):
     if email_migration and "low-priority" in text and "migration" in text and "activated" in text:
         return {"owner": "agent", "idle": True, "reason": "At idle capacity, compare the legacy notifications with a migrated example and prepare a scoped implementation and QA handoff. Leave publication and assignment to the owner."}
     if title.lower().startswith("[bug]") and "assigned out" in text and "integration test" in text:
-        return {"owner": "agent", "reason": "Inspect the reported behavior and existing tests. Identify the smallest fix and regression case before recommending an assignment. Do not assign anyone."}
+        return {"owner": "agent", "reason": (
+            "Keep the current board priority. Check the current source and tests, including the reported edge case. "
+            "When the evidence supports a regression test or fix, propose the specific change as an agent-owned "
+            "next step starting with Add a test or Fix; leave question empty. Preparing that recommendation "
+            "requires no assignment or scheduling decision. If a technical decision is genuinely missing, name "
+            "the exact alternatives. Do not edit code or assign anyone."
+        )}
     if re.search(r"\b(assigned out|assign|activated|deferred)\b", text):
         return {"owner": "user", "reason": "Changing ownership or activating deferred work needs your decision."}
     if re.search(r"\b(stopped|persisted|recurred) after (?:pr|the fix|the merge)\b", text):
