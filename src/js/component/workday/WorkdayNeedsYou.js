@@ -27,6 +27,8 @@ class WorkdayNeedsYou extends React.Component {
             reviews: [],
             examples: [],
             attentionCount: null,
+            activeDecision: null,
+            followupMessage: null,
             refreshing: false,
             refreshStatus: null,
             guidance: {},
@@ -186,7 +188,7 @@ class WorkdayNeedsYou extends React.Component {
         );
     }
 
-    respond(decision, choice) {
+    respond(decision, choice, continueNow = false) {
         const guidance =
             choice === 'dismiss'
                 ? this.state.dismissReasons[decision.id] || ''
@@ -211,7 +213,7 @@ class WorkdayNeedsYou extends React.Component {
         )
             ? this.props.getIssueSnapshot(decision.issue_url)
             : Promise.resolve(null);
-        snapshot
+        return snapshot
             .then(issue =>
                 Todo.workdayRequest('decision-respond', {
                     id: decision.id,
@@ -223,18 +225,40 @@ class WorkdayNeedsYou extends React.Component {
                     issue,
                 }),
             )
-            .then(response => {
+            .then(async response => {
                 if (!response.success) {
                     throw new Error(response.error);
                 }
-                this.loadDecisions();
+                if (
+                    continueNow &&
+                    response.decision &&
+                    response.decision.status === 'ready' &&
+                    _.get(response.decision, ['routing', 'owner']) === 'agent' &&
+                    decision.source === 'worker'
+                ) {
+                    await this.runEvidenceCheck(response.decision, true);
+                    return;
+                }
+                if (continueNow) {
+                    this.setState({
+                        activeDecision: decision.id,
+                        followupMessage:
+                            _.get(response.decision, 'check_result') ||
+                            'Review the updated request before continuing.',
+                    });
+                }
+                await this.loadDecisions();
             })
             .catch(error => this.setState({error: error.message}))
             .finally(() => this.setState({busy: false}));
     }
 
-    async runEvidenceCheck(decision) {
+    async runEvidenceCheck(decision, guidanceSaved = false) {
         this.setState({busy: true, error: null});
+        this.setState({
+            activeDecision: decision.id,
+            followupMessage: 'Checking the current board and comments…',
+        });
         try {
             const issue = await this.props.getIssueSnapshot(decision.issue_url);
             if (!issue || issue.state !== 'Ready for triage') {
@@ -250,10 +274,13 @@ class WorkdayNeedsYou extends React.Component {
             if (!response.success) {
                 throw new Error(response.error);
             }
-            this.loadDecisions();
+            this.setState({followupMessage: 'Read-only follow-up started.'});
         } catch (error) {
-            this.setState({error: error.message});
+            this.setState({
+                followupMessage: (guidanceSaved ? 'Guidance saved. ' : '') + error.message,
+            });
         } finally {
+            await this.loadDecisions();
             this.setState({busy: false});
         }
     }
@@ -281,6 +308,9 @@ class WorkdayNeedsYou extends React.Component {
                         {decision.source === 'worker' ? 'Worker request' : 'Test request'}
                     </span>
                 </div>
+                {decision.id === this.state.activeDecision && (
+                    <p role="status">{this.state.followupMessage}</p>
+                )}
                 {this.props.renderHandoff(decision.issue_url)}
                 <p>
                     <strong>Question:</strong> {decision.question}
@@ -325,16 +355,17 @@ class WorkdayNeedsYou extends React.Component {
                             }
                         </strong>
                         <p>{decision.routing.reason}</p>
-                        {decision.routing.owner === 'agent' && (
-                            <button
-                                type="button"
-                                className="btn btn-sm"
-                                disabled={this.state.busy}
-                                onClick={() => this.runEvidenceCheck(decision)}
-                            >
-                                Run one read-only follow-up
-                            </button>
-                        )}
+                        {decision.routing.owner === 'agent' &&
+                            !(pending && actor === 'agent' && decision.source === 'worker') && (
+                                <button
+                                    type="button"
+                                    className="btn btn-sm"
+                                    disabled={this.state.busy}
+                                    onClick={() => this.runEvidenceCheck(decision)}
+                                >
+                                    Run one read-only follow-up
+                                </button>
+                            )}
                     </div>
                 )}
                 {decision.closure && (
@@ -422,7 +453,7 @@ class WorkdayNeedsYou extends React.Component {
                             <div>
                                 <label htmlFor={`k2-guidance-${decision.id}`}>
                                     {actor === 'agent'
-                                        ? 'Revised guidance (required to send a revision)'
+                                        ? 'Guidance for the read-only follow-up (optional)'
                                         : 'Clarification question (saved locally; no worker starts)'}
                                 </label>
                                 <textarea
@@ -450,7 +481,25 @@ class WorkdayNeedsYou extends React.Component {
                             </div>
                         )}
                         <div>
-                            {actor === 'agent' && (
+                            {actor === 'agent' && decision.source === 'worker' && (
+                                <button
+                                    type="button"
+                                    className="btn btn-sm"
+                                    disabled={this.state.busy}
+                                    onClick={() =>
+                                        this.respond(
+                                            decision,
+                                            (this.state.guidance[decision.id] || '').trim()
+                                                ? 'revise'
+                                                : 'approve_agent',
+                                            true,
+                                        )
+                                    }
+                                >
+                                    Continue with read-only follow-up
+                                </button>
+                            )}
+                            {actor === 'agent' && decision.source !== 'worker' && (
                                 <>
                                     <button
                                         type="button"
@@ -546,8 +595,9 @@ class WorkdayNeedsYou extends React.Component {
     }
 
     render() {
+        const focused = _.find(this.state.decisions, d => d.id === this.state.activeDecision);
         const [needsAnswer, other] = _.partition(
-            this.state.decisions,
+            _.filter(this.state.decisions, d => d !== focused),
             decision =>
                 ['pending', 'stale', 'waiting_user'].includes(decision.status) &&
                 (!decision.routing || decision.routing.owner === 'user'),
@@ -617,6 +667,7 @@ class WorkdayNeedsYou extends React.Component {
                         {this.props.renderHandoff(row.url)}
                     </section>
                 ))}
+                {focused && <ul>{this.renderDecision(focused)}</ul>}
                 <ul>{_.map(needsAnswer, decision => this.renderDecision(decision))}</ul>
                 {!!scheduled.length && (
                     <details>

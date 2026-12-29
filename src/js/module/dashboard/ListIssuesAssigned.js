@@ -20,6 +20,7 @@ import * as WorkdayPreview from '../../lib/workdayPreview';
 import workdayAutoDispatch from '../../lib/workdayAutoDispatch';
 import readWorkdayPriorities from '../../lib/workdayPriorities';
 import WorkdayCoverage, {Handoff, WorkdayRunLimit} from '../../component/workday/WorkdayCoverage';
+import WorkdayPullRequests from '../../component/workday/WorkdayPullRequests';
 import WorkdayOverdue from '../../component/workday/WorkdayOverdue';
 import WorkdayHistory from '../../component/workday/WorkdayHistory';
 import WorkdayNeedsYou from '../../component/workday/WorkdayNeedsYou';
@@ -81,6 +82,7 @@ const defaultProps = {
 class ListIssuesAssigned extends React.Component {
     constructor(props) {
         super(props);
+        this.prPanel = React.createRef();
         this.state = {
             shouldHideHeldIssues: props.checkboxes.shouldHideOnHold,
             shouldHideUnderReviewIssues: props.checkboxes.shouldHideUnderReview,
@@ -477,6 +479,9 @@ class ListIssuesAssigned extends React.Component {
                     throw new Error('Could not refresh assigned issues. No worker started.');
                 }
                 const rows = this.buildWorkdayRows(issues, savedPriorities);
+                if (!automaticAfterRunID && this.prPanel.current) {
+                    this.prPanel.current.refresh(_.values(issues));
+                }
                 await this.refreshCoverage(this.coverageRows(rows));
                 const dashboardLogin = API.getCurrentUser();
                 const queue = _.map(rows, row => ({
@@ -1078,6 +1083,10 @@ class ListIssuesAssigned extends React.Component {
                             {`${this.state.showWorkdayNeedsYou ? 'Hide requests' : 'Needs you'} (${this.state.needsYouCount === null ? '?' : this.state.needsYouCount})`}
                         </button>
                         <WorkdayOverdue />
+                        <WorkdayPullRequests
+                            ref={this.prPanel}
+                            getBoard={() => Issues.getAllAssigned(true)}
+                        />
                         {this.state.showWorkdayPreview && (
                             <div className="k2-workday-preview-content">
                                 <div className="k2-workday-budget">

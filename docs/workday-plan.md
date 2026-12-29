@@ -207,3 +207,11 @@ For premium escalation, show what the default model already tried, the precise u
 **Personal scheduling rule (v37).** Alex handles FistBump issues personally. His local companion marks them **Handled by you**, skips initial triage and follow-ups, and retires existing scheduling requests while retaining run history. The local preference survives upgrades. Other installations can enable it with \`install --manual-fistbumps\`.
 
 **Next check:** in board coverage, filter for **Handled by you**. The FistBump issue should appear there and its previous scheduling request should be absent from **Needs you**.
+
+### Continue from the request card and scan open PRs
+
+A real worker request with **Agent works next** accepts optional guidance and starts one guarded read-only follow-up from the same card. The card shows the outcome of the start attempt. If a worker is busy or Workday is paused, the saved decision stays in the companion and is eligible on a subsequent Workday pass. Clarification and personal ownership keep their existing behavior.
+
+**PR readiness** runs an initial GitHub metadata scan on manual Workday start and can be opened or refreshed independently. The inventory covers authored open Expensify PRs and linked or cross-referenced open PRs on assigned issues. Formal closing links and explicit fixed-issue URLs can support a closure reconciliation. A simple cross-reference only establishes a relationship. Requested reviewers, team roles, draft and hold status, CI, comments, checklists and current-head reviews supply routing evidence. Missing team visibility and inaccessible board links are reported.
+
+Next pilot: compare one App and one Web or Auth row against the live PRs. Then queue read-only diff and test-coverage reviews for actionable PRs, keyed by PR and head SHA. Reuse completed contributor testing, confirm the tester and tested revision, and request local-first visual QA for missing App evidence. Review quality, relevance of automated tests, reproducibility of test steps and sufficiency of screenshots need that deeper pass. Record the result on the same PR before proposing an internal reviewer, an update, or a contextual closure for user approval.

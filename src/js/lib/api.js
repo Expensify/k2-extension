@@ -1,3 +1,4 @@
+import * as WorkdayPullRequests from './workdayPullRequests';
 import $ from 'jquery';
 import _ from 'underscore';
 import {Octokit} from 'octokit';
@@ -587,6 +588,151 @@ function getIssuesAndPullRequests(urls, closureEvidence = false) {
         );
 }
 
+async function getWorkdayPRInventory(board) {
+    const login = getCurrentUser();
+    if (!/^[\w-]+$/.test(login)) {
+        throw new Error('Could not identify the dashboard user.');
+    }
+    const authored = await getFullResultsUsingPagination(`query($cursor: String) {
+        search(query:"org:Expensify is:pr is:open author:${login}",type:ISSUE,first:100,after:$cursor){
+            pageInfo {hasNextPage endCursor} nodes {... on PullRequest {id}}
+        }}`);
+    const ids = new Set(_.map(authored, p => p.id));
+    const related = new Map();
+    const warnings = [];
+    const records = _.filter(board, i => i.id && !/^\s*\[?fistbump\b/i.test(i.title));
+    const recordPR = (url, pr) => {
+        if (!pr || pr.state !== 'OPEN') {
+            return;
+        }
+        ids.add(pr.id);
+        if (!related.has(pr.id)) {
+            related.set(pr.id, new Set());
+        }
+        related.get(pr.id).add(url);
+    };
+    const connections = {
+        closing:
+            'closedByPullRequestsReferences(first:50,after:$cursor){pageInfo{hasNextPage endCursor} nodes{id state}}',
+        mentions:
+            'timelineItems(first:50,after:$cursor,itemTypes:[CROSS_REFERENCED_EVENT]){pageInfo{hasNextPage endCursor} nodes{... on CrossReferencedEvent{source{... on PullRequest{id state}}}}}',
+    };
+    const collect = (url, key, page) =>
+        _.each(page.nodes, node => recordPR(url, key === 'closing' ? node : node.source));
+    const nextPages = [];
+    for (const group of _.chunk(records, 20)) {
+        // Limit concurrent GitHub queries across large boards.
+        // eslint-disable-next-line no-await-in-loop
+        const data = await getOctokit().graphql(
+            `query($ids:[ID!]!, $cursor:String) { nodes(ids:$ids) {... on Issue {
+            id url closing:${connections.closing} mentions:${connections.mentions}
+        }}}`,
+            {ids: _.pluck(group, 'id'), cursor: null},
+        );
+        _.each(data.nodes, issue => {
+            if (!issue) {
+                warnings.push('An assigned issue was inaccessible.');
+                return;
+            }
+            _.each(connections, (fields, key) => {
+                const page = issue[key];
+                collect(issue.url, key, page);
+                if (page.pageInfo.hasNextPage) {
+                    nextPages.push({issue, fields, key, info: page.pageInfo});
+                }
+            });
+        });
+    }
+    for (const {issue, fields, key, info} of nextPages) {
+        let pageInfo = info;
+        const seen = new Set();
+        while (pageInfo.hasNextPage) {
+            const cursor = pageInfo.endCursor;
+            if (!cursor || seen.has(cursor)) {
+                throw new Error('GitHub returned an invalid issue-link cursor.');
+            }
+            seen.add(cursor);
+            // eslint-disable-next-line no-await-in-loop
+            const {node} = await getOctokit().graphql(
+                `query($id:ID!,$cursor:String){node(id:$id){... on Issue{page:${fields}}}}`,
+                {id: issue.id, cursor},
+            );
+            if (!node) {
+                warnings.push(`Some links were inaccessible for ${issue.url}`);
+                break;
+            }
+            collect(issue.url, key, node.page);
+            pageInfo = node.page.pageInfo;
+        }
+    }
+    const pulls = [];
+    for (const group of _.chunk([...ids], 10)) {
+        // Limit concurrent GitHub queries across large boards.
+        // eslint-disable-next-line no-await-in-loop
+        const data = await getOctokit().graphql(
+            `query($ids:[ID!]!) {nodes(ids:$ids){... on PullRequest {
+            id title url number state body headRefOid repository{name nameWithOwner} mergeable isDraft reviewDecision
+            assignees(first:50){nodes{login}} labels(first:100){nodes{name}}
+            closingIssuesReferences(first:50){nodes{url state} pageInfo{hasNextPage}}
+            reviewRequests(first:50){pageInfo{hasNextPage} nodes{requestedReviewer{... on User{login} ... on Team{slug}}}}
+            reviewThreads(first:60){pageInfo{hasNextPage} nodes{isResolved}}
+            latestReviews(first:40){nodes{state body url commit{oid} author{login}}}
+            comments(last:25){nodes{body url author{login}}}
+            commits(last:1){nodes{commit{statusCheckRollup{state}}}}
+        }}}`,
+            {ids: group},
+        );
+        pulls.push(..._.filter(data.nodes, pr => pr && pr.state === 'OPEN'));
+    }
+    const templateLinks = _.uniq(pulls.flatMap(pr => WorkdayPullRequests.fixedIssues(pr.body)));
+    const issues = new Map();
+    for (const urls of _.chunk(templateLinks, 30)) {
+        const fields = _.map(
+            urls,
+            (url, index) =>
+                `r${index}: resource(url:${JSON.stringify(url)}){... on Issue{url state}}`,
+        );
+        let result;
+        try {
+            // eslint-disable-next-line no-await-in-loop
+            result = await getOctokit().graphql(`query { ${fields.join('\n')} }`);
+        } catch (error) {
+            if (!error.data) {
+                throw error;
+            }
+            result = error.data;
+        }
+        _.values(result).forEach(issue => {
+            if (!issue || !issue.url) {
+                return;
+            }
+            issues.set(issue.url.toLowerCase(), issue);
+        });
+    }
+    const roles = {engineering: new Set(), contributors: new Set()};
+    await Promise.all(
+        _.map(['engineering', 'contributor-plus', 'backend-contributors'], async slug => {
+            try {
+                const members = await getOctokit().paginate(
+                    'GET /orgs/{org}/teams/{team_slug}/members',
+                    {org: 'Expensify', team_slug: slug, per_page: 100},
+                );
+                const set = slug === 'engineering' ? roles.engineering : roles.contributors;
+                members.forEach(m => set.add(m.login.toLowerCase()));
+            } catch {
+                warnings.push(`Could not verify membership of the ${slug} team.`);
+            }
+        }),
+    );
+    return {
+        rows: _.map(pulls, pr => ({
+            ...WorkdayPullRequests.assessPull(pr, issues, roles),
+            related: [...(related.get(pr.id) || [])],
+        })),
+        warnings,
+    };
+}
+
 async function getOverdueIssues(login) {
     if (!/^[a-z0-9-]+$/i.test(login)) {
         throw new Error('Could not identify the GitHub assignee.');
@@ -1100,6 +1246,7 @@ export {
     getOverdueEvidence,
     getCurrentIssueDescription,
     getCurrentIssuePullRequests,
+    getWorkdayPRInventory,
     setCurrentIssueBody,
     getPreviousInstancesOfIssue,
     triggerWorkflow,
