@@ -1,6 +1,7 @@
 import React from 'react';
 import PropTypes from 'prop-types';
 import _ from 'underscore';
+import WorkdayPREvidence from './WorkdayPREvidence';
 import * as API from '../../lib/api';
 
 class WorkdayPullRequests extends React.Component {
@@ -91,22 +92,24 @@ class WorkdayPullRequests extends React.Component {
                                         <a href={pr.url} target="_blank" rel="noreferrer">
                                             Open pull request
                                         </a>
-                                        <p>
-                                            Requested reviewers:{' '}
-                                            {requested
-                                                ? requested.join(', ') || 'None'
-                                                : 'Unavailable'}
-                                        </p>
-                                        {_.map(actions, a => (
-                                            <p key={a.action}>
-                                                <strong>{a.action}</strong> · {a.reason}
-                                            </p>
-                                        ))}
-                                        {qaRecord && (
+                                        <WorkdayPREvidence key={`${pr.id}-${checked}`} pr={pr}>
                                             <p>
-                                                <a href={qaRecord}>Contributor checklist</a>
+                                                Requested reviewers:{' '}
+                                                {requested
+                                                    ? requested.join(', ') || 'None'
+                                                    : 'Unavailable'}
                                             </p>
-                                        )}
+                                            {_.map(actions, a => (
+                                                <p key={a.action}>
+                                                    <strong>{a.action}</strong> · {a.reason}
+                                                </p>
+                                            ))}
+                                            {qaRecord && (
+                                                <p>
+                                                    <a href={qaRecord}>Contributor checklist</a>
+                                                </p>
+                                            )}
+                                        </WorkdayPREvidence>
                                         {_.map(linked, i => (
                                             <p key={i.url}>
                                                 Fixed issue · <a href={i.url}>{i.url}</a> ·{' '}

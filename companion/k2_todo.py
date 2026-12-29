@@ -46,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 42
+VERSION = 43
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -548,6 +548,96 @@ def opencode_event(data):
         handle_state(session, data["state"])
 
 
+def _pr_read_query(query, variables):
+    """Only fixed read-only queries defined below are sent to github.com."""
+    gh = shutil.which("gh") or shutil.which("gh", path="/opt/homebrew/bin:/usr/local/bin")
+    if not gh:
+        raise ValueError("The local companion could not find GitHub CLI.")
+    try:
+        result = subprocess.run(
+            [gh, "api", "--hostname", "github.com", "graphql", "--input", "-"],
+            input=json.dumps({"query": query, "variables": variables}), capture_output=True,
+            text=True, timeout=25, env={**os.environ, "GH_PROMPT_DISABLED": "1"},
+        )
+        payload = json.loads(result.stdout)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        raise ValueError("Local GitHub evidence was unavailable. Check gh authentication and connectivity.")
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):
+        raise ValueError("Local GitHub could not read this evidence. Check repository access and try again.")
+    return payload["data"], payload.get("errors", [])
+
+
+def read_pr_evidence(url):
+    match = re.fullmatch(r"https://github\.com/Expensify/([A-Za-z0-9][\w.-]{0,99})/pull/([1-9]\d{0,8})", url or "", re.ASCII)
+    if not match:
+        raise ValueError("Choose an Expensify pull request from the inventory.")
+    data, errors = _pr_read_query("""query($repo: String!, $number: Int!) {
+      repository(owner:"Expensify", name:$repo) { pullRequest(number:$number) {
+        url state isDraft headRefOid mergeable reviewDecision
+        reviewRequests(first:50) {pageInfo{hasNextPage} nodes{requestedReviewer{... on User{login} ... on Team{slug}}}}
+        reviewThreads(first:100) {pageInfo{hasNextPage} nodes{isResolved}}
+        commits(last:1) {nodes{commit{oid statusCheckRollup{state contexts(first:75) {
+          pageInfo{hasNextPage} nodes{
+            ... on CheckRun{name status conclusion}
+            ... on StatusContext{context state}
+          }
+        }}}}}
+      }}
+    }""", {"repo": match[1], "number": int(match[2])})
+    pr = (data.get("repository") or {}).get("pullRequest")
+    if not pr or not pr.get("headRefOid") or pr["url"].lower() != url.lower():
+        raise ValueError("The pull request is unavailable to local GitHub.")
+    def denied(field):
+        return any(not e.get("path") or field in e["path"] for e in errors)
+    requests = pr.get("reviewRequests") if not denied("reviewRequests") else None
+    people = []
+    if requests:
+        for row in requests["nodes"]:
+            reviewer = row.get("requestedReviewer") or {}
+            if reviewer.get("login"):
+                people.append({"name": reviewer["login"], "role": "unverified"})
+            elif reviewer.get("slug"):
+                people.append({"name": reviewer["slug"], "role": "team"})
+            else:
+                people.append({"name": "Unidentified reviewer", "role": "unverified"})
+    # Look up only the requested individuals. A failed team lookup leaves the role unknown.
+    individuals = [p for p in people if p["role"] == "unverified" and p["name"] != "Unidentified reviewer"][:10]
+    if individuals:
+        declarations = ", ".join(f"$u{i}: String!" for i in range(len(individuals)))
+        fields = " ".join(f"u{i}:members(first:10,query:$u{i}){{nodes{{login}}}}" for i in range(len(individuals)))
+        teams = {"internal": "engineering", "contributor": "contributor-plus", "backend": "backend-contributors"}
+        selections = " ".join(f'{key}:team(slug:"{slug}"){{{fields}}}' for key, slug in teams.items())
+        try:
+            memberships, _ = _pr_read_query(f'query({declarations}){{organization(login:"Expensify"){{{selections}}}}}',
+                                            {f"u{i}": p["name"] for i, p in enumerate(individuals)})
+        except ValueError:
+            memberships = {}
+        for i, person in enumerate(individuals):
+            for role, team in (memberships.get("organization") or {}).items():
+                members = ((team or {}).get(f"u{i}") or {}).get("nodes") or []
+                if any(m["login"].lower() == person["name"].lower() for m in members):
+                    person["role"] = teams[role]
+                    break
+    threads = pr.get("reviewThreads") if not denied("reviewThreads") else None
+    commits = ((pr.get("commits") or {}).get("nodes") or [])
+    commit = commits[0]["commit"] if commits else {}
+    known_ci = commit.get("oid") == pr["headRefOid"] and not denied("commits")
+    rollup = (commit.get("statusCheckRollup") or {}) if known_ci else {}
+    contexts = rollup.get("contexts") or {}
+    checks = []
+    for check in contexts.get("nodes", []):
+        if check and ("name" in check or "context" in check):
+            checks.append({"name": check.get("name") or check.get("context"),
+                           "state": check.get("conclusion") or check.get("status") or check.get("state")})
+    return {"url": pr["url"], "head": pr["headRefOid"], "checked_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "state": pr["state"], "draft": pr["isDraft"], "mergeable": pr.get("mergeable"), "review": pr.get("reviewDecision"),
+            "reviewers": people if requests else None, "more_reviewers": bool(requests and requests["pageInfo"]["hasNextPage"]),
+            "unresolved": sum(not t["isResolved"] for t in threads["nodes"]) if threads else None,
+            "more_threads": bool(threads and threads["pageInfo"]["hasNextPage"]),
+            "ci": rollup.get("state") or ("NO_CHECKS" if known_ci else "UNAVAILABLE"),
+            "checks": checks, "more_checks": bool((contexts.get("pageInfo") or {}).get("hasNextPage"))}
+
+
 class Handler(BaseHTTPRequestHandler):
     def allowed(self):
         # Rejects DNS-rebinding requests from sites that resolve to 127.0.0.1. Web pages can't send the custom
@@ -605,6 +695,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed():
             return self.reply(403, {"error": "forbidden"})
+        if self.path == "/api/workday/pr-evidence":
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if not 0 < length <= 512:
+                    raise ValueError("Invalid PR evidence request size.")
+                body = json.loads(self.rfile.read(length))
+                if not isinstance(body, dict) or not isinstance(body.get("url"), str):
+                    raise ValueError("A PR URL is required.")
+                return self.reply(200, {"evidence": read_pr_evidence(body["url"])})
+            except (TypeError, ValueError) as error:
+                return self.reply(400, {"error": str(error)})
         if self.path in ("/api/workday/coverage", "/api/workday/handoff", "/api/workday/overdue-context"):
             try:
                 size = int(self.headers.get("Content-Length", 0))

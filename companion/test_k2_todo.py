@@ -360,6 +360,45 @@ class ReorderTest(CompanionTestCase):
         self.assertEqual(len(self.events()), 1)
 
 
+class PREvidenceTest(unittest.TestCase):
+    url = "https://github.com/Expensify/Web-Expensify/pull/48388"
+
+    def test_limits_target_before_calling_github(self):
+        with mock.patch.object(k2_todo, "_pr_read_query") as fetch:
+            for url in ("https://example.org/Expensify/App/pull/1", self.url + "?args=x", self.url.replace("Expensify/", "other/", 1)):
+                with self.assertRaises(ValueError):
+                    k2_todo.read_pr_evidence(url)
+            fetch.assert_not_called()
+
+    def test_distinguishes_absent_and_inaccessible_evidence(self):
+        pr = {"url": self.url, "headRefOid": "abc", "isDraft": True, "state": "OPEN",
+              "reviewRequests": {"nodes": [], "pageInfo": {"hasNextPage": False}},
+              "reviewThreads": {"nodes": [], "pageInfo": {"hasNextPage": False}},
+              "commits": {"nodes": [{"commit": {"oid": "abc", "statusCheckRollup": None}}]}}
+        data = {"repository": {"pullRequest": pr}}
+        with mock.patch.object(k2_todo, "_pr_read_query", return_value=(data, [])) as read:
+            evidence = k2_todo.read_pr_evidence(self.url)
+            self.assertEqual((evidence["ci"], evidence["reviewers"], evidence["unresolved"]), ("NO_CHECKS", [], 0))
+            read.assert_called_once()
+        errors = [{"path": ["repository", "pullRequest", field]} for field in ("commits", "reviewRequests", "reviewThreads")]
+        with mock.patch.object(k2_todo, "_pr_read_query", return_value=(data, errors)):
+            evidence = k2_todo.read_pr_evidence(self.url)
+            self.assertEqual((evidence["ci"], evidence["reviewers"], evidence["unresolved"]), ("UNAVAILABLE", None, None))
+        pr["commits"]["nodes"][0]["commit"]["oid"] = "old"
+        with mock.patch.object(k2_todo, "_pr_read_query", return_value=(data, [])):
+            self.assertEqual(k2_todo.read_pr_evidence(self.url)["ci"], "UNAVAILABLE")
+
+    def test_checks_named_reviewers_without_guessing_membership(self):
+        pr = {"url": self.url, "headRefOid": "abc", "state": "OPEN", "isDraft": False,
+              "reviewRequests": {"nodes": [{"requestedReviewer": {"login": name}} for name in ("alex", "other")],
+                                 "pageInfo": {"hasNextPage": False}}}
+        teams = {"organization": {"internal": {"u0": {"nodes": [{"login": "Alex"}]}}, "contributor": None}}
+        with mock.patch.object(k2_todo, "_pr_read_query", side_effect=[({"repository": {"pullRequest": pr}}, []), (teams, [])]) as fetch:
+            evidence = k2_todo.read_pr_evidence(self.url)
+            self.assertEqual([p["role"] for p in evidence["reviewers"]], ["engineering", "unverified"])
+            self.assertEqual(fetch.call_args.args[1], {"u0": "alex", "u1": "other"})
+
+
 class ServerTest(CompanionTestCase):
     def test_requires_the_k2_header_and_serves_events_and_the_list(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), k2_todo.Handler)
@@ -380,6 +419,12 @@ class ServerTest(CompanionTestCase):
         header = {"X-K2-Todo": "1"}
         self.assertEqual(call("/api/events?after=0")[0], 403)
         self.assertEqual(call("/api/events?after=0", headers={**header, "Host": "evil.example"})[0], 403)
+        self.assertEqual(call("/api/workday/pr-evidence", {"url": PREvidenceTest.url})[0], 403)
+        self.assertEqual(call("/api/workday/pr-evidence", {"url": "invalid"}, header)[0], 400)
+        with mock.patch.object(k2_todo, "read_pr_evidence", return_value={"head": "abc"}) as lookup:
+            self.assertEqual(call("/api/workday/pr-evidence", {"url": PREvidenceTest.url}, header),
+                             (200, {"evidence": {"head": "abc"}}))
+            lookup.assert_called_once_with(PREvidenceTest.url)
         status, body = call("/api/events?after=0", headers=header)
         self.assertEqual((status, body["latest"], len(body["events"]), body["version"]), (200, 1, 1, k2_todo.VERSION))
         self.assertEqual(call("/api/events?after=1", headers=header)[1]["events"], [])

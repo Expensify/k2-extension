@@ -386,6 +386,7 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
             const paths = {
                 status: '/api/workday/status',
                 coverage: '/api/workday/coverage',
+                'pr-evidence': '/api/workday/pr-evidence',
                 'coverage-save': '/api/workday/coverage',
                 handoff: '/api/workday/handoff',
                 budget: '/api/workday/budget',
@@ -439,6 +440,7 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     'decision-demo',
                     'decision-respond',
                     'overdue-context',
+                    'pr-evidence',
                     'coverage-save',
                     'handoff',
                     'note-add',
