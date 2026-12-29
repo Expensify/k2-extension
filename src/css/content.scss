@@ -87,9 +87,13 @@ $color-dark-yellow: #daa520;
 .k2dashboard .k2-back-to-top {
     background: var(--bgColor-default, #ffffff);
     bottom: 24px;
+    border-radius: 50%;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-    gap: 6px;
+    height: 36px;
+    justify-content: center;
+    padding: 0;
     position: fixed;
+    width: 36px;
     right: 24px;
     z-index: 30;
 }
