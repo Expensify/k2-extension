@@ -10,6 +10,15 @@
 - [ ] **Pilot editable drafts.** Present one short proposed comment per issue and mark issues already updated today. Example acceptance cases include new evidence, an unchanged blocker, a stale reminder and a parked issue. Keep private notes and customer details out of drafts. Review actual drafts locally before enabling GitHub writes.
 - [ ] **Post an approved update.** A separate per-issue **Post this comment** action submits the exact visible draft with Codex attribution on Alex's behalf. Recheck for newer comments before sending, deduplicate double clicks and retries, and show the GitHub permalink on success. Keep the drafting skill read-only. Starting Workday does not grant posting approval.
 
+## Closing issues with context
+
+Alex agreed to retire the Concierge Travel email migration in #544679. The removed notification, cleanup issue #618328 and merged Web-Expensify PR #56737 supply the rationale. Use this case for the first preview.
+
+- [ ] In Needs you, replace a generic closure question with the suggested GitHub close reason, an editable comment and its supporting links. Explain what the issue originally asked for, what changed and why that resolves its scope. Show any related tracker update as a separate action.
+- [ ] Start with **Copy closing comment** and **Open issue**. Let the owner close it in GitHub. On refresh, reconcile the local request with the actual issue state and retain the decision in history.
+- [ ] Add **Post comment and close** after the preview works. A per-issue click approves the exact visible text and reason. Recheck the issue before posting, include Codex attribution, and recover from a failed close without posting twice.
+- [ ] For a quiet BugBot alert, cite the alert signature, checked environment, last occurrence and exact search window. Verify the evidence source covers the whole window. Distinguish a verified fix from a decision to stop pursuing an intermittent alert. Include what would trigger reopening. Test a quiet week, a recurrence and a gap in log coverage.
+
 ## Needs you inbox review
 
 Replay open requests before dispatch. The inbox counts questions that need a person and handoffs due for review. An email migration can receive one additional read-only check in the named source repository when its first follow-up searched the wrong checkout. Queue low-priority email migration preparation behind other eligible work. Agents can inspect a bug and its regression test before asking about assignment. Revisit conditional cohort work on a later daily pass, preserving approval for the query itself. Keep product scope and closure with the owner.
