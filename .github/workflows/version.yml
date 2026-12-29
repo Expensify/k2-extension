@@ -12,6 +12,7 @@ jobs:
             - uses: useblacksmith/checkout@2d63ce5ba61677748c4e92f6eb578a8694226225 # v1.2.0
               with:
                   ref: main
+                  persist-credentials: false
 
             - name: Generate a GitHub App token
               id: generateAppToken
@@ -58,6 +59,9 @@ jobs:
                   # os-botify[bot] GitHub App ID can be found here: https://api.github.com/users/os-botify[bot]
                   git config --global user.name "os-botify[bot]"
                   git config --global user.email 140437396+os-botify[bot]@users.noreply.github.com
+
+                  # Use the App token for the push so the tag triggers the build workflow.
+                  gh auth setup-git --hostname github.com
 
                   # Fetch the commit that was made via the API
                   git fetch origin main
