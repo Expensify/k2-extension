@@ -16,6 +16,7 @@ const defaultProps = {
 const COMPANION_URL = 'https://raw.githubusercontent.com/Expensify/k2-extension/main/companion';
 const INSTALL_COMMAND = [
     `curl -fsSL ${COMPANION_URL}/k2_todo.py -o /tmp/k2_todo.py`,
+    `curl -fsSL ${COMPANION_URL}/workday.py -o /tmp/workday.py`,
     `curl -fsSL ${COMPANION_URL}/opencode-plugin.js -o /tmp/opencode-plugin.js`,
     'python3 /tmp/k2_todo.py install',
 ].join(' && ');

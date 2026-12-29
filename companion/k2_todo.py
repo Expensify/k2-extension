@@ -34,6 +34,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from workday import Workday
+
 STATE_DIR = Path(os.environ.get("K2_TODO_DIR", Path.home() / ".k2-todo"))
 PORT = int(os.environ.get("K2_TODO_PORT", "4767"))
 MAX_EVENTS = 1000
@@ -44,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 4
+VERSION = 42
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -57,6 +59,16 @@ MAX_SUBAGENT_HOURS = 3
 GITHUB = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+)/(pull|issues)/(\d+)[^\s<>\"')\]]*", re.I)
 HEADING = re.compile(r"#{1,6}\s")
 SLACK = re.compile(r"https://[\w.-]+\.slack\.com/archives/([A-Z0-9]+)/p(\d{16})[^\s<>\"')\]]*", re.I)
+WORKDAY = None
+WORKDAY_INIT_LOCK = threading.Lock()
+
+
+def get_workday():
+    global WORKDAY
+    with WORKDAY_INIT_LOCK:
+        if WORKDAY is None or WORKDAY.state_dir != STATE_DIR:
+            WORKDAY = Workday(STATE_DIR)
+        return WORKDAY
 
 
 def now_iso():
@@ -430,6 +442,12 @@ def handle_prompt(session, client, cwd, prompt, in_background=True, transcript=N
     update_session(session, id=session, seen=True, client=client, cwd=cwd,
                    firstPrompt=state.get("firstPrompt") or clean_prompt(prompt)[:200] or None,
                    **({"transcript": transcript} if transcript else {}))
+    if client == "codex" and os.environ.get("K2_WORKDAY_RUN") and url:
+        ensure_server()
+        link_chat(url, os.environ.get("K2_WORKDAY_TITLE") or None, session, client, cwd,
+                  "investigating BugBot issue", prompt_at)
+        set_state(session, "working", prompt_at)
+        return
     if not url and not linked and not tasks:
         return
 
@@ -550,6 +568,29 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.reply(403, {"error": "forbidden"})
         url = urlparse(self.path)
+        if url.path == "/api/workday/coverage":
+            return self.reply(200, get_workday().coverage())
+        if url.path == "/api/workday/status":
+            return self.reply(200, get_workday().status())
+        if url.path == "/api/workday/budget":
+            return self.reply(200, get_workday().budget())
+        if url.path == "/api/workday/daily-review":
+            return self.reply(200, get_workday().daily_review())
+        if url.path == "/api/workday/decisions":
+            return self.reply(200, get_workday().decisions())
+        if url.path == "/api/workday/qa/fixtures":
+            return self.reply(200, get_workday().qa_fixtures())
+        if url.path in ("/api/workday/history", "/api/workday/issue"):
+            query = parse_qs(url.query)
+            try:
+                offset = int((query.get("offset") or ["0"])[0])
+                if url.path == "/api/workday/history":
+                    result = get_workday().history((query.get("search") or [""])[0], offset)
+                else:
+                    result = get_workday().issue((query.get("url") or [""])[0], offset)
+                return self.reply(200, result)
+            except (TypeError, ValueError) as error:
+                return self.reply(400, {"error": str(error)})
         if url.path == "/api/chats":
             return self.reply(200, {"chats": recent_chats(), "version": VERSION})
         if url.path != "/api/events":
@@ -564,10 +605,145 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed():
             return self.reply(403, {"error": "forbidden"})
+        if self.path in ("/api/workday/coverage", "/api/workday/handoff", "/api/workday/overdue-context"):
+            try:
+                size = int(self.headers.get("Content-Length", 0))
+                if not 0 < size <= 2000000:
+                    raise ValueError("Invalid request size")
+                body = json.loads(self.rfile.read(size))
+                if self.path.endswith("/overdue-context"):
+                    return self.reply(200, get_workday().overdue_context(body["issues"]))
+                if self.path.endswith("/coverage"):
+                    return self.reply(200, get_workday().coverage(body["queue"]))
+                return self.reply(200, get_workday().handoff(body["issue_url"], body.get("owner", ""),
+                                  body.get("reason", ""), body.get("follow_up", ""), body.get("undo", False)))
+            except (KeyError, TypeError, ValueError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path == "/api/workday/notes":
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if length < 1 or length > 10000:
+                    raise ValueError("Invalid note request size")
+                body = json.loads(self.rfile.read(length))
+                return self.reply(200, get_workday().add_issue_note(body["issue_url"], body["body"]))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path == "/api/workday/notes/share":
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if length < 1 or length > 10000:
+                    raise ValueError("Invalid note sharing request size")
+                body = json.loads(self.rfile.read(length))
+                return self.reply(200, get_workday().share_issue_note(body["issue_url"], body["note_id"], body["shared"]))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
         if self.path == "/api/shutdown":
+            if WORKDAY is not None:
+                WORKDAY.shutdown()
             self.reply(200, {"ok": True})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return None
+        if self.path == "/api/workday/pause":
+            return self.reply(200, get_workday().pause())
+        if self.path == "/api/workday/pause-now":
+            try:
+                return self.reply(200, get_workday().pause_now())
+            except ValueError as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path == "/api/workday/dispatch/stop":
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                return self.reply(200, get_workday().stop_dispatch(body["dispatch_id"], body["expected_run_id"],
+                                                                 body.get("reason", "Stopped after a queue refresh error")))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path == "/api/workday/start":
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                return self.reply(200, get_workday().start(body["queue"], body.get("repository"), body.get("all_issue_types", False),
+                                                         body.get("requested_issue_url"), body.get("automatic_after_run_id"), body.get("dispatch", False), body.get("dispatch_scope", "four"), body.get("followup_id")))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path == "/api/workday/next":
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                return self.reply(200, get_workday().next_issue(body["queue"], body.get("all_issue_types", False), body.get("allow_empty", False)))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path == "/api/workday/continue-source":
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                return self.reply(200, get_workday().continue_source(body["run_id"], body["issue"]))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path == "/api/workday/recheck-comments":
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                return self.reply(200, get_workday().recheck_comments(body["run_id"], body["issue"]))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path == "/api/workday/verify-local":
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                return self.reply(200, get_workday().verify_local(body["run_id"], body["issue"]))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path == "/api/workday/qa/prepare":
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                return self.reply(200, get_workday().prepare_qa(body["run_id"], body["issue"]))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path == "/api/workday/code/prepare":
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                return self.reply(200, get_workday().prepare_code(body["run_id"], body["issue"]))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path == "/api/workday/code/start":
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                return self.reply(200, get_workday().start_code(body["run_id"], body["issue"]))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path == "/api/workday/qa/fixture":
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                return self.reply(200, get_workday().record_qa_fixture(body))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path == "/api/workday/spend-approval":
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                return self.reply(200, get_workday().approve_additional_spend(body["additional_usd"]))
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path in ("/api/workday/closure/save", "/api/workday/closure/sync"):
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if not 0 < length <= 120000:
+                    raise ValueError("Invalid closure request size")
+                body = json.loads(self.rfile.read(length))
+                if self.path.endswith("/save"):
+                    return self.reply(200, get_workday().save_closure_draft(body["id"], body["draft"], body.get("expected")))
+                return self.reply(200, get_workday().sync_closed_issues(body["issues"]))
+            except (KeyError, TypeError, ValueError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path in ("/api/workday/decision/demo", "/api/workday/decision/respond"):
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if length < 1 or length > 250000:
+                    raise ValueError("Invalid decision request size")
+                body = json.loads(self.rfile.read(length))
+                if self.path.endswith("/demo"):
+                    result = get_workday().create_demo_decision(body["run_id"], body["issue"])
+                else:
+                    result = get_workday().respond_to_decision(
+                        body["id"], body["choice"], body.get("guidance", ""), body.get("issue"), body.get("actor")
+                    )
+                return self.reply(200, result)
+            except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
         if self.path != "/api/list":
             return self.reply(404, {"error": "not found"})
         try:
@@ -633,14 +809,19 @@ def reorder(layout):
 
 
 OPENCODE_PLUGIN = Path(__file__).with_name("opencode-plugin.js")
+WORKDAY_MODULE = Path(__file__).with_name("workday.py")
 
 
-def install():
+def install(manual_fistbumps=False):
     """Copies this script to the state folder and registers it with Claude Code and OpenCode."""
     STATE_DIR.mkdir(parents=True, exist_ok=True)
+    if manual_fistbumps:
+        (STATE_DIR / "manual-fistbumps").touch(mode=0o600, exist_ok=True)
     script = STATE_DIR / "k2_todo.py"
     if Path(__file__).resolve() != script.resolve():
         shutil.copy(Path(__file__), script)
+    if WORKDAY_MODULE.resolve() != (STATE_DIR / "workday.py").resolve():
+        shutil.copy(WORKDAY_MODULE, STATE_DIR / "workday.py")
     claude_events = {
         "UserPromptSubmit": None, "Stop": None, "StopFailure": None, "SessionEnd": None, "Notification": None,
         "PreToolUse": "AskUserQuestion", "PostToolUse": "AskUserQuestion", "SubagentStart": None, "SubagentStop": None,
@@ -701,7 +882,8 @@ def restart_server():
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("install")
+    installer = commands.add_parser("install")
+    installer.add_argument("--manual-fistbumps", action="store_true", help="Keep FistBump scheduling out of Workday on this computer")
     add_parser = commands.add_parser("add")
     add_parser.add_argument("url")
     add_parser.add_argument("--title")
@@ -717,7 +899,7 @@ def main():
     args = parser.parse_args()
 
     if args.command == "install":
-        install()
+        install(manual_fistbumps=args.manual_fistbumps)
     elif args.command == "add":
         client = CLAUDE_CLIENTS.get(os.environ.get("CLAUDE_CODE_ENTRYPOINT", ""), "claude")
         ensure_server()

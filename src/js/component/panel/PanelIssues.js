@@ -243,6 +243,8 @@ PanelIssues.propTypes = propTypes;
 PanelIssues.defaultProps = defaultProps;
 PanelIssues.displayName = 'PanelIssues';
 
+export {getOrderedFilteredIssues};
+
 export default withOnyx({
     filters: {
         key: ONYXKEYS.ISSUES.FILTER,

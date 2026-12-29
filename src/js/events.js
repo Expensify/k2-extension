@@ -254,11 +254,12 @@ function callCompanion(path, body) {
         method: body ? 'POST' : 'GET',
         headers: {'X-K2-Todo': '1', 'Content-Type': 'application/json'},
         body: body ? JSON.stringify(body) : undefined,
-    }).then(response => {
+    }).then(async response => {
+        const result = await response.json();
         if (!response.ok) {
-            throw new Error(`Companion responded ${response.status}`);
+            throw new Error(result.error || `Companion responded ${response.status}`);
         }
-        return response.json();
+        return result;
     });
 }
 
@@ -368,6 +369,88 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
         callCompanion('/api/chats')
             .then(sendResponse)
             .catch(() => sendResponse(null));
+        return true;
+    }
+
+    if (request.action === 'workday-companion') {
+        hasPermission('companion').then(isAllowed => {
+            if (!isAllowed) {
+                sendResponse({
+                    success: false,
+                    needsPermission: true,
+                    error: 'K2 needs permission to connect to the local companion.',
+                });
+                return;
+            }
+            const data = request.data || {};
+            const paths = {
+                status: '/api/workday/status',
+                coverage: '/api/workday/coverage',
+                'coverage-save': '/api/workday/coverage',
+                handoff: '/api/workday/handoff',
+                budget: '/api/workday/budget',
+                'daily-review': '/api/workday/daily-review',
+                'approve-spend': '/api/workday/spend-approval',
+                start: '/api/workday/start',
+                next: '/api/workday/next',
+                'continue-source': '/api/workday/continue-source',
+                'recheck-comments': '/api/workday/recheck-comments',
+                'verify-local': '/api/workday/verify-local',
+                'qa-prepare': '/api/workday/qa/prepare',
+                'code-prepare': '/api/workday/code/prepare',
+                'code-start': '/api/workday/code/start',
+                'qa-fixtures': '/api/workday/qa/fixtures',
+                pause: '/api/workday/pause',
+                'pause-now': '/api/workday/pause-now',
+                'dispatch-stop': '/api/workday/dispatch/stop',
+                history: `/api/workday/history?search=${encodeURIComponent(data.search || '')}&offset=${encodeURIComponent(data.offset || 0)}`,
+                issue: `/api/workday/issue?url=${encodeURIComponent(data.url || '')}&offset=${encodeURIComponent(data.offset || 0)}`,
+                'note-add': '/api/workday/notes',
+                'note-share': '/api/workday/notes/share',
+                'overdue-context': '/api/workday/overdue-context',
+                decisions: '/api/workday/decisions',
+                'closure-save': '/api/workday/closure/save',
+                'closure-sync': '/api/workday/closure/sync',
+                'decision-demo': '/api/workday/decision/demo',
+                'decision-respond': '/api/workday/decision/respond',
+            };
+            const path = paths[request.command];
+            if (!path) {
+                sendResponse({success: false, error: 'Unknown Workday command'});
+                return;
+            }
+            let body;
+            if (['start', 'next'].includes(request.command)) {
+                body = _.isArray(data) ? {queue: data} : data;
+            } else if (
+                [
+                    'pause',
+                    'pause-now',
+                    'dispatch-stop',
+                    'approve-spend',
+                    'continue-source',
+                    'recheck-comments',
+                    'verify-local',
+                    'qa-prepare',
+                    'code-prepare',
+                    'code-start',
+                    'closure-save',
+                    'closure-sync',
+                    'decision-demo',
+                    'decision-respond',
+                    'overdue-context',
+                    'coverage-save',
+                    'handoff',
+                    'note-add',
+                    'note-share',
+                ].includes(request.command)
+            ) {
+                body = data;
+            }
+            callCompanion(path, body)
+                .then(result => sendResponse({success: true, ...result}))
+                .catch(error => sendResponse({success: false, error: error.message}));
+        });
         return true;
     }
 

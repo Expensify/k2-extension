@@ -1,3 +1,4 @@
+import * as IssueTitle from '../../lib/issueTitle';
 import React from 'react';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
@@ -5,6 +6,7 @@ import IssuePropTypes from './IssuePropTypes';
 import * as IssueTags from '../../lib/issueTags';
 import IssueTag from './IssueTag';
 import AddToPlanButton from '../todo/AddToPlanButton';
+import * as BugBotInvestigation from '../../lib/bugBotInvestigation';
 
 const propTypes = {
     /** Information about the issue that is being displayed */
@@ -123,6 +125,9 @@ class ListItemIssue extends React.Component {
     render() {
         this.parseIssue();
         const {displayTitle, statuses, cells, tags} = IssueTags.getIssueTags(this.props.issue);
+        const bugBotChatURL = BugBotInvestigation.isBugBotIssue(this.props.issue.title)
+            ? BugBotInvestigation.getBugBotInvestigationURL(this.props.issue.url)
+            : null;
         return (
             <div className="panel-item">
                 <AddToPlanButton url={this.props.issue.url} title={this.props.issue.title} />
@@ -140,7 +145,7 @@ class ListItemIssue extends React.Component {
                     {this.isWhatsNext}
                     {this.isNewhire}
                     {this.isWaitingForCustomer}
-                    {displayTitle}
+                    {IssueTitle.numberedIssueTitle(displayTitle, this.props.issue.url)}
                 </a>
 
                 {this.props.showAttendees && (
@@ -189,6 +194,16 @@ class ListItemIssue extends React.Component {
                             </span>
                         ))}
                     </div>
+                )}
+                {bugBotChatURL && (
+                    <a
+                        className="k2-bugbot-investigate"
+                        href={bugBotChatURL}
+                        title="Open a new Codex chat with the BugBot investigation prompt. Press Send to start it."
+                        onPointerDown={event => event.stopPropagation()}
+                    >
+                        Investigate with Codex
+                    </a>
                 )}
             </div>
         );

@@ -550,9 +550,13 @@ query($owner:String!, $repo:String!, $number:Int!, $cursor:String) {
  * @param {String[]} urls
  * @returns {Promise<Array<Object|null>>} GitHub's issue or PR for each URL, or null for one the user can't see
  */
-function getIssuesAndPullRequests(urls) {
+function getIssuesAndPullRequests(urls, closureEvidence = false) {
+    const closureFields = closureEvidence
+        ? `body state stateReason closedAt
+        closedByPullRequestsReferences(first: 6, includeClosedPrs: true) { nodes { title state url } }`
+        : '';
     const fields = `
-        ... on Issue { title url labels(first: 50) { nodes { name } } }
+        ... on Issue { title url ${closureFields} labels(first: 50) { nodes { name } } }
         ... on PullRequest {
             title
             url
@@ -581,6 +585,94 @@ function getIssuesAndPullRequests(urls) {
                 return (repository && repository.issueOrPullRequest) || null;
             }),
         );
+}
+
+async function getOverdueIssues(login) {
+    if (!/^[a-z0-9-]+$/i.test(login)) {
+        throw new Error('Could not identify the GitHub assignee.');
+    }
+    return getFullResultsUsingPagination(`query($cursor: String) {
+        search(query: "is:open is:issue assignee:${login} label:Overdue", type: ISSUE, first: 100, after: $cursor) {
+            pageInfo { hasNextPage endCursor }
+            nodes { ... on Issue { id url title } }
+        }
+    }`);
+}
+
+async function getOverdueEvidence(ids) {
+    const data = await getOctokit().graphql(
+        `query($ids: [ID!]!) {
+            nodes(ids: $ids) { ... on Issue {
+                id title url state updatedAt
+                labels(first: 100) { nodes { name } }
+                assignees(first: 100) { nodes { login } }
+                comments(last: 12) { totalCount nodes { url bodyText author { login kind: __typename } createdAt } }
+                timelineItems(last: 12, itemTypes: [CROSS_REFERENCED_EVENT]) {
+                    nodes { ... on CrossReferencedEvent { source { ... on PullRequest {
+                        url state isDraft reviewDecision updatedAt author { login }
+                    } } } }
+                }
+                closedByPullRequestsReferences(first: 6, includeClosedPrs: true) {
+                    nodes { url state isDraft reviewDecision updatedAt author { login } }
+                }
+            } }
+        }`,
+        {ids},
+    );
+    return _.filter(data.nodes, issue => issue && issue.id);
+}
+
+/** Known owners for the local handoff picker, requested only when the form opens. */
+async function getWorkdayHandoffOwners(url) {
+    const match = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/issues\/(\d+)$/.exec(url);
+    if (!match) {
+        throw new Error('Invalid issue URL');
+    }
+    const [, owner, repo, number] = match;
+    const data = await getOctokit().graphql(
+        `query($owner: String!, $repo: String!, $number: Int!) {
+            repository(owner: $owner, name: $repo) {
+                issue(number: $number) {
+                    assignees(first: 100) { nodes { login name } }
+                    participants(first: 100) { nodes { login name } }
+                }
+            }
+        }`,
+        {owner, repo, number: Number(number)},
+    );
+    const issue = data.repository.issue;
+    return _.uniq([...issue.assignees.nodes, ...issue.participants.nodes], user => user.login);
+}
+
+/** Fetch a small, recent slice of an issue's discussion for one Workday investigation. */
+function getIssueCommentsForWorkday(url) {
+    const match = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/issues\/(\d+)$/.exec(url);
+    if (!match) {
+        return Promise.reject(new Error('Invalid Workday issue URL'));
+    }
+    const [, owner, repo, number] = match;
+    return getOctokit()
+        .graphql(
+            `query($owner: String!, $repo: String!, $number: Int!) {
+                repository(owner: $owner, name: $repo) {
+                    issue(number: $number) {
+                        comments(last: 8) { nodes { body url createdAt author { login } } }
+                    }
+                }
+            }`,
+            {owner, repo, number: Number(number)},
+        )
+        .then(data => {
+            if (!data.repository || !data.repository.issue) {
+                throw new Error('Could not read the issue discussion. No worker started.');
+            }
+            return _.map(data.repository.issue.comments.nodes || [], comment => ({
+                url: comment.url,
+                created_at: comment.createdAt,
+                author: comment.author ? comment.author.login : null,
+                body: (comment.body || '').slice(0, 5000),
+            }));
+        });
 }
 
 function getCheckRuns(owner, repo, headSHA) {
@@ -1002,6 +1094,10 @@ export {
     getCurrentUser,
     getPullsByType,
     getIssuesAndPullRequests,
+    getIssueCommentsForWorkday,
+    getWorkdayHandoffOwners,
+    getOverdueIssues,
+    getOverdueEvidence,
     getCurrentIssueDescription,
     getCurrentIssuePullRequests,
     setCurrentIssueBody,
