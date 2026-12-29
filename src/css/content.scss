@@ -76,7 +76,12 @@ $color-dark-yellow: #daa520;
     padding: 12px 32px;
     position: sticky;
     top: 0;
+    transition: box-shadow 0.15s;
     z-index: 30;
+
+    &.k2-stuck {
+        box-shadow: 0 6px 12px -6px rgba(0, 0, 0, 0.35);
+    }
 }
 
 .k2dashboard .k2-back-to-top {

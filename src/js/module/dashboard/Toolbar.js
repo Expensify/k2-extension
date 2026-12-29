@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {useOnyx} from 'react-native-onyx';
 import ONYXKEYS from '../../ONYXKEYS';
 import * as Preferences from '../../lib/actions/Preferences';
@@ -11,6 +11,17 @@ import * as PullRequests from '../../lib/actions/PullRequests';
 
 function Toolbar() {
     const [isRefreshing, setIsRefreshing] = useState(false);
+    const [isStuck, setIsStuck] = useState(false);
+    const header = useRef(null);
+
+    // The toolbar gets a shadow once the lists scroll under it
+    useEffect(() => {
+        const update = () =>
+            setIsStuck(window.scrollY > 0 && header.current.getBoundingClientRect().top <= 0);
+        update();
+        window.addEventListener('scroll', update, {passive: true});
+        return () => window.removeEventListener('scroll', update);
+    }, []);
     const [preferences] = useOnyx(ONYXKEYS.PREFERENCES);
     const isStacked = (preferences || {}).isLayoutStacked !== false;
     const hasCompactCards = !!(preferences || {}).hasCompactCards;
@@ -50,7 +61,7 @@ function Toolbar() {
     }
 
     return (
-        <header className="k2-toolbar">
+        <header className={`k2-toolbar${isStuck ? ' k2-stuck' : ''}`} ref={header}>
             <div className="k2-brand">
                 <span className="k2-brand-mark" aria-hidden="true">
                     K2
