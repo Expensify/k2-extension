@@ -16,9 +16,10 @@ With it installed:
   the way Claude Code, Codex, or OpenCode names them, including names you gave them.
 - Each prompt in a linked chat updates a sub-item saying what the chat is doing, such as "running the manual
   tests". This summary needs the `claude` CLI; without it, chats are still linked and show their status dot.
-- The chip's dot shows whether the chat is working (amber), ready for your review (green), or waiting for your
-  answer or permission (red). A chat with subagents still running stays working, and its chip shows how many,
-  like "working… · 2 agents".
+- The chip's dot shows whether the chat is working (amber), ready for your review (green), looping (purple), or
+  waiting for your answer or permission (red). A chat with subagents still running stays working, and its chip
+  shows how many, like "Working · 2 agents". A Claude Code chat that scheduled itself to check on something
+  again, as `/loop` does, shows looping between checks, and ready once it cancels its schedule or closes.
 - Clicking the chip reopens the chat. Chats in Claude Code for VS Code open in VS Code, Claude app chats open in
   the Claude app, and Codex chats open in the ChatGPT app. For Claude Code or OpenCode in a terminal, it copies
   the command that resumes the chat.

@@ -44,7 +44,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 4
+VERSION = 5
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -395,8 +395,8 @@ def ensure_server():
                      stdout=log, stderr=log, start_new_session=True)
 
 
-def handle_state(session, state, is_idle_notice=False):
-    """Records that a linked chat is working, ready for review, or waiting on the user."""
+def handle_state(session, state, is_idle_notice=False, is_looping=False):
+    """Records that a linked chat is working, ready for review, looping, or waiting on the user."""
     if not is_linked(session):
         return
     saved = load_json(session_path(session), {})
@@ -408,6 +408,9 @@ def handle_state(session, state, is_idle_notice=False):
         if saved.get("state") == "working":
             return
         state = "working"
+    # A chat that scheduled itself to wake up again isn't done, but needs nothing from the user until then.
+    elif state == "ready" and is_looping:
+        state = "looping"
     ensure_server()
     set_state(session, state)
 
@@ -509,7 +512,9 @@ def claude_hook(data, is_codex=False):
     if event == "SessionEnd":
         update_subagents(session, None, False)
     if event in CLAUDE_STATES:
-        handle_state(session, CLAUDE_STATES[event])
+        # Claude Code lists the prompts the chat scheduled to wake itself up, as /loop does. They end with the chat.
+        is_looping = event != "SessionEnd" and bool(data.get("session_crons"))
+        handle_state(session, CLAUDE_STATES[event], is_looping=is_looping)
     elif notification == "idle_prompt":
         handle_state(session, "ready", is_idle_notice=True)
     elif notification in ("permission_prompt", "elicitation_dialog") or (event == "PreToolUse" and asks):
