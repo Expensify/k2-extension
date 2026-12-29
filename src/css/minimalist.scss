@@ -17,13 +17,32 @@ body.k2-page-active:has(.k2-theme-minimalist) #repository-container-header {
         gap: 16px;
     }
 
+    // The title only shows while the toolbar is stuck. It keeps its place in the row until then, so
+    // the toolbar never changes size.
     .k2-brand {
+        flex: 1 1 0;
+        min-width: 0;
+        visibility: hidden;
+    }
+    .k2-brand-mark {
         display: none;
+    }
+    .k2-brand-title {
+        font-size: 14px;
+        font-weight: 600;
+        letter-spacing: normal;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
     .k2-toolbar {
         justify-content: flex-end;
         margin: -8px -24px;
         padding: 8px 24px;
+
+        &.k2-stuck .k2-brand {
+            visibility: visible;
+        }
     }
 
     .k2-layout,
