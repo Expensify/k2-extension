@@ -1689,7 +1689,7 @@ class Workday:
                            (task["run_id"], task["fixture"], detail, deadline.isoformat()))
             db.execute("DELETE FROM pr_vm_active WHERE slot=1")
             self._vm_message(db, detail)
-        return 1 if terminal or deferred else 60
+        return 1 if terminal or deferred or reply.get("defer") == "alternate_vm_available" else 60
 
     def _vm_source_identity(self, step, fixture):
         tree = self.state_dir.resolve() / "worktrees" / "Web-Expensify" / step["run_id"]

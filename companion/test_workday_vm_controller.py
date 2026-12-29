@@ -43,6 +43,7 @@ class ControllerBridgeTest(unittest.TestCase):
                      "fixture_sha256": hashlib.sha256(b"patch\n").hexdigest()}
         self.snapshot = vm._snapshot(self.task)
         self.calls = []
+        self.instance = "primary"
         self.held = False
         self.job = "ab" * 16
 
@@ -55,22 +56,24 @@ class ControllerBridgeTest(unittest.TestCase):
                     "chatgpt_mode": "mock", "test_resource_slot": 2}
         if method == "web_prepare_commits":
             self.sha, = args["expected_web_shas"]
-            self.assertEqual(args["instance_id"], "primary")
-            return {"prepared": True, "commits": [{"sha": self.sha, "instances": {"primary": "already_present"}}]}
+            self.assertEqual(args["instance_id"], self.instance)
+            return {"prepared": True, "commits": [{"sha": self.sha, "instances": {self.instance: "already_present"}}]}
         if method == "vm_pool_status":
-            return {"instances": [{"instance_id": "primary", "guest_reachable": True, "vagrant_state": "running",
+            return {"instances": [{"instance_id": self.instance, "guest_reachable": True, "vagrant_state": "running",
                     "auth_port_4444": "listening", "services": {"auth": "active", "bedrock": "active"},
                     "reservation": {"state": "reserved" if self.held else "available",
                                     "contact_session_id": self.task["request_id"] if self.held else None}}]}
         if method == "vm_reserve":
+            self.assertEqual(args["instance_id"], self.instance)
             self.held = True
-            return {"reserved": True, "instance_id": "primary", "reservation_token": args["request_capability"]}
+            return {"reserved": True, "instance_id": self.instance, "reservation_token": args["request_capability"]}
         if method == "web_start":
+            self.assertEqual(args["instance_id"], self.instance)
             self.assertEqual(args["test_resource_slot"], 2)
             self.assertEqual(args["expected_web_sha"], self.sha)
             return {"started": True, "job_id": self.job}
         if method == "vm_job":
-            return {"instance_id": "primary", "operation": "web_test", "job_id": self.job, "state": "completed",
+            return {"instance_id": self.instance, "operation": "web_test", "job_id": self.job, "state": "completed",
                     "contact_session_id": self.task["request_id"], "expected_web_sha": self.sha,
                     "test_file": self.fixture, "test_case": "ExampleTest::testExample",
                     "web_snapshot_cleanup_status": "clean", "cleanup_status": "clean", "result_category": "passed",
@@ -93,6 +96,69 @@ class ControllerBridgeTest(unittest.TestCase):
             self.assertEqual(vm.poll(self.task), receipt)
             self.assertEqual(self.calls.count("web_start"), 1)
             self.assertEqual(self.calls.count("vm_release"), 1)
+
+    def test_opt_in_pool_pins_workday2_through_poll_and_cleanup(self):
+        self.instance = "workday2"
+
+        def multi(method, args):
+            result = self.rpc(method, args)
+            if method == "workday_fixture_recipe":
+                result["prepare_instance_ids"] = ["primary", "workday2", "secondary"]
+            if method == "vm_pool_status":
+                selected, = result["instances"]
+                result["instances"] = [dict(selected, instance_id="secondary"),
+                                       dict(selected, instance_id="primary", active_job={"state":"running"}), selected]
+            return result
+
+        with patch.object(vm, "_rpc", multi):
+            self.assertEqual(vm.start(self.task)["state"], "running")
+            journal = vm._journal(self.task)
+            self.assertIn('"instance_id": "workday2"', journal.read_text())
+            self.assertEqual(vm.start(self.task)["state"], "passed")  # Reload persisted job
+            self.assertIn("workday2", vm.poll(self.task)["detail"])
+        self.assertEqual(self.calls.count("web_start"), 1)
+        self.assertEqual(self.calls.count("vm_release"), 1)
+
+    def test_reserved_primary_and_healthy_secondary_cannot_expand_legacy_recipe(self):
+        def legacy(method, args):
+            result = self.rpc(method, args)
+            if method == "vm_pool_status":
+                primary, = result["instances"]
+                result["instances"] = [dict(primary, instance_id="workday2"), dict(primary, instance_id="secondary"),
+                                       dict(primary, reservation={"state":"reserved"})]
+            return result
+
+        with patch.object(vm, "_rpc", legacy):
+            self.assertEqual(vm.start(self.task)["state"], "unavailable")
+        self.assertNotIn("web_prepare_commits", self.calls)
+        self.assertNotIn("vm_reserve", self.calls)
+
+    def test_rejected_primary_releases_before_alternate_is_admitted(self):
+        starts = []
+        def pool(method, args):
+            if method in ("web_prepare_commits", "vm_reserve", "web_start"):
+                self.instance = args["instance_id"]
+            result = self.rpc(method, args)
+            if method == "vm_pool_status":
+                owned, = result["instances"]
+                other = "primary" if self.instance == "workday2" else "workday2"
+                result["instances"].append(dict(owned, instance_id=other, reservation={"state": "available"}))
+            elif method == "workday_fixture_recipe":
+                result["prepare_instance_ids"] = ["primary", "workday2"]
+            elif method == "web_start":
+                starts.append(self.instance)
+                if self.instance == "primary":
+                    return {"started": False, "failure_category": "no_eligible_vm",
+                            "instance_failures": {"primary": "auth_baseline_unavailable"}}
+            return result
+
+        with patch.object(vm, "_rpc", pool):
+            self.assertEqual(vm.start(self.task)["defer"], "alternate_vm_available")
+            self.assertFalse(self.held)
+            self.assertEqual(vm.start(self.task)["state"], "running")
+            self.assertEqual(vm.poll(self.task)["state"], "passed")
+        self.assertEqual(starts, ["primary", "workday2"])
+        self.assertEqual(self.calls.count("vm_release"), 2)
 
     def test_older_controller_cannot_prepare_all_repositories(self):
         def old_controller(method, args):

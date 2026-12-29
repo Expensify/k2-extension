@@ -9,6 +9,7 @@ import secrets
 import stat
 import subprocess
 import tempfile
+import time
 import uuid
 
 
@@ -68,13 +69,26 @@ def _identity(task):
     return {key: task[key] for key in ("request_id", "head", "fixture", "patch_sha256", "fixture_sha256")}
 
 
+WORKDAY_INSTANCES = ("primary", "workday2")
+
+
+def _candidates(recipe):
+    if recipe.get("prepare_instance_id") != "primary":
+        raise ControllerError("Upgrade the VM controller to enable instance-scoped patch preparation.")
+    ids = recipe.get("prepare_instance_ids", ["primary"])
+    if not isinstance(ids, list) or "primary" not in ids:
+        raise ControllerError("The controller returned an invalid Workday VM inventory.")
+    # Only these Workday registrations may receive a patch, even if other pool
+    # entries are healthy or a future controller advertises more instances.
+    return [instance for instance in WORKDAY_INSTANCES if instance in ids]
+
+
 def _recipe(task):
     recipe = _rpc("workday_fixture_recipe", {
         "expected_web_sha": task["head"], "test_file": task["fixture"],
         "patch_sha256": task["patch_sha256"], "fixture_sha256": task["fixture_sha256"],
     })
-    if recipe.get("prepare_instance_id") != "primary":
-        raise ControllerError("Upgrade the VM controller to enable primary-only patch preparation.")
+    _candidates(recipe)
     return recipe
 
 
@@ -153,11 +167,22 @@ def _save(path, record):
         os.close(fd)
 
 
-def _primary():
-    for row in _rpc("vm_pool_status", {}).get("instances", []):
-        if row.get("instance_id") == "primary":
-            return row
-    raise ControllerError("The controller cannot identify the primary VM.")
+def _pool():
+    return {row["instance_id"]: row for row in _rpc("vm_pool_status", {}).get("instances", [])
+            if isinstance(row, dict) and row.get("instance_id") in WORKDAY_INSTANCES}
+
+
+def _owned_vm(rec):
+    # v46 journals existed before workday2 and always referred to primary.
+    row = _pool().get(rec.get("instance_id", "primary"))
+    if row is None:
+        raise ControllerError("The controller cannot identify the VM for the saved lease.")
+    return row
+
+
+def _available(row):
+    return (_healthy(row) and not row.get("active_job") and row.get("concierge_plugin") != "missing"
+            and (row.get("reservation") or {}).get("state") in ("available", "unreserved"))
 
 
 def _healthy(row):
@@ -168,9 +193,9 @@ def _healthy(row):
 
 def _release(path, rec):
     # An interrupted release is reconciled against the saved reservation identity.
-    row = _primary()
+    row = _owned_vm(rec)
     if not _healthy(row) or row.get("active_job"):
-        return _answer("unknown", "Waiting for primary VM cleanup and service health.")
+        return _answer("unknown", "Waiting for the reserved VM’s cleanup and service health.")
     reservation = row.get("reservation") or {}
     if reservation.get("state") == "reserved" and reservation.get("contact_session_id") == rec["request_id"]:
         if _rpc("vm_release", {"reservation_token": rec["capability"]}).get("released") is not True:
@@ -182,14 +207,18 @@ def _release(path, rec):
     return rec["outcome"]
 
 
-def _declined_test(result):
+def _declined_test(result, instance="primary", alternate=False):
     # The controller may attach diagnostics containing paths or capability data.
     # Match fixed codes and return only locally authored messages to K2.
     failures = result.get("instance_failures")
     if (result.get("failure_category") == "no_eligible_vm" and isinstance(failures, dict)
-            and failures.get("primary") == "auth_baseline_unavailable"):
-        return _answer("unavailable", "Primary VM needs a verified installed Auth build before this PR test can run. "
-                       "The test was deferred for up to 24 hours.", defer="auth_baseline_unavailable")
+            and failures.get(instance) == "auth_baseline_unavailable"):
+        detail = f"The {instance} VM needs a verified installed Auth build before this PR test can run."
+        if alternate:
+            return _answer("unavailable", detail + " Workday will check another available VM.",
+                           defer="alternate_vm_available")
+        return _answer("unavailable", detail + " The test was deferred for up to 24 hours.",
+                       defer="auth_baseline_unavailable")
     return _answer("unavailable", "Controller declined this test before admission. Workday will recheck it in five minutes.",
                    defer="test_declined")
 
@@ -197,6 +226,7 @@ def _declined_test(result):
 def start(task):
     path = _journal(task)
     history = []
+    skipped = {}
     if path.exists():
         previous = json.loads(path.read_text())
         if (previous.get("phase") != "done" or previous.get("outcome", {}).get("state") not in ("unavailable", "unadmitted")
@@ -204,7 +234,11 @@ def start(task):
             return poll(task)
         # Closed before test admission. Preserve the logical request; acquire a new lease only after confirmed closure.
         history = previous.get("previous_reservations", [])
-        history.append({"outcome": previous["outcome"], "reservation_id": previous.get("reservation_id")})
+        history.append({"outcome": previous["outcome"], "reservation_id": previous.get("reservation_id"),
+                        "instance_id": previous.get("instance_id", "primary")})
+        if previous["outcome"].get("defer") != "auth_baseline_unavailable":
+            skipped = {key: deadline for key, deadline in previous.get("skipped", {}).items()
+                       if key in WORKDAY_INSTANCES and deadline > time.time()}
     try:
         recipe = _recipe(task)
         if recipe.get("supported") is not True or recipe.get("protocol_version") != 1:
@@ -212,25 +246,27 @@ def start(task):
         if (not re.fullmatch(r"[a-f0-9]{40}", str(recipe.get("snapshot_tree", ""))) or
                 recipe.get("test_resource_slot") != 2 or recipe.get("chatgpt_mode") != "mock"):
             return _answer("unavailable", "The controller returned an incompatible fixture recipe.")
+        pool = _pool()
+        available = [key for key in _candidates(recipe) if key not in skipped and _available(pool.get(key, {}))]
+        if not available:
+            return _answer("unavailable", "Waiting for a healthy, unreserved Workday VM.")
+        instance = available[0]
         sha = _snapshot(task, recipe["snapshot_tree"])
-        preparation = _rpc("web_prepare_commits", {"expected_web_shas": [sha], "instance_id": "primary"})
+        preparation = _rpc("web_prepare_commits", {"expected_web_shas": [sha], "instance_id": instance})
         commits = preparation.get("commits")
         if (preparation.get("prepared") is not True or not isinstance(commits, list) or len(commits) != 1
                 or not isinstance(commits[0], dict) or commits[0].get("sha") != sha
-                or commits[0].get("instances") not in ({"primary": "already_present"}, {"primary": "imported"})):
+                or commits[0].get("instances") not in ({instance: "already_present"}, {instance: "imported"})):
             return _answer("unavailable", "The controller could not prepare the pinned Web revision and dependencies.")
-        primary = _primary()
-        if not _healthy(primary) or primary.get("active_job") or (primary.get("reservation") or {}).get("state") == "reserved":
-            return _answer("unavailable", "Waiting for a healthy and available primary VM.")
     except ControllerError as error:
         return _answer("unavailable", str(error))
     except (ValueError, OSError, subprocess.SubprocessError):
         return _answer("unavailable", "The exact local patch could not be staged.")
     rec = {**_identity(task), "commit": sha, "case": recipe["test_case"], "capability": secrets.token_urlsafe(32),
-           "phase": "reserving", "previous_reservations": history}
+           "phase": "reserving", "previous_reservations": history, "instance_id": instance, "skipped": skipped}
     _save(path, rec)
     try:
-        reservation = _rpc("vm_reserve", {"instance_id": "primary", "request_capability": rec["capability"],
+        reservation = _rpc("vm_reserve", {"instance_id": instance, "request_capability": rec["capability"],
                                           "contact_session_id": task["request_id"]})
         if reservation.get("reserved") is not True:
             if reservation.get("wait_id"):
@@ -238,26 +274,29 @@ def start(task):
             if reservation.get("reserved") is not False:
                 raise ControllerError("VM reservation outcome is unknown.")
             rec["phase"] = "done"
-            rec["outcome"] = _answer("unavailable", "Primary VM reservation was declined.")
+            rec["outcome"] = _answer("unavailable", f"The {instance} VM reservation was declined.")
             _save(path, rec)
             return rec["outcome"]
-        if reservation.get("instance_id") != "primary" or reservation.get("reservation_token") != rec["capability"]:
+        if reservation.get("instance_id") != instance or reservation.get("reservation_token") != rec["capability"]:
             raise ControllerError("VM reservation identity could not be confirmed.")
         rec["reservation_id"] = reservation.get("reservation_id")
         rec["phase"] = "starting"
         _save(path, rec)
-        result = _rpc("web_start", {"instance_id": "primary", "expected_web_sha": sha,
+        result = _rpc("web_start", {"instance_id": instance, "expected_web_sha": sha,
                       "test_file": task["fixture"], "test_case": rec["case"], "chatgpt_mode": "mock", "test_resource_slot": 2,
                       "reservation_token": rec["capability"], "contact_session_id": task["request_id"]})
         if result.get("started") is False and not result.get("job_id"):
-            rec.update(phase="releasing", outcome=_declined_test(result))
+            outcome = _declined_test(result, instance, alternate=len(available) > 1)
+            if outcome.get("defer") == "alternate_vm_available":
+                rec["skipped"][instance] = time.time() + 24 * 60 * 60
+            rec.update(phase="releasing", outcome=outcome)
             _save(path, rec)
             return _release(path, rec)
         if result.get("started") is not True or not re.fullmatch(r"[a-f0-9]{32}", str(result.get("job_id", ""))):
             raise ControllerError("Test submission needs reconciliation.")
         rec.update(phase="running", job_id=result["job_id"])
         _save(path, rec)
-        return _answer("running", "Running the focused fixture on the primary VM.", job_id=rec["job_id"])
+        return _answer("running", f"Running the focused fixture on the {instance} VM.", job_id=rec["job_id"])
     except ControllerError as error:
         return _answer("unknown", str(error))
 
@@ -268,6 +307,8 @@ def poll(task):
         # The driver has not yet recorded a reservation intent. No mutating VM operation preceded it.
         return _answer("unadmitted", "No VM reservation was attempted.", request_id=task["request_id"])
     rec = json.loads(path.read_text())
+    if rec.get("instance_id", "primary") not in WORKDAY_INSTANCES:
+        return _answer("unknown", "The saved test refers to an unsupported VM.")
     if any(rec.get(k) != v for k, v in _identity(task).items()):
         return _answer("unknown", "Saved VM attempt identity does not match.")
     try:
@@ -281,23 +322,25 @@ def poll(task):
                 return {**outcome, "state": "unadmitted", "request_id": rec["request_id"]}
             return outcome
         if rec["phase"] == "reserving":
-            row = _primary()
+            row = _owned_vm(rec)
             if (row.get("reservation") or {}).get("contact_session_id") != rec["request_id"]:
                 return _answer("unknown", "The controller has not confirmed the original reservation outcome.")
             rec.update(phase="releasing", outcome=_answer("unadmitted", "Reservation recovered before test admission.", request_id=rec["request_id"]))
             _save(path, rec)
             return _release(path, rec)
         if rec["phase"] == "starting":
-            job = _primary().get("active_job") or {}
+            job = _owned_vm(rec).get("active_job") or {}
             if job.get("contact_session_id") != rec["request_id"] or not re.fullmatch(r"[a-f0-9]{32}", str(job.get("job_id", ""))):
                 return _answer("unknown", "The original test submission needs its controller job ID.")
             rec.update(phase="running", job_id=job["job_id"])
             _save(path, rec)
         job = _rpc("vm_job", {"job_id": rec["job_id"], "reservation_token": rec["capability"]})
         if job.get("state") in ("queued", "running"):
-            return _answer("running", "Waiting for the focused VM test.", job_id=rec["job_id"])
+            if job.get("job_id") != rec["job_id"] or job.get("instance_id") != rec.get("instance_id", "primary"):
+                return _answer("unknown", "Waiting for the original VM job identity.", job_id=rec["job_id"])
+            return _answer("running", f"Waiting for the focused test on {rec.get('instance_id', 'primary')}.", job_id=rec["job_id"])
         if (job.get("job_id") != rec["job_id"] or job.get("state") != "completed" or
-                job.get("instance_id") != "primary" or job.get("operation") != "web_test" or
+                job.get("instance_id") != rec.get("instance_id", "primary") or job.get("operation") != "web_test" or
                 job.get("contact_session_id") != rec["request_id"] or job.get("expected_web_sha") != rec["commit"] or job.get("test_file") != rec["fixture"] or
                 job.get("test_case") != rec["case"] or job.get("web_snapshot_cleanup_pending") or
                 job.get("test_resource_cleanup_pending") or job.get("web_snapshot_cleanup_status") != "clean" or job.get("cleanup_status") != "clean"):
@@ -312,7 +355,7 @@ def poll(task):
             status = "failed"
         detail = {"passed": "Focused PHPUnit test passed.", "failed": "Focused PHPUnit test failed.",
                   "blocked": "The VM job finished without a verified PHPUnit result."}[status]
-        rec.update(phase="releasing", outcome=_answer(status, detail, restored=True, job_id=rec["job_id"], **_identity(task)))
+        rec.update(phase="releasing", outcome=_answer(status, detail + f" VM: {rec.get('instance_id', 'primary')}.", restored=True, job_id=rec["job_id"], **_identity(task)))
         _save(path, rec)
         return _release(path, rec)
     except ControllerError as error:
@@ -320,17 +363,17 @@ def poll(task):
 
 
 def health():
-    """Check recipe protocol and primary availability without acquiring a lease."""
+    """Report the recipe's eligible Workday pool without acquiring a lease."""
     try:
         probe = _rpc("workday_fixture_recipe", {"expected_web_sha": "0" * 40, "test_file": "",
                      "patch_sha256": "0" * 64, "fixture_sha256": "0" * 64})
         if probe.get("protocol_version") != 1:
             return _answer("unavailable", "Install the controller with Workday patch support.")
-        row = _primary()
-        if not _healthy(row):
-            return _answer("unavailable", "Controller connected. Check primary VM service health.")
-        if row.get("active_job") or (row.get("reservation") or {}).get("state") == "reserved":
-            return _answer("busy", "Controller connected. The primary VM is in use.")
-        return _answer("ready", "Controller ready. The primary VM is available.")
+        ids = _candidates(probe)
+        pool = _pool()
+        available = [instance for instance in ids if _available(pool.get(instance, {}))]
+        if available:
+            return _answer("ready", "Controller connected. Available Workday VMs: " + ", ".join(available) + ".")
+        return _answer("busy", "Controller connected. Waiting for a healthy, available Workday VM: " + ", ".join(ids) + ".")
     except ControllerError as error:
         return _answer("unavailable", str(error))
