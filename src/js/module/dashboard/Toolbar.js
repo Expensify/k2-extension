@@ -17,6 +17,12 @@ function Toolbar() {
     const tableViews = (preferences || {}).tableViews || {};
     const isEveryListTable =
         !!tableViews.issues && !!tableViews['hot-picks'] && !!tableViews['prs-assigned'];
+    const hasAnyTable =
+        !!tableViews.issues || !!tableViews['hot-picks'] || !!tableViews['prs-assigned'];
+    let layoutLabel = isStacked ? 'Layout: Stacked' : 'Layout: Side by side';
+    if (hasAnyTable) {
+        layoutLabel = 'Layout: Stacked for Table view';
+    }
     let compactState = hasCompactCards ? 'On' : 'Off';
     if (isEveryListTable) {
         compactState = 'not in Table view';
@@ -94,11 +100,16 @@ function Toolbar() {
                 <button
                     type="button"
                     className="k2-chip"
-                    aria-pressed={isStacked ? 'true' : 'false'}
-                    title="Put your pull requests and Hot Picks in a row above or below the assigned issues, instead of beside them"
+                    aria-pressed={isStacked || hasAnyTable ? 'true' : 'false'}
+                    disabled={hasAnyTable}
+                    title={
+                        hasAnyTable
+                            ? 'A table needs the full width, so the lists are stacked while one is shown'
+                            : 'Put your pull requests and Hot Picks above or below the assigned issues, instead of beside them'
+                    }
                     onClick={() => Preferences.setIsLayoutStacked(!isStacked)}
                 >
-                    {isStacked ? 'Layout: Stacked' : 'Layout: Side by side'}
+                    {layoutLabel}
                 </button>
 
                 <button

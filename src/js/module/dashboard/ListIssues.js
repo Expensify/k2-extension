@@ -15,6 +15,7 @@ import SortableGroup from '../../component/sortable-group/SortableGroup';
 import DashboardDnd from '../../component/dashboard-dnd/DashboardDnd';
 import DropZone from '../../component/dashboard-dnd/DropZone';
 import Todo from './Todo';
+import BackToTop from '../../component/back-to-top/BackToTop';
 
 const propTypes = {
     /** The number of milliseconds to refresh the list of issues */
@@ -87,6 +88,8 @@ function ListIssues(props) {
                     ]}
                 />
             </DashboardDnd>
+
+            <BackToTop />
 
             {/* Hide these for now while we focus on NewDot */}
             {/* <Filters />

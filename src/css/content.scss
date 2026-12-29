@@ -68,6 +68,27 @@ $color-dark-yellow: #daa520;
     gap: 12px;
 }
 
+// The toolbar stays at the top of the window while the lists scroll under it
+.k2dashboard .k2-toolbar {
+    background: var(--bgColor-default, #ffffff);
+    // Reaches to the edges of the dashboard, so nothing shows beside it
+    margin: -12px -32px;
+    padding: 12px 32px;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+}
+
+.k2dashboard .k2-back-to-top {
+    background: var(--bgColor-default, #ffffff);
+    bottom: 24px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    gap: 6px;
+    position: fixed;
+    right: 24px;
+    z-index: 30;
+}
+
 .k2-brand {
     align-items: center;
     display: flex;
@@ -1219,6 +1240,29 @@ $color-dark-yellow: #daa520;
     .panel:not(.k2-rows, .k2-column, .k2-table *) .panel-item {
         margin-top: 4px;
     }
+
+    // With the labels hidden, the color of a title shows its status, as the Minimalist theme does
+    .issue:not(.k2-table *) {
+        &.waiting-for-customer,
+        &.contributor-assigned {
+            color: var(--fgColor-done, #8250df);
+        }
+        &.help-wanted,
+        &.challenge-sent,
+        &.hold,
+        &.nonowner {
+            color: var(--fgColor-muted, #59636e);
+        }
+        &.planning {
+            color: var(--fgColor-attention, #9a6700);
+        }
+        &.reviewing {
+            color: var(--fgColor-disabled, #818b98);
+        }
+        &.overdue {
+            color: var(--fgColor-danger, #d1242f);
+        }
+    }
 }
 
 .k2-table-head {
@@ -1239,7 +1283,7 @@ $color-dark-yellow: #daa520;
 
     .k2-side {
         align-items: flex-start;
-        column-gap: 16px;
+        gap: 16px;
         display: flex;
         flex-wrap: wrap;
 
@@ -1252,6 +1296,11 @@ $color-dark-yellow: #daa520;
             }
         }
     }
+}
+
+// Stacked by choice, each list gets the full width, so a PR fits on one line
+.k2dashboard .k2-stacked .k2-layout .k2-side > .k2-sortable-panel {
+    flex-basis: 100%;
 }
 
 // A minimized column is a narrow upright strip with no room for a word, so it shows the icon instead
@@ -1273,21 +1322,21 @@ $color-dark-yellow: #daa520;
     }
 }
 
-// A side panel is narrow, so Hide stays beside its title and the other buttons take the row below
-.k2dashboard
-    .k2-side
-    .k2-sortable-panel:not(.k2-table)
-    .panel-title:not(.k2-collapsed)
-    .k2-title-actions {
-    flex: 0 0 100%;
-    justify-content: flex-start;
-    order: 1;
+// In a narrow side panel, Hide stays beside the title and the other buttons take the row below. A wide one
+// keeps them all on the title row, so they stay put when the panel switches between cards and a table.
+.k2-side > .k2-sortable-panel {
+    container-type: inline-size;
 }
-
-.k2dashboard .k2-table-toggle[aria-pressed='true'] {
-    background: var(--bgColor-success-muted, #dafbe1);
-    border-color: var(--borderColor-success-muted, #4ac26b);
-    color: var(--fgColor-success, #1a7f37);
+// Wide enough for either label, so the buttons beside it stay put when it changes
+.k2dashboard .k2-table-toggle {
+    min-width: 58px;
+}
+@container (max-width: 560px) {
+    .k2dashboard .k2-side .panel-title:not(.k2-collapsed) .k2-title-actions {
+        flex: 0 0 100%;
+        justify-content: flex-start;
+        order: 1;
+    }
 }
 
 $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr);
@@ -1373,6 +1422,7 @@ $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr);
         overflow: hidden;
     }
     .k2-cell-status {
+        flex-wrap: wrap;
         grid-column: 2;
     }
     .k2-cell-bounty {

@@ -21,7 +21,6 @@ function TableViewToggle(props) {
         <button
             type="button"
             className="btn btn-sm k2-open-all k2-text-toggle k2-table-toggle"
-            aria-pressed={isTable ? 'true' : 'false'}
             aria-label={label}
             title={label}
             onClick={event => {
@@ -29,7 +28,7 @@ function TableViewToggle(props) {
                 Preferences.setTableView(props.tableKey, !isTable);
             }}
         >
-            Table
+            {isTable ? 'Cards' : 'Table'}
         </button>
     );
 }
