@@ -305,6 +305,34 @@ class InstallTest(CompanionTestCase):
             ["UserPromptSubmit", "Stop", "SessionEnd", "Interrupt", "PermissionRequest", "SubagentStart", "SubagentStop"]))
 
 
+class AddTest(CompanionTestCase):
+    def test_add_and_prompt_links_with_github_titles(self):
+        url = "https://github.com/Expensify/App/pull/1"
+        links_others = "Review [Add the job](https://github.com/Expensify/App/pull/12)"
+        links_url = f"Review [Add the job]({url}/files)"
+        with mock.patch.object(k2_todo, "github_title", return_value="Use the new job") as github_title, \
+                mock.patch("sys.stdout"):
+            for title in [links_others, links_url, "Review the job"]:
+                with mock.patch("sys.argv", ["k2_todo.py", "add", url, "--title", title]):
+                    k2_todo.main()
+            self.assertEqual(github_title.call_count, 1)
+
+            with mock.patch("sys.argv", ["k2_todo.py", "add", url]):
+                k2_todo.main()
+            with mock.patch.object(k2_todo, "summarize_prompt", return_value=("Testing", "Test the job", None)):
+                self.hook(hook_event_name="UserPromptSubmit", prompt=f"Test {url}")
+
+        links = [e for e in self.events() if e["type"] == "link"]
+        self.assertEqual([(e["title"], e.get("urlTitle")) for e in links], [
+            (links_others, "Use the new job"),
+            (links_url, None),
+            ("Review the job", None),
+            (None, "Use the new job"),
+            (None, "Use the new job"),
+        ])
+        self.assertEqual(k2_todo.load_json(k2_todo.session_path(SESSION), {})["task"], "Use the new job")
+
+
 class ReorderTest(CompanionTestCase):
     def test_show_prints_ids_and_reorder_sends_the_layout_of_every_item(self):
         k2_todo.write_json(k2_todo.STATE_DIR / "list.json", {"items": [
