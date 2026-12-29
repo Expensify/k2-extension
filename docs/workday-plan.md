@@ -1,5 +1,13 @@
 # K2 Workday implementation plan
 
+## Daily Overdue updates and ownership checks
+
+- [ ] **Check ownership before escalating.** Provide the author and date of recent substantive comments. Check the latest explicit handoff, later replies, linked work, and the linked Slack thread when available. Show the named person and a source link. An assignee, mention, bot reminder or past contributor alone does not establish ownership. Replay the Clara dispute handoff and the Jenna vendor-design discussion, plus a case where ownership later changed.
+- [ ] **Show today's Overdue list in preview.** Use open assigned GitHub issues with the exact `Overdue` label. Use the evidence and drafting rules in Alex's existing `get-overdue-status` skill. Include held and parked issues in the reporting list with their current owner and dependency. Honor manual-only exclusions. Checking the reporting list must not restart a parked worker.
+- [ ] **Try one read-only daily pass.** Compare the last substantive status with new comments, linked PR activity and Workday results. When an approved evidence check would advance the issue, use the existing queue and budget to do it first. For each row show what changed, a concrete next action and its owner, with links. If progress depends on another person, suggest a specific follow-up only when due. If nothing changed, say so and explain the dependency. Never invent progress or dates to make an update look different.
+- [ ] **Pilot editable drafts.** Present one short proposed comment per issue and mark issues already updated today. Example acceptance cases include new evidence, an unchanged blocker, a stale reminder and a parked issue. Keep private notes and customer details out of drafts. Review actual drafts locally before enabling GitHub writes.
+- [ ] **Post an approved update.** A separate per-issue **Post this comment** action submits the exact visible draft with Codex attribution on Alex's behalf. Recheck for newer comments before sending, deduplicate double clicks and retries, and show the GitHub permalink on success. Keep the drafting skill read-only. Starting Workday does not grant posting approval.
+
 ## Evidence-first routing and follow-ups (companion v38)
 
 **Ready for a single live follow-up.** Needs you previews the proposed owner and reason for each open worker question. The first reviewed rule sends an agent to check dated post-fix evidence, source reachability or evidence of an expected lookup miss. The dashboard links matching past corrections. Revised guidance stays scoped to its original issue. A correction does not authorize new production access, external actions or a general change of policy.

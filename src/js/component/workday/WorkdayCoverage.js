@@ -1,14 +1,42 @@
 import * as IssueTitle from '../../lib/issueTitle';
 import _ from 'underscore';
-import React, {useState} from 'react';
+import React, {useEffect, useId, useState} from 'react';
 
-function Handoff({url, saved, save}) {
+function Handoff({url, saved, save, getOwners}) {
     const [open, setOpen] = useState(false);
     const [owner, setOwner] = useState('');
     const [reason, setReason] = useState('');
     const [date, setDate] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const ownerListID = useId();
+    const [owners, setOwners] = useState([]);
+    const [lookupFailed, setLookupFailed] = useState(false);
+    useEffect(() => {
+        if (!open || saved || !getOwners) {
+            return undefined;
+        }
+        let current = true;
+        setOwners([]);
+        setLookupFailed(false);
+        getOwners(url)
+            .then(people => {
+                if (!current) {
+                    return;
+                }
+                setOwners(people);
+            })
+            .catch(() => {
+                if (!current) {
+                    return;
+                }
+                setLookupFailed(true);
+            });
+        return () => {
+            current = false;
+        };
+    }, [open, saved, url, getOwners]);
+
     async function submit(undo) {
         setBusy(true);
         setError('');
@@ -40,6 +68,7 @@ function Handoff({url, saved, save}) {
             )}
             {open && !saved && (
                 <form
+                    className="k2-workday-handoff"
                     onSubmit={event => {
                         event.preventDefault();
                         submit(false);
@@ -48,11 +77,25 @@ function Handoff({url, saved, save}) {
                     <label>
                         Owner (optional){' '}
                         <input
+                            list={ownerListID}
+                            placeholder="Name or @username"
                             maxLength={80}
                             value={owner}
                             onChange={e => setOwner(e.target.value)}
                         />
                     </label>{' '}
+                    <datalist id={ownerListID}>
+                        {_.map(owners, person => (
+                            <option
+                                key={person.login}
+                                value={`@${person.login}`}
+                                label={person.name || person.login}
+                            />
+                        ))}
+                    </datalist>
+                    {lookupFailed && (
+                        <small>Owner suggestions unavailable. You can still enter a name.</small>
+                    )}
                     <label>
                         Reason{' '}
                         <input
@@ -76,7 +119,7 @@ function Handoff({url, saved, save}) {
     );
 }
 
-export default function WorkdayCoverage({coverage, save}) {
+export default function WorkdayCoverage({coverage, save, getOwners}) {
     const [filter, setFilter] = useState('');
     if (!coverage || !coverage.checked_at) {
         return <p>Waiting for a fresh board check.</p>;
@@ -116,7 +159,12 @@ export default function WorkdayCoverage({coverage, save}) {
                                     {row.blocker}
                                 </small>
                             )}
-                            <Handoff url={row.url} saved={handoffs[row.url]} save={save} />
+                            <Handoff
+                                url={row.url}
+                                saved={handoffs[row.url]}
+                                save={save}
+                                getOwners={getOwners}
+                            />
                         </li>
                     ),
                 )}

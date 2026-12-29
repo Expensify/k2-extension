@@ -583,6 +583,28 @@ function getIssuesAndPullRequests(urls) {
         );
 }
 
+/** Known owners for the local handoff picker, requested only when the form opens. */
+async function getWorkdayHandoffOwners(url) {
+    const match = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/issues\/(\d+)$/.exec(url);
+    if (!match) {
+        throw new Error('Invalid issue URL');
+    }
+    const [, owner, repo, number] = match;
+    const data = await getOctokit().graphql(
+        `query($owner: String!, $repo: String!, $number: Int!) {
+            repository(owner: $owner, name: $repo) {
+                issue(number: $number) {
+                    assignees(first: 100) { nodes { login name } }
+                    participants(first: 100) { nodes { login name } }
+                }
+            }
+        }`,
+        {owner, repo, number: Number(number)},
+    );
+    const issue = data.repository.issue;
+    return _.uniq([...issue.assignees.nodes, ...issue.participants.nodes], user => user.login);
+}
+
 /** Fetch a small, recent slice of an issue's discussion for one Workday investigation. */
 function getIssueCommentsForWorkday(url) {
     const match = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/issues\/(\d+)$/.exec(url);
@@ -1033,6 +1055,7 @@ export {
     getPullsByType,
     getIssuesAndPullRequests,
     getIssueCommentsForWorkday,
+    getWorkdayHandoffOwners,
     getCurrentIssueDescription,
     getCurrentIssuePullRequests,
     setCurrentIssueBody,

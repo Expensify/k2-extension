@@ -366,6 +366,7 @@ class ListIssuesAssigned extends React.Component {
                 key={url}
                 url={url}
                 saved={this.state.coverage.handoffs[url]}
+                getOwners={API.getWorkdayHandoffOwners}
                 save={this.saveHandoff}
             />
         );
@@ -1284,6 +1285,7 @@ class ListIssuesAssigned extends React.Component {
                                 )}
                                 <WorkdayCoverage
                                     coverage={this.state.coverage}
+                                    getOwners={API.getWorkdayHandoffOwners}
                                     save={this.saveHandoff}
                                 />
                             </div>

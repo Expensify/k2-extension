@@ -219,6 +219,9 @@ $color-dark-yellow: #daa520;
         color: var(--fgColor-muted, #656d76);
     }
 }
+.k2dashboard .k2-workday-handoff input {
+    font-weight: normal;
+}
 .k2dashboard .k2-workday-history-toggle {
     margin-left: 8px;
 }
