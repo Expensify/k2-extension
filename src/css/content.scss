@@ -213,6 +213,16 @@ $color-dark-yellow: #daa520;
     }
 }
 
+// Every option of the main menu looks the same, and its text says what it is set to
+.k2-toolbar .k2-menu-panel .k2-chip {
+    &,
+    &[aria-pressed='true'] {
+        background: transparent;
+        border-color: var(--borderColor-default, #d1d9e0);
+        color: var(--fgColor-default, #1f2328);
+    }
+}
+
 // The chat picker of a task opens past the edge of the To do panel
 .k2dashboard .panel.k2-todo {
     overflow: visible;

@@ -111,7 +111,6 @@ function Toolbar() {
                 <button
                     type="button"
                     className="k2-chip"
-                    aria-pressed={isStacked || hasAnyTable ? 'true' : 'false'}
                     disabled={hasAnyTable}
                     title={
                         hasAnyTable
