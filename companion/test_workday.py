@@ -137,6 +137,30 @@ class WorkdayTest(unittest.TestCase):
             self.assertEqual([t["status"] for t in queue["tasks"]], ["Passed","Failed"])
             self.assertTrue(all(t["receipt"]["job_id"] and t["receipt"]["request_id"] for t in queue["tasks"]))
 
+    def test_unqualified_auth_baseline_defers_task_and_allows_next_after_restart(self):
+        first, second = [self._pending_vm_step(n) for n in (11, 12)]
+        evidence = {e["url"]: e for e in (first, second)}
+        read = lambda url, _issue: evidence[url]
+        controller = mock.Mock()
+        controller.prepare.return_value = {"state": "ready"}
+        controller.start.side_effect = [
+            {"state": "unavailable", "detail": "Primary needs a verified Auth build.", "defer": "auth_baseline_unavailable"},
+            {"state": "running", "job_id": "second-job"},
+        ]
+        self.workday.set_vm_queue_paused(False)
+        now = datetime.datetime.now(datetime.timezone.utc)
+        with mock.patch.object(Workday, "_vm_source_identity", return_value=("a"*64, "b"*64)):
+            self.assertEqual(self.workday.vm_tick(controller, read), 1)
+            resumed = Workday(self.workday.state_dir)
+            deferred = resumed.pr_steps()["vm_queue"]["tasks"][0]
+            self.assertIn("Auth", deferred["status"])
+            retry_at = datetime.datetime.fromisoformat(deferred["retry_at"])
+            self.assertGreaterEqual(retry_at, now + datetime.timedelta(hours=24))
+            self.assertIsNone(deferred["receipt"])
+            resumed.vm_tick(controller, read)
+            self.assertEqual(controller.start.call_args.args[0]["url"], second["url"])
+            self.assertEqual(controller.start.call_count, 2)
+
     def test_vm_unknown_start_and_incomplete_receipt_hold_the_serial_slot(self):
         evidence = self._pending_vm_step(11)
         controller = mock.Mock()

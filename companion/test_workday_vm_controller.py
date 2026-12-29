@@ -137,6 +137,33 @@ class ControllerBridgeTest(unittest.TestCase):
             self.assertEqual(self.calls.count("web_start"), 1)
             self.assertTrue(self.held)
 
+    def test_auth_baseline_rejection_is_safe_and_survives_a_poll(self):
+        marker = "private controller diagnostic"
+
+        def rejected(method, args):
+            result = self.rpc(method, args)
+            if method == "web_start":
+                return {"started": False, "failure_category": "no_eligible_vm",
+                        "instance_failures": {"primary": "auth_baseline_unavailable", "secondary": marker},
+                        "error": marker}
+            return result
+
+        with patch.object(vm, "_rpc", rejected):
+            outcome = vm.start(self.task)
+            self.assertEqual(outcome["state"], "unavailable")
+            self.assertEqual(outcome["defer"], "auth_baseline_unavailable")
+            self.assertIn("verified installed Auth build", outcome["detail"])
+            self.assertNotIn(marker, repr(outcome))
+            self.assertFalse(self.held)
+            self.assertEqual(self.calls.count("vm_release"), 1)
+            recovered = vm.poll(self.task)
+            self.assertEqual(recovered["defer"], outcome["defer"])
+            self.assertEqual(recovered["state"], "unadmitted")
+        for failures in ({"primary": marker}, marker, None):
+            fallback = vm._declined_test({"failure_category": "no_eligible_vm", "instance_failures": failures})
+            self.assertEqual(fallback["defer"], "test_declined")
+            self.assertNotIn(marker, repr(fallback))
+
     def test_incomplete_cleanup_holds_lease(self):
         def dirty(method, args):
             result = self.rpc(method, args)

@@ -182,6 +182,18 @@ def _release(path, rec):
     return rec["outcome"]
 
 
+def _declined_test(result):
+    # The controller may attach diagnostics containing paths or capability data.
+    # Match fixed codes and return only locally authored messages to K2.
+    failures = result.get("instance_failures")
+    if (result.get("failure_category") == "no_eligible_vm" and isinstance(failures, dict)
+            and failures.get("primary") == "auth_baseline_unavailable"):
+        return _answer("unavailable", "Primary VM needs a verified installed Auth build before this PR test can run. "
+                       "The test was deferred for up to 24 hours.", defer="auth_baseline_unavailable")
+    return _answer("unavailable", "Controller declined this test before admission. Workday will recheck it in five minutes.",
+                   defer="test_declined")
+
+
 def start(task):
     path = _journal(task)
     history = []
@@ -238,7 +250,7 @@ def start(task):
                       "test_file": task["fixture"], "test_case": rec["case"], "chatgpt_mode": "mock", "test_resource_slot": 2,
                       "reservation_token": rec["capability"], "contact_session_id": task["request_id"]})
         if result.get("started") is False and not result.get("job_id"):
-            rec.update(phase="releasing", outcome=_answer("unavailable", "Controller declined the test before admission."))
+            rec.update(phase="releasing", outcome=_declined_test(result))
             _save(path, rec)
             return _release(path, rec)
         if result.get("started") is not True or not re.fullmatch(r"[a-f0-9]{32}", str(result.get("job_id", ""))):
@@ -261,12 +273,12 @@ def poll(task):
     try:
         if rec["phase"] == "done":
             if rec["outcome"]["state"] == "unavailable":
-                return _answer("unadmitted", rec["outcome"]["detail"], request_id=rec["request_id"])
+                return {**rec["outcome"], "state": "unadmitted", "request_id": rec["request_id"]}
             return rec["outcome"]
         if rec["phase"] == "releasing":
             outcome = _release(path, rec)
             if outcome["state"] == "unavailable":
-                return _answer("unadmitted", outcome["detail"], request_id=rec["request_id"])
+                return {**outcome, "state": "unadmitted", "request_id": rec["request_id"]}
             return outcome
         if rec["phase"] == "reserving":
             row = _primary()

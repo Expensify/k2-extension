@@ -1681,9 +1681,15 @@ class Workday:
                 db.execute("UPDATE pr_vm_active SET task_json=?,state=?,detail=? WHERE slot=1",
                            (json.dumps({k:v for k,v in task.items() if k not in ("detail","state")}), state, detail))
                 return 10
+            deferred = not terminal and reply.get("defer") in ("auth_baseline_unavailable", "test_declined")
+            if deferred:
+                delay = datetime.timedelta(hours=24) if reply["defer"] == "auth_baseline_unavailable" else datetime.timedelta(minutes=5)
+                deadline = datetime.datetime.now(datetime.timezone.utc) + delay
+                db.execute("INSERT OR REPLACE INTO pr_vm_wait VALUES (?,?,?,?)",
+                           (task["run_id"], task["fixture"], detail, deadline.isoformat()))
             db.execute("DELETE FROM pr_vm_active WHERE slot=1")
             self._vm_message(db, detail)
-        return 1 if terminal else 60
+        return 1 if terminal or deferred else 60
 
     def _vm_source_identity(self, step, fixture):
         tree = self.state_dir.resolve() / "worktrees" / "Web-Expensify" / step["run_id"]
