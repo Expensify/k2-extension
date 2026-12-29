@@ -15,6 +15,7 @@ import SortableGroup from '../../component/sortable-group/SortableGroup';
 import DashboardDnd from '../../component/dashboard-dnd/DashboardDnd';
 import DropZone from '../../component/dashboard-dnd/DropZone';
 import Todo from './Todo';
+import BackToTop from '../../component/back-to-top/BackToTop';
 
 const propTypes = {
     /** The number of milliseconds to refresh the list of issues */
@@ -25,11 +26,12 @@ function ListIssues(props) {
     const [preferences] = useOnyx(ONYXKEYS.PREFERENCES);
     // Stacked unless the user chose the side column
     const isStacked = (preferences || {}).isLayoutStacked !== false;
+    const hasCompactCards = !!(preferences || {}).hasCompactCards;
     const theme = (preferences || {}).theme;
 
     return (
         <div
-            className={`issueList${isStacked ? ' k2-stacked' : ''}${theme ? ` k2-theme-${theme}` : ''}`}
+            className={`issueList${isStacked ? ' k2-stacked' : ''}${hasCompactCards ? ' k2-compact' : ''}${theme ? ` k2-theme-${theme}` : ''}`}
         >
             <Toolbar />
 
@@ -86,6 +88,8 @@ function ListIssues(props) {
                     ]}
                 />
             </DashboardDnd>
+
+            <BackToTop />
 
             {/* Hide these for now while we focus on NewDot */}
             {/* <Filters />

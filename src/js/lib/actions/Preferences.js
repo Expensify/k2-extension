@@ -166,6 +166,13 @@ function setIsLayoutStacked(value) {
 }
 
 /**
+ * @param {Boolean} value whether cards are smaller and issue cards show only their title
+ */
+function setHasCompactCards(value) {
+    ReactNativeOnyx.merge(ONYXKEYS.PREFERENCES, {hasCompactCards: value});
+}
+
+/**
  * @param {Boolean} value
  */
 function setShouldSortPRsByPriority(value) {
@@ -183,6 +190,7 @@ function setItemOrder(listKey, order) {
 export {
     setItemOrder,
     setIsLayoutStacked,
+    setHasCompactCards,
     setTableView,
     setPanelOrder,
     isPanelCollapsed,

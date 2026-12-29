@@ -21,6 +21,11 @@ $color-light-blue: #12a4d5;
 $color-darker-green: #2cb528;
 $color-dark-yellow: #daa520;
 
+// The star of the issue's owner, on the dashboard and in the assignees of an issue page
+.owner {
+    color: $color-dark-yellow !important;
+}
+
 .k2dashboard,
 .passwordform {
     max-width: min(1680px, calc(100vw - 100px));
@@ -63,6 +68,36 @@ $color-dark-yellow: #daa520;
     gap: 12px;
 }
 
+// The toolbar stays at the top of the window while the lists scroll under it
+.k2dashboard .k2-toolbar {
+    background: var(--bgColor-default, #ffffff);
+    // Reaches to the edges of the dashboard, so nothing shows beside it
+    margin: -12px -32px;
+    padding: 12px 32px;
+    position: sticky;
+    top: 0;
+    transition: box-shadow 0.15s;
+    z-index: 30;
+
+    &.k2-stuck {
+        box-shadow: 0 6px 12px -6px rgba(0, 0, 0, 0.35);
+    }
+}
+
+.k2dashboard .k2-back-to-top {
+    background: var(--bgColor-default, #ffffff);
+    bottom: 24px;
+    border-radius: 50%;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    height: 36px;
+    justify-content: center;
+    padding: 0;
+    position: fixed;
+    width: 36px;
+    right: 24px;
+    z-index: 30;
+}
+
 .k2-brand {
     align-items: center;
     display: flex;
@@ -100,6 +135,10 @@ $color-dark-yellow: #daa520;
     min-height: 28px;
     padding: 0 10px;
 
+    &:disabled {
+        cursor: default;
+        opacity: 0.6;
+    }
     &[aria-pressed='true'] {
         background: var(--bgColor-success-muted, #dafbe1);
         border-color: var(--borderColor-success-muted, #4ac26b);
@@ -174,6 +213,16 @@ $color-dark-yellow: #daa520;
     }
 }
 
+// Every option of the main menu looks the same, and its text says what it is set to
+.k2-toolbar .k2-menu-panel .k2-chip {
+    &,
+    &[aria-pressed='true'] {
+        background: transparent;
+        border-color: var(--borderColor-default, #d1d9e0);
+        color: var(--fgColor-default, #1f2328);
+    }
+}
+
 // The chat picker of a task opens past the edge of the To do panel
 .k2dashboard .panel.k2-todo {
     overflow: visible;
@@ -231,8 +280,8 @@ $color-dark-yellow: #daa520;
 }
 
 // An overdue issue has to stand out from the rest of its column
-.k2dashboard .k2-table .panel .panel-item:has(> .issue.overdue),
-.k2dashboard .panel-item:has(> .issue.overdue) {
+.k2dashboard .k2-table .panel .panel-item:has(.issue.overdue),
+.k2dashboard .panel-item:has(.issue.overdue) {
     background: var(--bgColor-danger-muted, #ffebe9);
     border-color: var(--borderColor-danger-muted, #ff8182);
 }
@@ -692,20 +741,6 @@ $color-dark-yellow: #daa520;
             padding: 14px 10px;
         }
 
-        // A long column scrolls inside itself so the columns beside it stay in view
-        max-height: max(480px, calc(100vh - 140px));
-        overflow-y: auto;
-
-        > .panel-title:not(.k2-collapsed) {
-            background: var(--bgColor-muted, #f6f8fa);
-            // Covers the top padding of the column too, so cards do not show above the header while scrolling
-            margin: -14px 0 0;
-            padding: 14px 0 0;
-            position: sticky;
-            top: -14px;
-            z-index: 2;
-        }
-
         .panel-title {
             padding: 0;
         }
@@ -897,6 +932,7 @@ $color-dark-yellow: #daa520;
 
         .k2-title-main {
             flex: 0 1 auto;
+            margin-right: auto;
         }
         .k2-title-text {
             font-size: 16px;
@@ -1045,6 +1081,20 @@ $color-dark-yellow: #daa520;
     }
 }
 
+.k2-star {
+    background: none;
+    border: none;
+    color: var(--fgColor-muted, #656d76);
+    font-size: 14px;
+    line-height: 1;
+    margin-right: 5px;
+    padding: 0;
+
+    &.k2-tag-button:hover {
+        text-decoration: none;
+    }
+}
+
 .k2-issue-tags {
     align-items: center;
     display: flex;
@@ -1081,6 +1131,10 @@ $color-dark-yellow: #daa520;
     }
     &.help-wanted {
         color: var(--fgColor-success, #1a7f37);
+    }
+    &.contributor-assigned,
+    &.waiting-for-customer {
+        color: var(--fgColor-done, #8250df);
     }
 }
 
@@ -1150,8 +1204,9 @@ $color-dark-yellow: #daa520;
     cursor: pointer;
     padding-bottom: 6px;
 
+    // The rows of a table and of a theme set their own display, and a minimized panel hides them all the same
     ~ * {
-        display: none;
+        display: none !important;
     }
 
     // A minimized section has no panel left to sit above, so it takes the panel look itself
@@ -1194,6 +1249,45 @@ $color-dark-yellow: #daa520;
     display: contents;
 }
 
+// Compact cards fit more issues on the screen. Tables are left alone, because their labels take no extra height.
+.k2dashboard .k2-compact {
+    .k2-issue-tags:not(.k2-table *) {
+        display: none;
+    }
+    .panel.k2-column:not(.k2-table *) {
+        gap: 4px;
+    }
+    .panel:not(.k2-rows, .k2-table *) .panel-item {
+        padding: 5px 10px;
+    }
+    .panel:not(.k2-rows, .k2-column, .k2-table *) .panel-item {
+        margin-top: 4px;
+    }
+
+    // With the labels hidden, the color of a title shows its status, as the Minimalist theme does
+    .issue:not(.k2-table *) {
+        &.waiting-for-customer,
+        &.contributor-assigned {
+            color: var(--fgColor-done, #8250df);
+        }
+        &.help-wanted,
+        &.challenge-sent,
+        &.hold,
+        &.nonowner {
+            color: var(--fgColor-muted, #59636e);
+        }
+        &.planning {
+            color: var(--fgColor-attention, #9a6700);
+        }
+        &.reviewing {
+            color: var(--fgColor-disabled, #818b98);
+        }
+        &.overdue {
+            color: var(--fgColor-danger, #d1242f);
+        }
+    }
+}
+
 .k2-table-head {
     display: none;
 }
@@ -1212,7 +1306,7 @@ $color-dark-yellow: #daa520;
 
     .k2-side {
         align-items: flex-start;
-        column-gap: 16px;
+        gap: 16px;
         display: flex;
         flex-wrap: wrap;
 
@@ -1225,6 +1319,11 @@ $color-dark-yellow: #daa520;
             }
         }
     }
+}
+
+// Stacked by choice, each list gets the full width, so a PR fits on one line
+.k2dashboard .k2-stacked .k2-layout .k2-side > .k2-sortable-panel {
+    flex-basis: 100%;
 }
 
 // A minimized column is a narrow upright strip with no room for a word, so it shows the icon instead
@@ -1246,24 +1345,24 @@ $color-dark-yellow: #daa520;
     }
 }
 
-// A side panel is narrow, so Hide stays beside its title and the other buttons take the row below
-.k2dashboard
-    .k2-side
-    .k2-sortable-panel:not(.k2-table)
-    .panel-title:not(.k2-collapsed)
-    .k2-title-actions {
-    flex: 0 0 100%;
-    justify-content: flex-start;
-    order: 1;
+// In a narrow side panel, Hide stays beside the title and the other buttons take the row below. A wide one
+// keeps them all on the title row, so they stay put when the panel switches between cards and a table.
+.k2-side > .k2-sortable-panel {
+    container-type: inline-size;
+}
+// Wide enough for either label, so the buttons beside it stay put when it changes
+.k2dashboard .k2-table-toggle {
+    min-width: 58px;
+}
+@container (max-width: 560px) {
+    .k2dashboard .k2-side .panel-title:not(.k2-collapsed) .k2-title-actions {
+        flex: 0 0 100%;
+        justify-content: flex-start;
+        order: 1;
+    }
 }
 
-.k2dashboard .k2-table-toggle[aria-pressed='true'] {
-    background: var(--bgColor-success-muted, #dafbe1);
-    border-color: var(--borderColor-success-muted, #4ac26b);
-    color: var(--fgColor-success, #1a7f37);
-}
-
-$k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
+$k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr);
 
 .k2dashboard .k2-table {
     .k2-columns {
@@ -1273,9 +1372,6 @@ $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
     }
     .k2-columns > .k2-sortable-panel {
         flex: none;
-    }
-    .panel.k2-column {
-        max-height: none;
     }
 
     .panel:not(.k2-rows),
@@ -1332,7 +1428,8 @@ $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
         margin: 0;
     }
 
-    .panel-item > .issue {
+    .panel-item > .issue,
+    .panel-item > .k2-issue-title {
         grid-column: 1;
         grid-row: 1;
         min-width: 0;
@@ -1348,6 +1445,7 @@ $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
         overflow: hidden;
     }
     .k2-cell-status {
+        flex-wrap: wrap;
         grid-column: 2;
     }
     .k2-cell-bounty {
@@ -1359,12 +1457,9 @@ $k2-issue-columns: minmax(0, 2.2fr) 130px 64px 138px minmax(0, 1fr) 150px;
     .k2-cell-type {
         grid-column: 5;
     }
-    .k2-cell-owner {
-        grid-column: 6;
-    }
     .panel-item .AvatarStack {
         float: none !important;
-        grid-column: 7;
+        grid-column: 6;
         grid-row: 1;
         justify-self: end;
         margin: 0 !important;

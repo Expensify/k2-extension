@@ -122,26 +122,37 @@ class ListItemIssue extends React.Component {
 
     render() {
         this.parseIssue();
-        const {displayTitle, statuses, cells, tags} = IssueTags.getIssueTags(this.props.issue);
+        const {displayTitle, owner, statuses, cells, tags} = IssueTags.getIssueTags(
+            this.props.issue,
+        );
         return (
             <div className="panel-item">
                 <AddToPlanButton url={this.props.issue.url} title={this.props.issue.title} />
-                <a
-                    href={this.props.issue.url}
-                    className={this.getClassName()}
-                    title={this.props.issue.title}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                >
-                    {this.isHourly}
-                    {this.isDaily}
-                    {this.isWeekly}
-                    {this.isMonthly}
-                    {this.isWhatsNext}
-                    {this.isNewhire}
-                    {this.isWaitingForCustomer}
-                    {displayTitle}
-                </a>
+                <span className="k2-issue-title">
+                    {owner && (
+                        <IssueTag
+                            text={owner}
+                            symbol={this.isCurrentUserOwner ? '★' : '☆'}
+                            className={`k2-star${this.isCurrentUserOwner ? ' owner' : ''}`}
+                        />
+                    )}
+                    <a
+                        href={this.props.issue.url}
+                        className={this.getClassName()}
+                        title={this.props.issue.title}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                    >
+                        {this.isHourly}
+                        {this.isDaily}
+                        {this.isWeekly}
+                        {this.isMonthly}
+                        {this.isWhatsNext}
+                        {this.isNewhire}
+                        {this.isWaitingForCustomer}
+                        {displayTitle}
+                    </a>
+                </span>
 
                 {this.props.showAttendees && (
                     <div className="AvatarStack AvatarStack--right ml-2 flex-1 flex-shrink-0">

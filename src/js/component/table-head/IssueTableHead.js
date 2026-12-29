@@ -18,7 +18,6 @@ function IssueTableHead(props) {
             <span>Bounty</span>
             <span>Payment</span>
             <span>Type</span>
-            <span>Owner</span>
             {props.showAttendees && <span>Assigned</span>}
         </div>
     );

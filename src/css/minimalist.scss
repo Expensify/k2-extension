@@ -22,14 +22,13 @@ body.k2-page-active:has(.k2-theme-minimalist) #repository-container-header {
     }
     .k2-toolbar {
         justify-content: flex-end;
+        margin: -8px -24px;
+        padding: 8px 24px;
     }
 
     .k2-layout,
     .k2-columns {
         gap: 12px 16px;
-    }
-    &.k2-stacked .k2-side > .k2-sortable-panel {
-        flex-basis: 100%;
     }
 
     // Panels are plain cards, and a dot next to the title shows the priority
@@ -41,8 +40,6 @@ body.k2-page-active:has(.k2-theme-minimalist) #repository-container-header {
 
         &.k2-column {
             display: block;
-            max-height: none;
-            overflow: hidden;
         }
         &.hourly {
             --k2-panel-dot: #d52354;
@@ -201,7 +198,8 @@ body.k2-page-active:has(.k2-theme-minimalist) #repository-container-header {
         .issue {
             flex: 0 1 auto;
         }
-        &:not(.k2-pr) .issue {
+        .k2-issue-title {
+            flex: 0 1 auto;
             margin-right: auto;
         }
         .panel-item-meta {
