@@ -164,19 +164,32 @@ def result_from_message(message):
     }
 
 
-def evidence_route(question, action):
+def evidence_route(question, action, title=""):
     """Explain the smallest safe next action. Unknown requests stay with the user."""
     text = (question + " " + action).lower()
+    email_migration = title.lower().startswith("[new email design sys]") and "notification" in title.lower()
+    if ("cohort" in text and "prerequisite" in text and
+            re.search(r"(?:once|after) [^.?!]{1,160}prerequisites? (?:is|are) ready", text)):
+        return {"owner": "dependency", "reason": "Check the linked prerequisites at the next daily pass. Only request cohort approval once they are ready. Do not run the query or enroll customers."}
     gates = (
         (r"\b(cohort|query|enrollment)\b", "Production data access, query approval or enrollment needs an authorized person."),
         (r"\b(dispute|exception to|authorize)\b", "An exception or authorization is a human decision."),
         (r"\b(close|closure|wrap-up)\b", "Closing an issue or choosing its remaining scope needs your decision."),
-        (r"\b(assigned out|assign|activated|deferred)\b", "Changing ownership or activating deferred work needs your decision."),
+
         (r"\b(should we accept|decide whether to accept)\b", "The reported behavior leaves a product choice."),
     )
     for pattern, reason in gates:
         if re.search(pattern, text):
             return {"owner": "user", "reason": reason}
+    if email_migration and "web-expensify" in text and "checkout" in text and "reachability" in text:
+        return {"owner": "agent", "checkout": "Web-Expensify",
+                "reason": "Check the notification in Web-Expensify at origin/main and in git history. Trace its callers or removal and look for a replacement. Cite the revision and paths. Ask about retiring the migration only if no replacement is found."}
+    if email_migration and "low-priority" in text and "migration" in text and "activated" in text:
+        return {"owner": "agent", "idle": True, "reason": "At idle capacity, compare the legacy notifications with a migrated example and prepare a scoped implementation and QA handoff. Leave publication and assignment to the owner."}
+    if title.lower().startswith("[bug]") and "assigned out" in text and "integration test" in text:
+        return {"owner": "agent", "reason": "Inspect the reported behavior and existing tests. Identify the smallest fix and regression case before recommending an assignment. Do not assign anyone."}
+    if re.search(r"\b(assigned out|assign|activated|deferred)\b", text):
+        return {"owner": "user", "reason": "Changing ownership or activating deferred work needs your decision."}
     if re.search(r"\b(stopped|persisted|recurred) after (?:pr|the fix|the merge)\b", text):
         return {"owner": "agent", "reason": "Check dated issue comments and the linked fix for a post-merge report. Ask for a pilot observation only if the record lacks one."}
     if "alert-quality" in text and "lookup miss" in text:
@@ -336,6 +349,17 @@ class Workday:
                     db.execute("""UPDATE code_handoffs SET next_action =
                                   'Agent: inspect the blocker and verify the saved patch. No user input requested.'
                                   WHERE run_id = ?""", (handoff["run_id"],))
+            # Recover recent completed reports whose owner decision lacked an explicit question.
+            for run in db.execute("""SELECT r.* FROM runs r WHERE r.status='complete' AND r.run_kind='triage'
+                    AND r.started_at>=? AND r.result_json IS NOT NULL AND r.snapshot_digest IS NOT NULL
+                    AND r.title LIKE '[New Email Design Sys]%' AND NOT manual_only(r.title)
+                    AND NOT EXISTS (SELECT 1 FROM runs newer WHERE newer.issue_url=r.issue_url AND newer.rowid>r.rowid)
+                    AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.run_id=r.id AND d.source='worker')
+                    AND NOT EXISTS (SELECT 1 FROM personal_handoffs h WHERE h.issue_url=r.issue_url)""", (local_day_start(),)):
+                result = result_from_message(run["result_json"])
+                question = self._retirement_question(run, result)
+                if question and not result.get("question"):
+                    self._record_worker_question(db, run, result, question, run["snapshot_digest"])
             if self.manual_fistbumps:
                 now = timestamp()
                 requests = db.execute("""SELECT id FROM decisions WHERE manual_only(title)
@@ -511,7 +535,7 @@ class Workday:
                 if run["ended_at"]:
                     elapsed_seconds += max(0, int((datetime.datetime.fromisoformat(run["ended_at"]) -
                                                    datetime.datetime.fromisoformat(run["started_at"])).total_seconds()))
-            pending_questions = db.execute("SELECT COUNT(*) FROM decisions WHERE NOT manual_only(title) AND issue_url NOT IN (SELECT issue_url FROM personal_handoffs) AND status IN ('pending', 'stale', 'waiting_user')").fetchone()[0]
+            pending_questions = self._attention_count(db)
             questions_today = db.execute("SELECT COUNT(*) FROM decisions WHERE created_at >= ? AND source = 'worker'", (local_day_start(),)).fetchone()[0]
             qa_fixture_checks = db.execute("SELECT COUNT(*) FROM qa_handoffs WHERE created_at >= ? AND status = 'fixture_check'", (local_day_start(),)).fetchone()[0]
             blocked_code = db.execute("SELECT COUNT(*) FROM code_handoffs WHERE updated_at >= ? AND status = 'blocked'", (local_day_start(),)).fetchone()[0]
@@ -977,15 +1001,28 @@ class Workday:
     def _followup_route(db, row):
         if row["source"] != "worker" or row["status"] not in ("pending", "ready", "stale"):
             return None
-        route = evidence_route(row["question"], row["proposed_action"])
+        route = evidence_route(row["question"], row["proposed_action"], row["title"])
         if row["chosen_owner"] == "agent" and row["status"] in ("ready", "stale"):
             route = {"owner": "agent", "reason": "Apply your issue-specific guidance to a fresh snapshot and perform its read-only evidence checks."}
-        latest = db.execute("SELECT id, parent_run_id, status, run_kind FROM runs WHERE issue_url=? ORDER BY rowid DESC LIMIT 1",
+        latest = db.execute("SELECT id, parent_run_id, status, run_kind, checkout_name, started_at FROM runs WHERE issue_url=? ORDER BY rowid DESC LIMIT 1",
                             (row["issue_url"],)).fetchone()
         if (not latest or latest["id"] != row["run_id"] or latest["status"] != "complete" or
-                latest["run_kind"] != "triage" or latest["parent_run_id"] and not row["chosen_owner"]):
+                latest["run_kind"] != "triage"):
             return {"owner": "user", "reason": "Review the latest investigation before another follow-up."}
+        if route["owner"] == "dependency":
+            route["due"] = latest["started_at"] < local_day_start()
+        elif latest["parent_run_id"] and not row["chosen_owner"]:
+            # One extra correction when the first evidence worker searched the wrong repo.
+            parent = db.execute("SELECT parent_run_id FROM runs WHERE id=?", (latest["parent_run_id"],)).fetchone()
+            if not (route.get("checkout") and route["checkout"] != latest["checkout_name"] and parent and not parent[0]):
+                return {"owner": "user", "reason": "Review the latest investigation before another follow-up."}
         return route
+
+    @classmethod
+    def _attention_count(cls, db):
+        rows = db.execute("""SELECT * FROM decisions WHERE NOT manual_only(title) AND issue_url NOT IN
+            (SELECT issue_url FROM personal_handoffs) AND status IN ('pending','stale','waiting_user')""")
+        return sum((cls._followup_route(db, row) or {}).get("owner", "user") == "user" for row in rows)
 
     @classmethod
     def _decision_view(cls, db, row):
@@ -1015,9 +1052,7 @@ class Workday:
                 db.execute("INSERT INTO decision_events VALUES (?, ?, ?)",
                            (item["id"], now, "Snooze ended; input request is pending again"))
             rows = db.execute("SELECT * FROM decisions WHERE NOT manual_only(title) AND issue_url NOT IN (SELECT issue_url FROM personal_handoffs) ORDER BY rowid DESC LIMIT 30").fetchall()
-            attention_count = db.execute(
-                "SELECT COUNT(*) FROM decisions WHERE NOT manual_only(title) AND issue_url NOT IN (SELECT issue_url FROM personal_handoffs) AND status IN ('pending', 'stale', 'waiting_user')"
-            ).fetchone()[0]
+            attention_count = self._attention_count(db)
             decisions = [self._decision_view(db, row) for row in rows]
             corrections = []
             for row in db.execute("""SELECT issue_url, question, proposed_action FROM decisions WHERE source='worker'
@@ -1110,33 +1145,47 @@ class Workday:
             if fields.get("status") == "complete" and run["run_kind"] != "implementation" and self._is_code_step(result):
                 self._prepare_code_in_db(db, run, issue)
                 return
-            if fields.get("status") != "complete" or not result or result.get("next_owner") != "user" or not result.get("question", "").strip():
+            if fields.get("status") == "complete" and result and result.get("next_owner") == "user":
+                question = (result.get("question") or "").strip() or self._retirement_question(run, result)
+                if question:
+                    self._record_worker_question(db, run, result, question, self._snapshot_digest(issue))
+
+    @staticmethod
+    def _retirement_question(run, result):
+        if (run["run_kind"] == "triage" and result.get("next_owner") == "user"
+                and run["title"].lower().startswith("[new email design sys]")
+                and result.get("evidence_links") and "superseded by removal" in (result.get("next_step") or "").lower()):
+            return "Should this email migration be marked obsolete because the notification was removed, or is there a replacement you want migrated?"
+        return ""
+
+    def _record_worker_question(self, db, run, result, question, digest):
+        now = timestamp()
+        decision_id = str(uuid.uuid4())
+        cursor = db.execute(
+            """INSERT OR IGNORE INTO decisions (
+                id, run_id, issue_url, title, question, proposed_action, evidence_json,
+                snapshot_digest, status, next_owner, source, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'user', 'worker', ?, ?)""",
+            (decision_id, run["id"], run["issue_url"], run["title"][:500], question[:500],
+             (result.get("next_step") or "Review the investigation and answer the worker's question.")[:500],
+             json.dumps(result.get("evidence_links", [])[:5]),
+             digest, now, now),
+        )
+        if cursor.rowcount:
+            decision = db.execute("SELECT * FROM decisions WHERE id=?", (decision_id,)).fetchone()
+            route = self._followup_route(db, decision) or {}
+            if route.get("owner") in ("agent", "dependency"):
+                waiting = route["owner"] == "dependency"
+                detail = ("Waiting for prerequisite: " if waiting else "Queued read-only evidence check: ") + route["reason"]
+                db.execute("UPDATE decisions SET status=?, check_result=? WHERE id=?",
+                           ("pending" if waiting else "ready", route["reason"], decision_id))
+                db.execute("INSERT INTO decision_events VALUES (?,?,?)", (decision_id, now, detail))
+                db.execute("INSERT INTO activity VALUES (?,?,?)", (run["id"], now, detail))
                 return
-            digest = self._snapshot_digest(issue)
-            now = timestamp()
-            decision_id = str(uuid.uuid4())
-            cursor = db.execute(
-                """INSERT OR IGNORE INTO decisions (
-                    id, run_id, issue_url, title, question, proposed_action, evidence_json,
-                    snapshot_digest, status, next_owner, source, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'user', 'worker', ?, ?)""",
-                (decision_id, run_id, issue["url"], issue["title"][:500], result["question"][:500],
-                 (result.get("next_step") or "Review the investigation and answer the worker's question.")[:500],
-                 json.dumps(result.get("evidence_links", [])[:5]),
-                 digest, now, now),
-            )
-            if cursor.rowcount:
-                if run["run_kind"] == "triage" and not run["parent_run_id"]:
-                    route = evidence_route(result["question"], result.get("next_step") or "")
-                    if route["owner"] == "agent":
-                        db.execute("UPDATE decisions SET status='ready', check_result=? WHERE id=?", (route["reason"], decision_id))
-                        db.execute("INSERT INTO decision_events VALUES (?,?,?)", (decision_id, now, route["reason"]))
-                        db.execute("INSERT INTO activity VALUES (?,?,?)", (run_id, now, "Queued read-only evidence check: " + route["reason"]))
-                        return
-                db.execute("INSERT INTO decision_events VALUES (?, ?, ?)",
-                           (decision_id, now, "Worker requested your input after the investigation"))
-                db.execute("INSERT INTO activity VALUES (?, ?, ?)",
-                           (run_id, now, "Waiting for your input in K2 Needs you"))
+            db.execute("INSERT INTO decision_events VALUES (?, ?, ?)",
+                       (decision_id, now, "Worker requested your input after the investigation"))
+            db.execute("INSERT INTO activity VALUES (?, ?, ?)",
+                       (run["id"], now, "Waiting for your input in K2 Needs you"))
 
     def respond_to_decision(self, decision_id, choice, guidance="", issue=None, actor=None):
         choices = ("approve", "approve_agent", "revise", "user_take", "ask_clarification", "snooze", "reopen", "complete", "dismiss")
@@ -1594,7 +1643,7 @@ class Workday:
                 AND NOT manual_only(title) AND issue_url NOT IN (SELECT issue_url FROM personal_handoffs)
                 ORDER BY rowid DESC"""):
             route = self._followup_route(db, row)
-            if route and route["owner"] == "agent":
+            if route and (route["owner"] == "agent" or route.get("due")):
                 followups[row["issue_url"]] = (row, route)
             elif row["status"] != "ready":
                 blocked.add(row["issue_url"])
@@ -1604,9 +1653,10 @@ class Workday:
         blockers = self._runner_blockers(db, queue).keys()
         skip = self._tried_today(db, retry_paused) | self._waiting_urls(db) | blockers
         members = set(dispatch["initial_urls"]) if dispatch.get("active") and "initial_urls" in dispatch else None
-        followups = self._agent_followups(db).keys() - blockers
-        return [item for item in queue if self._eligible(item, all_types) and (item["url"] not in skip or item["url"] in followups)
+        followups = self._agent_followups(db)
+        ready = [item for item in queue if self._eligible(item, all_types) and (item["url"] not in skip or item["url"] in followups and item["url"] not in blockers)
                 and (members is None or item["url"] in members)]
+        return sorted(ready, key=lambda item: bool(followups.get(item["url"], (None, {}))[1].get("idle")))
 
     @staticmethod
     def _require_unparked(db, url):
@@ -1660,6 +1710,8 @@ class Workday:
                 "SELECT issue_url,status FROM runs WHERE started_at>=? OR status='running' ORDER BY rowid", (local_day_start(),))}
             waiting = self._waiting_urls(db)
             followups = self._agent_followups(db)
+            dependencies = {r["issue_url"] for r in db.execute("SELECT * FROM decisions WHERE status='pending' AND source='worker'")
+                            if (self._followup_route(db, r) or {}).get("owner") == "dependency"}
             paused = db.execute("SELECT value FROM settings WHERE key = 'paused'").fetchone()
             tried = self._tried_today(db, bool(paused and paused[0] == "1"))
             blockers = self._runner_blockers(db, rows)
@@ -1685,6 +1737,8 @@ class Workday:
                     disposition = row["state"]
                 elif url in followups and url not in blockers:
                     disposition = "Queued for evidence check"
+                elif url in dependencies:
+                    disposition = "Waiting for prerequisite"
                 elif url in waiting:
                     disposition = "Waiting for input"
                 elif url in blockers:
@@ -1785,7 +1839,7 @@ class Workday:
                     raise ValueError("This follow-up changed. Refresh requests before continuing.")
                 digest = self._snapshot_digest(issue)
                 bugbot = bool(BUGBOT.search(issue["title"]))
-                checkout = self._select_checkout(root, issue, repository)
+                checkout = self._select_checkout(root, issue, (followup[1].get("checkout") if followup else None) or repository)
                 if checkout is None:
                     checkout = self.state_dir / "triage-workspace"
                     checkout.mkdir(exist_ok=True)
@@ -1913,7 +1967,8 @@ class Workday:
                 f"Perform one read-only evidence follow-up for {issue['url']}. "
                 "Use the refreshed snapshot, dated comments and relevant available local source. "
                 "Apply the evidence-first routing rule: find the fact before asking a person. "
-                "Separate what a fix changes from what a pilot actually observed after deployment. "
+                "Request a dated pilot observation only when it would change the decision. "
+                "For pending prerequisites, check the issue and linked evidence only; leave production actions for approval. "
                 "If still blocked, identify exactly what you checked and the smallest missing observation. "
                 "Keep approvals for product, production data, ownership, PRs and external actions with the user. "
                 "The following saved question and issue-specific guidance describe the investigation within those limits. "

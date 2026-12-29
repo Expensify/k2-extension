@@ -241,7 +241,7 @@ class WorkdayNeedsYou extends React.Component {
                     <strong>Proposed next step:</strong> {decision.proposed_action}
                 </p>
                 <p>
-                    <strong>Proposed next actor:</strong> {proposedActor}
+                    <strong>Original proposed actor:</strong> {proposedActor}
                 </p>
                 {!!decision.evidence_links.length && (
                     <p>
@@ -268,7 +268,13 @@ class WorkdayNeedsYou extends React.Component {
                     <div>
                         <strong>
                             Routing replay ·{' '}
-                            {decision.routing.owner === 'agent' ? 'Agent first' : 'You'}
+                            {
+                                {
+                                    agent: 'Agent first',
+                                    dependency: 'Waiting for prerequisite',
+                                    user: 'You',
+                                }[decision.routing.owner]
+                            }
                         </strong>
                         <p>{decision.routing.reason}</p>
                         {decision.routing.owner === 'agent' && (
@@ -472,12 +478,22 @@ class WorkdayNeedsYou extends React.Component {
     }
 
     render() {
+        const [needsAnswer, other] = _.partition(
+            this.state.decisions,
+            decision =>
+                ['pending', 'stale', 'waiting_user'].includes(decision.status) &&
+                (!decision.routing || decision.routing.owner === 'user'),
+        );
+        const [scheduled, history] = _.partition(other, decision =>
+            ['agent', 'dependency'].includes(decision.routing && decision.routing.owner),
+        );
         return (
             <section className="k2-workday-needs-you">
                 <h3>{`Needs you (${this.state.attentionCount === null ? '?' : this.state.attentionCount})`}</h3>
                 <p>
-                    Workday checks whether an agent can gather more evidence before asking you.
-                    Eligible read-only follow-ups run during Workday or individually from this list.
+                    Workday checks whether an agent can gather more evidence before asking you. The
+                    count includes questions and handoffs waiting on you. Agent follow-ups run
+                    during Workday. Dependency checks become eligible the next day.
                 </p>
                 <details>
                     <summary>Evidence-first routing · past corrections</summary>
@@ -533,7 +549,19 @@ class WorkdayNeedsYou extends React.Component {
                         {this.props.renderHandoff(row.url)}
                     </section>
                 ))}
-                <ul>{_.map(this.state.decisions, decision => this.renderDecision(decision))}</ul>
+                <ul>{_.map(needsAnswer, decision => this.renderDecision(decision))}</ul>
+                {!!scheduled.length && (
+                    <details>
+                        <summary>{`Agent and dependency follow-ups (${scheduled.length})`}</summary>
+                        <ul>{_.map(scheduled, decision => this.renderDecision(decision))}</ul>
+                    </details>
+                )}
+                {!!history.length && (
+                    <details>
+                        <summary>Other requests and past decisions</summary>
+                        <ul>{_.map(history, decision => this.renderDecision(decision))}</ul>
+                    </details>
+                )}
             </section>
         );
     }

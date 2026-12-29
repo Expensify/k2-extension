@@ -116,6 +116,69 @@ class WorkdayTest(unittest.TestCase):
             self.assertIn("follow-up complete", closed["check_result"])
             self.assertTrue(any("Issue changed" in e["detail"] for e in closed["events"]))
 
+    def test_notification_retry_corrects_checkout_once(self):
+        for name in ("Expensify", "Web-Expensify"):
+            (self.root / name / ".git").mkdir(parents=True)
+        issue = {"url": "https://github.com/Expensify/Expensify/issues/1", "title": "[New Email Design Sys] Update travel notifications",
+                 "body": "", "state": "Ready for triage", "column": "Monthly", "comments": []}
+        result = {"next_owner": "user", "question": "Can you select a Web-Expensify checkout?", "next_step": "Check reachability",
+                  "headline": "Source missing", "findings": [], "evidence_links": []}
+        with mock.patch("workday.threading.Thread.start"):
+            parent = self.workday.start([issue], repository="Expensify", all_issue_types=True)["run"]
+            first = {**result, "question": "Can we confirm it stopped after PR #12?", "next_step": "Check dated reports"}
+            self.workday._finish_run(parent["id"], {"status": "complete", "result_json": json.dumps(first)}, issue, first)
+            issue["body"] = "Tracker: https://github.com/Expensify/Expensify/issues/455083"
+            original = self.workday.decisions()["decisions"][0]
+            wrong = self.workday.start([issue], all_issue_types=True, followup_id=original["id"])["run"]
+            self.assertEqual(wrong["checkout_name"], "Expensify")
+            self.workday._finish_run(wrong["id"], {"status": "complete", "result_json": json.dumps(result)}, issue, result)
+            decision = self.workday.decisions()["decisions"][0]
+            self.assertEqual(decision["routing"]["checkout"], "Web-Expensify")
+            child = self.workday.start([issue], all_issue_types=True, followup_id=decision["id"])["run"]
+            self.assertEqual(child["checkout_name"], "Web-Expensify")
+            self.workday._finish_run(child["id"], {"status": "complete", "result_json": json.dumps(result)}, issue, result)
+            self.assertTrue(self.workday.next_issue([issue], True, True)["exhausted"])
+
+    def test_missing_retirement_question_recovers_once_and_respects_dismissal(self):
+        issue = {"url": "https://github.com/Expensify/App/issues/1", "title": "[New Email Design Sys] Travel notification",
+                 "body": "", "state": "Ready for triage", "column": "Monthly"}
+        result = {"headline": "Notification removed", "question": "", "next_owner": "user", "next_step": "Migration superseded by removal",
+                  "evidence_links": ["https://github.com/Expensify/App/pull/2"]}
+        with mock.patch("workday.threading.Thread.start"):
+            run = self.workday.start([issue], all_issue_types=True)["run"]
+        self.workday._finish_run(run["id"], {"status": "complete", "result_json": json.dumps(result)}, issue, result)
+        self.assertEqual(self.workday.decisions()["attention_count"], 1)
+        with self.workday._connect() as db:
+            db.execute("DELETE FROM decisions WHERE run_id=?", (run["id"],))
+        self.workday = Workday(self.root / "state")
+        request = self.workday.decisions()["decisions"][0]
+        self.assertIn("obsolete", request["question"])
+        self.workday.respond_to_decision(request["id"], "dismiss", "Handled")
+        self.workday = Workday(self.root / "state")
+        self.assertEqual(self.workday.decisions()["attention_count"], 0)
+
+    def test_dependency_wakes_once_per_day_and_idle_migration_waits(self):
+        def issue(n, title):
+            return {"url": f"https://github.com/Expensify/Expensify/issues/{n}", "title": title, "body": "",
+                    "state": "Ready for triage", "column": "Monthly", "comments": []}
+        migration = issue(1, "[New Email Design Sys] Update ChatBot notifications")
+        dependency = issue(2, "NetSuite")
+        other = issue(3, "Another issue")
+        with mock.patch("workday.threading.Thread.start"):
+            for row, question in [(migration, "Should the low-priority migration be activated?"),
+                                  (dependency, "Run the cohort query once the prerequisites are ready?")]:
+                run = self.workday.start([row], all_issue_types=True)["run"]
+                result = {"next_owner": "user", "question": question, "next_step": "Check the issue"}
+                self.workday._finish_run(run["id"], {"status": "complete", "result_json": json.dumps(result)}, row, result)
+            self.assertEqual(self.workday.decisions()["attention_count"], 0)
+            self.assertEqual(self.workday.next_issue([migration, other], True)["issue_url"], other["url"])
+            self.assertTrue(self.workday.next_issue([dependency], True, True)["exhausted"])
+            self.assertEqual(self.workday.coverage([dependency])["rows"][0]["disposition"], "Waiting for prerequisite")
+            with self.workday._connect() as db:
+                db.execute("UPDATE runs SET started_at='2020-01-01' WHERE issue_url=?", (dependency["url"],))
+            self.assertEqual(self.workday.next_issue([dependency], True)["issue_url"], dependency["url"])
+            self.assertTrue(self.workday.next_issue([{**dependency, "state": "On hold"}], True, True)["exhausted"])
+
     def test_query_approval_stays_with_user_even_when_evidence_language_matches(self):
         from workday import evidence_route
         route = evidence_route("Can the operator run the cohort query?", "Check if it stopped after PR #8 merged")

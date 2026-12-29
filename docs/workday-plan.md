@@ -10,6 +10,12 @@
 - [ ] **Pilot editable drafts.** Present one short proposed comment per issue and mark issues already updated today. Example acceptance cases include new evidence, an unchanged blocker, a stale reminder and a parked issue. Keep private notes and customer details out of drafts. Review actual drafts locally before enabling GitHub writes.
 - [ ] **Post an approved update.** A separate per-issue **Post this comment** action submits the exact visible draft with Codex attribution on Alex's behalf. Recheck for newer comments before sending, deduplicate double clicks and retries, and show the GitHub permalink on success. Keep the drafting skill read-only. Starting Workday does not grant posting approval.
 
+## Needs you inbox review
+
+Replay open requests before dispatch. The inbox counts questions that need a person and handoffs due for review. An email migration can receive one additional read-only check in the named source repository when its first follow-up searched the wrong checkout. Queue low-priority email migration preparation behind other eligible work. Agents can inspect a bug and its regression test before asking about assignment. Revisit conditional cohort work on a later daily pass, preserving approval for the query itself. Keep product scope and closure with the owner.
+
+December 29 live check passed. Replaying nine worker questions returned three to agents, one to dependency checks, and five to a person. Only Concierge Travel #544679 ran. In 96 seconds the corrected Web-Expensify checkout yielded removal commit abcdb3a9fd72, no remaining references to the old path, and a recommendation to retire the migration. The worker named the owner but omitted the question. K2 recovered a single retirement decision from the saved result, bringing Needs you to six. The run reported 503,935 input tokens (444,800 cached), 1,902 output tokens and an estimated $0.02215. The next owner check is whether a replacement should be migrated.
+
 ## Evidence-first routing and follow-ups (companion v38)
 
 **Ready for a single live follow-up.** Needs you previews the proposed owner and reason for each open worker question. The first reviewed rule sends an agent to check dated post-fix evidence, source reachability or evidence of an expected lookup miss. The dashboard links matching past corrections. Revised guidance stays scoped to its original issue. A correction does not authorize new production access, external actions or a general change of policy.
