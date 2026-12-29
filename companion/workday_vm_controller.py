@@ -69,10 +69,13 @@ def _identity(task):
 
 
 def _recipe(task):
-    return _rpc("workday_fixture_recipe", {
+    recipe = _rpc("workday_fixture_recipe", {
         "expected_web_sha": task["head"], "test_file": task["fixture"],
         "patch_sha256": task["patch_sha256"], "fixture_sha256": task["fixture_sha256"],
     })
+    if recipe.get("prepare_instance_id") != "primary":
+        raise ControllerError("Upgrade the VM controller to enable primary-only patch preparation.")
+    return recipe
 
 
 def prepare(task):
@@ -198,7 +201,11 @@ def start(task):
                 recipe.get("test_resource_slot") != 2 or recipe.get("chatgpt_mode") != "mock"):
             return _answer("unavailable", "The controller returned an incompatible fixture recipe.")
         sha = _snapshot(task, recipe["snapshot_tree"])
-        if _rpc("web_prepare_commits", {"expected_web_shas": [sha]}).get("prepared") is not True:
+        preparation = _rpc("web_prepare_commits", {"expected_web_shas": [sha], "instance_id": "primary"})
+        commits = preparation.get("commits")
+        if (preparation.get("prepared") is not True or not isinstance(commits, list) or len(commits) != 1
+                or not isinstance(commits[0], dict) or commits[0].get("sha") != sha
+                or commits[0].get("instances") not in ({"primary": "already_present"}, {"primary": "imported"})):
             return _answer("unavailable", "The controller could not prepare the pinned Web revision and dependencies.")
         primary = _primary()
         if not _healthy(primary) or primary.get("active_job") or (primary.get("reservation") or {}).get("state") == "reserved":

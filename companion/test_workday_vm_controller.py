@@ -50,12 +50,13 @@ class ControllerBridgeTest(unittest.TestCase):
         self.calls.append(method)
         if method == "workday_fixture_recipe":
             snapshot = self.snapshot
-            return {"supported": True, "protocol_version": 1, "test_case": "ExampleTest::testExample",
+            return {"supported": True, "prepare_instance_id": "primary", "protocol_version": 1, "test_case": "ExampleTest::testExample",
                     "snapshot_tree": vm._git(self.web, "rev-parse", snapshot + "^{tree}").decode().strip(),
                     "chatgpt_mode": "mock", "test_resource_slot": 2}
         if method == "web_prepare_commits":
             self.sha, = args["expected_web_shas"]
-            return {"prepared": True}
+            self.assertEqual(args["instance_id"], "primary")
+            return {"prepared": True, "commits": [{"sha": self.sha, "instances": {"primary": "already_present"}}]}
         if method == "vm_pool_status":
             return {"instances": [{"instance_id": "primary", "guest_reachable": True, "vagrant_state": "running",
                     "auth_port_4444": "listening", "services": {"auth": "active", "bedrock": "active"},
@@ -92,6 +93,30 @@ class ControllerBridgeTest(unittest.TestCase):
             self.assertEqual(vm.poll(self.task), receipt)
             self.assertEqual(self.calls.count("web_start"), 1)
             self.assertEqual(self.calls.count("vm_release"), 1)
+
+    def test_older_controller_cannot_prepare_all_repositories(self):
+        def old_controller(method, args):
+            result = self.rpc(method, args)
+            if method == "workday_fixture_recipe":
+                result.pop("prepare_instance_id")
+            return result
+
+        with patch.object(vm, "_rpc", old_controller):
+            self.assertEqual(vm.prepare(self.task)["state"], "unavailable")
+            self.assertEqual(vm.start(self.task)["state"], "unavailable")
+        self.assertNotIn("web_prepare_commits", self.calls)
+        self.assertNotIn("vm_reserve", self.calls)
+
+    def test_preparation_receipt_must_match_only_the_primary_instance(self):
+        def wrong_scope(method, args):
+            result = self.rpc(method, args)
+            if method == "web_prepare_commits":
+                result["commits"][0]["instances"]["secondary"] = "imported"
+            return result
+
+        with patch.object(vm, "_rpc", wrong_scope):
+            self.assertEqual(vm.start(self.task)["state"], "unavailable")
+        self.assertNotIn("vm_reserve", self.calls)
 
     def test_changed_patch_cannot_start(self):
         (self.tree / self.fixture).write_text("changed\n")
