@@ -139,6 +139,30 @@ class WorkdayTest(unittest.TestCase):
             self.workday._finish_run(child["id"], {"status": "complete", "result_json": json.dumps(result)}, issue, result)
             self.assertTrue(self.workday.next_issue([issue], True, True)["exhausted"])
 
+    def test_closing_preview_saves_edits_and_reconciles_verified_closure_once(self):
+        issue = {"url": "https://github.com/Expensify/App/issues/1", "title": "Migration", "body": "",
+                 "state": "Ready for triage", "column": "Monthly"}
+        result = {"next_owner": "user", "question": "Should this issue be closed?", "next_step": "Project wrap-up",
+                  "headline": "Implementation complete"}
+        with mock.patch("workday.threading.Thread.start"):
+            run = self.workday.start([issue], all_issue_types=True)["run"]
+        self.workday._finish_run(run["id"], {"status": "complete", "result_json": json.dumps(result)}, issue, result)
+        d = self.workday.decisions()["decisions"][0]
+        draft = {"reason": "COMPLETED", "body": "Prepared for owner review."}
+        self.workday.save_closure_draft(d["id"], draft, None)
+        self.workday = Workday(self.root / "state")
+        self.assertEqual(self.workday.decisions()["decisions"][0]["closure"]["saved"], draft)
+        with self.assertRaisesRegex(ValueError, "changed elsewhere"):
+            self.workday.save_closure_draft(d["id"], {**draft, "body": "Other edit"}, None)
+        checked = {"id": d["id"], "url": issue["url"], "closed_at": "2099-01-01T00:00:00Z", "reason": "NOT_PLANNED"}
+        self.assertEqual(self.workday.sync_closed_issues([{**checked, "url": issue["url"]+"2"}])["attention_count"], 1)
+        self.assertEqual(self.workday.sync_closed_issues([{**checked, "closed_at": "2000-01-01T00:00:00Z"}])["attention_count"], 1)
+        self.assertEqual(self.workday.sync_closed_issues([checked])["attention_count"], 0)
+        row = self.workday.sync_closed_issues([checked])["decisions"][0]
+        self.assertEqual(row["saved_closure_draft"], draft)
+        self.assertEqual(row["response_kind"], "github_closed")
+        self.assertEqual(sum("Closed on GitHub (Not planned)" in e["detail"] for e in row["events"]), 1)
+
     def test_missing_retirement_question_recovers_once_and_respects_dismissal(self):
         issue = {"url": "https://github.com/Expensify/App/issues/1", "title": "[New Email Design Sys] Travel notification",
                  "body": "", "state": "Ready for triage", "column": "Monthly"}

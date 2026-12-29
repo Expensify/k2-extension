@@ -297,6 +297,8 @@ class Workday:
                 db.execute("ALTER TABLE decisions ADD COLUMN next_owner TEXT NOT NULL DEFAULT 'unknown'")
             if "chosen_owner" not in decision_columns:
                 db.execute("ALTER TABLE decisions ADD COLUMN chosen_owner TEXT")
+            if "closure_draft" not in decision_columns:
+                db.execute("ALTER TABLE decisions ADD COLUMN closure_draft TEXT")
             if "source" not in decision_columns:
                 db.execute("ALTER TABLE decisions ADD COLUMN source TEXT NOT NULL DEFAULT 'demo'")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS worker_decision_for_run ON decisions(run_id) WHERE source = 'worker'")
@@ -1024,14 +1026,72 @@ class Workday:
             (SELECT issue_url FROM personal_handoffs) AND status IN ('pending','stale','waiting_user')""")
         return sum((cls._followup_route(db, row) or {}).get("owner", "user") == "user" for row in rows)
 
+    @staticmethod
+    def _closure_candidate(row):
+        if not row or row["source"] != "worker" or row["status"] not in ("pending", "waiting_user", "stale"):
+            return False
+        return bool(re.search(r"\b(?:clos(?:e|ed|ing|ure)|retire(?:d)?|obsolete)\b", row["question"], re.I)
+                    and not re.search(r"\b(?:PR|pull request|account|workspace) (?:be )?closed\b", row["question"], re.I)
+                    and re.search(r"\b(?:issue|tracker|migration|alert|ticket|this|wrap-up)\b", row["question"], re.I))
+
+    def save_closure_draft(self, decision_id, draft, expected):
+        if (not isinstance(draft, dict) or not isinstance(draft.get("body"), str) or
+                not draft["body"].strip() or len(draft["body"]) > 6000 or draft.get("reason") not in ("COMPLETED", "NOT_PLANNED")):
+            raise ValueError("Enter a closing comment and choose a GitHub close reason")
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM decisions WHERE id=?", (decision_id,)).fetchone()
+            if not self._closure_candidate(row):
+                raise ValueError("This closure request is no longer open")
+            self._require_unparked(db, row["issue_url"])
+            self._require_worker_issue(row["title"])
+            saved = json.loads(row["closure_draft"]) if row["closure_draft"] else None
+            value = {key: draft[key] for key in ("body", "reason")}
+            if saved != expected and saved != value:
+                raise ValueError("This draft changed elsewhere. Copy your edit, then reopen Needs you.")
+            db.execute("UPDATE decisions SET closure_draft=? WHERE id=?", (json.dumps(value), decision_id))
+            return {"saved": True}
+
+    def sync_closed_issues(self, issues):
+        if not isinstance(issues, list) or len(issues) > 30:
+            raise ValueError("Invalid closed issue list")
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for item in issues:
+                row = db.execute("SELECT * FROM decisions WHERE id=? AND issue_url=?", (item["id"], item["url"])).fetchone()
+                if not self._closure_candidate(row):
+                    continue
+                closed_at = datetime.datetime.fromisoformat(item["closed_at"].replace("Z", "+00:00"))
+                if closed_at < datetime.datetime.fromisoformat(row["created_at"]):
+                    continue
+                reason = {"COMPLETED": "Completed", "NOT_PLANNED": "Not planned", "DUPLICATE": "Duplicate"}.get(item.get("reason"), "reason unavailable")
+                detail = f"Closed on GitHub ({reason}) at {closed_at.isoformat()}"
+                now = timestamp()
+                db.execute("UPDATE decisions SET status='closed', response_kind='github_closed', updated_at=?, check_result=? WHERE id=?",
+                           (now, detail, row["id"]))
+                db.execute("INSERT INTO decision_events VALUES (?,?,?)", (row["id"], now, detail))
+        return self.decisions()
+
     @classmethod
     def _decision_view(cls, db, row):
         decision = dict(row)
         decision["routing"] = cls._followup_route(db, row)
         decision["evidence_links"] = json.loads(decision.pop("evidence_json"))
         decision.pop("snapshot_digest")
-        run = db.execute("SELECT session_id FROM runs WHERE id = ?", (decision["run_id"],)).fetchone()
+        run = db.execute("SELECT session_id, result_json FROM runs WHERE id = ?", (decision["run_id"],)).fetchone()
         decision["session_id"] = run["session_id"] if run else None
+        saved = decision.pop("closure_draft", None)
+        if cls._closure_candidate(row):
+            removed = "remov" in row["proposed_action"].lower() and "obsolete" in row["question"].lower()
+            reason = "NOT_PLANNED" if removed or re.search(r"\b(obsolete|not planned)\b", row["question"], re.I) else ""
+            if not reason and re.search(r"project wrap-up|completed implementation", row["proposed_action"], re.I):
+                reason = "COMPLETED"
+            result = json.loads(run["result_json"] or "{}") if run else {}
+            decision["closure"] = {"reason": result.get("closing_reason") or reason,
+                                   "removed": removed and "notification" in row["proposed_action"].lower(),
+                                   "comment": result.get("closing_comment"), "saved": json.loads(saved) if saved else None}
+        elif saved and row["response_kind"] == "github_closed":
+            decision["saved_closure_draft"] = json.loads(saved)
         decision["events"] = [dict(event) for event in db.execute(
             "SELECT at, detail FROM decision_events WHERE decision_id = ? ORDER BY rowid",
             (decision["id"],),
@@ -2057,6 +2117,18 @@ class Workday:
                        "Separate completed work from proposals. Omit customer identifiers, account details, logs, "
                        "private notes and unsupported deadlines. If there is insufficient safe evidence, return an "
                        "empty status_draft. Never post.\n")
+        closure_requested = not any((notes, prior_result, implementation, evidence_check, review_comments))
+        if closure_requested:
+            schema = {**schema, "properties": {**schema["properties"], "closing_comment": {"type": "string"},
+                      "closing_reason": {"type": "string", "enum": ["", "COMPLETED", "NOT_PLANNED"]}},
+                      "required": [*schema["required"], "closing_comment", "closing_reason"]}
+            prompt += ("\nOnly when asking the owner whether to close this issue, draft an issue-shareable closing "
+                       "comment and suggest the GitHub reason. Explain the original scope, what changed, any "
+                       "unfinished work, and cite relevant GitHub issue and PR URLs. For a quiet alert include "
+                       "the verified environment, signature, last occurrence, complete search window and when "
+                       "to reopen. Silence alone does not establish a fix. Without that evidence leave the draft "
+                       "empty. Use no raw logs, identifiers of customers, internal notes or secrets. For other "
+                       "outcomes leave both fields empty. Never post or close anything.\n")
         schema_path.write_text(json.dumps(schema))
         command = [codex, "-a", "never", "exec", "--json", "--output-schema", str(schema_path), "--sandbox", "workspace-write" if implementation else "read-only", "-c", "model_reasoning_effort=low", "-m", model, "-C", str(root), "-"]
         if implementation:
@@ -2159,6 +2231,16 @@ class Workday:
                         draft = None
                     if isinstance(draft, str) and draft.strip():
                         result.update(status_draft=draft.strip()[:1500], draft_revision=issue.get("updatedAt"))
+                if closure_requested and result.get("next_owner") == "user":
+                    try:
+                        response = json.loads(last_message)
+                    except (TypeError, ValueError):
+                        response = {}
+                    if isinstance(response, dict):
+                        comment = response.get("closing_comment")
+                        reason = response.get("closing_reason")
+                        if isinstance(comment, str) and comment.strip() and reason in ("COMPLETED", "NOT_PLANNED"):
+                            result.update(closing_comment=comment.strip()[:5000], closing_reason=reason)
                 fields["result_json"] = json.dumps(result)
             else:
                 result = None

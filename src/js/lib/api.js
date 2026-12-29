@@ -550,9 +550,13 @@ query($owner:String!, $repo:String!, $number:Int!, $cursor:String) {
  * @param {String[]} urls
  * @returns {Promise<Array<Object|null>>} GitHub's issue or PR for each URL, or null for one the user can't see
  */
-function getIssuesAndPullRequests(urls) {
+function getIssuesAndPullRequests(urls, closureEvidence = false) {
+    const closureFields = closureEvidence
+        ? `body state stateReason closedAt
+        closedByPullRequestsReferences(first: 6, includeClosedPrs: true) { nodes { title state url } }`
+        : '';
     const fields = `
-        ... on Issue { title url labels(first: 50) { nodes { name } } }
+        ... on Issue { title url ${closureFields} labels(first: 50) { nodes { name } } }
         ... on PullRequest {
             title
             url

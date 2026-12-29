@@ -46,7 +46,7 @@ CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 CLAUDE_DESKTOP_SESSIONS = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
 
 # K2 asks the user to update the companion when this is lower than the version it needs
-VERSION = 40
+VERSION = 41
 RECENT_CHAT_DAYS = 7
 MAX_RECENT_CHATS = 20
 
@@ -717,6 +717,17 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                 return self.reply(200, get_workday().approve_additional_spend(body["additional_usd"]))
             except (KeyError, ValueError, TypeError) as error:
+                return self.reply(400, {"error": str(error)})
+        if self.path in ("/api/workday/closure/save", "/api/workday/closure/sync"):
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if not 0 < length <= 120000:
+                    raise ValueError("Invalid closure request size")
+                body = json.loads(self.rfile.read(length))
+                if self.path.endswith("/save"):
+                    return self.reply(200, get_workday().save_closure_draft(body["id"], body["draft"], body.get("expected")))
+                return self.reply(200, get_workday().sync_closed_issues(body["issues"]))
+            except (KeyError, TypeError, ValueError) as error:
                 return self.reply(400, {"error": str(error)})
         if self.path in ("/api/workday/decision/demo", "/api/workday/decision/respond"):
             try:

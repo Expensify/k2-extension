@@ -1,5 +1,6 @@
 import * as IssueTitle from '../../lib/issueTitle';
 import React from 'react';
+import WorkdayClosingDraft from './WorkdayClosingDraft';
 import _ from 'underscore';
 import PropTypes from 'prop-types';
 import * as API from '../../lib/api';
@@ -22,6 +23,7 @@ class WorkdayNeedsYou extends React.Component {
         super(props);
         this.state = {
             decisions: [],
+            closureIssues: {},
             reviews: [],
             examples: [],
             attentionCount: null,
@@ -54,7 +56,7 @@ class WorkdayNeedsYou extends React.Component {
         const requestID = ++this.requestID;
         this.setState({refreshing: true});
         try {
-            const response = await Todo.workdayRequest('decisions');
+            let response = await Todo.workdayRequest('decisions');
             if (requestID !== this.requestID) {
                 return;
             }
@@ -65,6 +67,51 @@ class WorkdayNeedsYou extends React.Component {
                     refreshing: false,
                     refreshStatus: null,
                 });
+                return;
+            }
+            const closureIssues = {};
+            let closureWarning = null;
+            const candidates = _.filter(response.decisions, decision => decision.closure);
+            if (candidates.length) {
+                try {
+                    const urls = _.uniq(_.pluck(candidates, 'issue_url'));
+                    const issues = await API.getIssuesAndPullRequests(urls, true);
+                    if (requestID !== this.requestID) {
+                        return;
+                    }
+                    _.each(issues, (issue, index) => {
+                        if (!issue || issue.url !== urls[index]) {
+                            return;
+                        }
+                        closureIssues[issue.url] = issue;
+                    });
+                    const closed = _.filter(candidates, decision => {
+                        const issue = closureIssues[decision.issue_url];
+                        return issue && issue.state === 'CLOSED' && issue.closedAt;
+                    });
+                    if (closed.length) {
+                        const reconciled = await Todo.workdayRequest('closure-sync', {
+                            issues: _.map(closed, decision => {
+                                const issue = closureIssues[decision.issue_url];
+                                return {
+                                    id: decision.id,
+                                    url: issue.url,
+                                    closed_at: issue.closedAt,
+                                    reason: issue.stateReason,
+                                };
+                            }),
+                        });
+                        if (!reconciled.success) {
+                            throw new Error(reconciled.error);
+                        }
+                        response = reconciled;
+                    }
+                } catch (error) {
+                    closureWarning =
+                        error.message || 'Could not refresh GitHub closure information.';
+                }
+            }
+            if (requestID !== this.requestID) {
                 return;
             }
             const reviews = response.handoff_reviews || [];
@@ -81,6 +128,7 @@ class WorkdayNeedsYou extends React.Component {
                     _.isEqual(previous.examples, examples);
                 return {
                     decisions: response.decisions,
+                    closureIssues,
                     examples,
                     reviews,
                     attentionCount,
@@ -88,7 +136,7 @@ class WorkdayNeedsYou extends React.Component {
                         ? `Checked at ${checkedAt}. No changes.`
                         : `Requests updated at ${checkedAt}.`,
                     refreshing: false,
-                    error: null,
+                    error: closureWarning,
                     needsPermission: false,
                 };
             });
@@ -288,6 +336,18 @@ class WorkdayNeedsYou extends React.Component {
                             </button>
                         )}
                     </div>
+                )}
+                {decision.closure && (
+                    <WorkdayClosingDraft
+                        decision={decision}
+                        issue={this.state.closureIssues[decision.issue_url]}
+                    />
+                )}
+                {decision.saved_closure_draft && (
+                    <details>
+                        <summary>Last saved closing draft</summary>
+                        <p>{decision.saved_closure_draft.body}</p>
+                    </details>
                 )}
                 {decision.check_result && <p>{decision.check_result}</p>}
                 {decision.chosen_owner && (

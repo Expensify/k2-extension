@@ -12,10 +12,10 @@
 
 ## Closing issues with context
 
-Alex agreed to retire the Concierge Travel email migration in #544679. The removed notification, cleanup issue #618328 and merged Web-Expensify PR #56737 supply the rationale. Use this case for the first preview.
+Alex agreed to retire the Concierge Travel email migration in #544679. The removed notification, cleanup issue #618328 and merged Web-Expensify PR #56737 supply the rationale. The live closure check records GitHub’s actual close reason, Completed. Use open tracker #421536 to test editing, copying and saving the draft while leaving the issue open.
 
-- [ ] In Needs you, replace a generic closure question with the suggested GitHub close reason, an editable comment and its supporting links. Explain what the issue originally asked for, what changed and why that resolves its scope. Show any related tracker update as a separate action.
-- [ ] Start with **Copy closing comment** and **Open issue**. Let the owner close it in GitHub. On refresh, reconcile the local request with the actual issue state and retain the decision in history.
+- [x] In Needs you, accompany a generic closure question with the suggested GitHub close reason, an editable comment and its supporting links. Explain what the issue originally asked for, what changed and why that resolves its scope. Show any related tracker update as a separate action.
+- [x] Start with **Copy closing comment** and **Open issue**. Let the owner close it in GitHub. On refresh, reconcile the local request with the actual issue state and retain the decision in history.
 - [ ] Add **Post comment and close** after the preview works. A per-issue click approves the exact visible text and reason. Recheck the issue before posting, include Codex attribution, and recover from a failed close without posting twice.
 - [ ] For a quiet BugBot alert, cite the alert signature, checked environment, last occurrence and exact search window. Verify the evidence source covers the whole window. Distinguish a verified fix from a decision to stop pursuing an intermittent alert. Include what would trigger reopening. Test a quiet week, a recurrence and a gap in log coverage.
 
@@ -23,7 +23,7 @@ Alex agreed to retire the Concierge Travel email migration in #544679. The remov
 
 Replay open requests before dispatch. The inbox counts questions that need a person and handoffs due for review. An email migration can receive one additional read-only check in the named source repository when its first follow-up searched the wrong checkout. Queue low-priority email migration preparation behind other eligible work. Agents can inspect a bug and its regression test before asking about assignment. Revisit conditional cohort work on a later daily pass, preserving approval for the query itself. Keep product scope and closure with the owner.
 
-December 29 live check passed. Replaying nine worker questions returned three to agents, one to dependency checks, and five to a person. Only Concierge Travel #544679 ran. In 96 seconds the corrected Web-Expensify checkout yielded removal commit abcdb3a9fd72, no remaining references to the old path, and a recommendation to retire the migration. The worker named the owner but omitted the question. K2 recovered a single retirement decision from the saved result, bringing Needs you to six. The run reported 503,935 input tokens (444,800 cached), 1,902 output tokens and an estimated $0.02215. The next owner check is whether a replacement should be migrated.
+December 29 live check passed. Replaying nine worker questions returned three to agents, one to dependency checks, and five to a person. Only Concierge Travel #544679 ran. In 96 seconds the corrected Web-Expensify checkout yielded removal commit abcdb3a9fd72, no remaining references to the old path, and a recommendation to retire the migration. The worker named the owner but omitted the question. K2 recovered a single retirement decision from the saved result, bringing Needs you to six. The run reported 503,935 input tokens (444,800 cached), 1,902 output tokens and an estimated $0.02215. Alex subsequently retired this issue after reviewing the removal evidence.
 
 ## Evidence-first routing and follow-ups (companion v38)
 

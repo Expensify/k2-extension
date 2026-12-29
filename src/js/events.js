@@ -409,6 +409,8 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 'note-share': '/api/workday/notes/share',
                 'overdue-context': '/api/workday/overdue-context',
                 decisions: '/api/workday/decisions',
+                'closure-save': '/api/workday/closure/save',
+                'closure-sync': '/api/workday/closure/sync',
                 'decision-demo': '/api/workday/decision/demo',
                 'decision-respond': '/api/workday/decision/respond',
             };
@@ -432,6 +434,8 @@ ksBrowser.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     'qa-prepare',
                     'code-prepare',
                     'code-start',
+                    'closure-save',
+                    'closure-sync',
                     'decision-demo',
                     'decision-respond',
                     'overdue-context',
