@@ -478,10 +478,13 @@ class ListIssuesAssigned extends React.Component {
                 }
                 const rows = this.buildWorkdayRows(issues, savedPriorities);
                 await this.refreshCoverage(this.coverageRows(rows));
+                const dashboardLogin = API.getCurrentUser();
                 const queue = _.map(rows, row => ({
                     url: row.issue.url,
                     title: row.issue.title,
                     body: row.issue.body,
+                    dashboardLogin,
+                    assigneeLogins: _.pluck(row.issue.assignees, 'login'),
                     overdue: _.some(row.issue.labels, label => label.name === 'Overdue'),
                     updatedAt: row.issue.updatedAt,
                     column: row.column,

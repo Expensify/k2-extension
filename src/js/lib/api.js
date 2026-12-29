@@ -603,8 +603,13 @@ async function getOverdueEvidence(ids) {
                 labels(first: 100) { nodes { name } }
                 assignees(first: 100) { nodes { login } }
                 comments(last: 12) { totalCount nodes { url bodyText author { login kind: __typename } createdAt } }
+                timelineItems(last: 12, itemTypes: [CROSS_REFERENCED_EVENT]) {
+                    nodes { ... on CrossReferencedEvent { source { ... on PullRequest {
+                        url state isDraft reviewDecision updatedAt author { login }
+                    } } } }
+                }
                 closedByPullRequestsReferences(first: 6, includeClosedPrs: true) {
-                    nodes { url state isDraft reviewDecision updatedAt }
+                    nodes { url state isDraft reviewDecision updatedAt author { login } }
                 }
             } }
         }`,

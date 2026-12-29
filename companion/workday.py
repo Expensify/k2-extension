@@ -1989,7 +1989,15 @@ class Workday:
                            and not implementation and not evidence_check and not review_comments)
         if draft_requested:
             schema = OVERDUE_RESULT_SCHEMA
-            prompt += ("\nAlso draft a short GitHub status update for the assignee to review. Use only issue-shareable "
+            author_context = {"dashboard_user": issue.get("dashboardLogin"), "assignees": issue.get("assigneeLogins"),
+                              "today": local_day_key()}
+            prompt += ("\nDraft the GitHub comment in the dashboard user's first-person voice. "
+                       "Use the issue's purpose, their latest substantive comments, and verified PR authorship/state. "
+                       "If they already own the issue, do not ask who owns it. Preserve stated plans and anchor "
+                       "'next week' to the original comment date. Distinguish planned work from investigation "
+                       "already underway, and the user's own PR from a contributor's. Keep evidence links in the "
+                       "findings; avoid narrating how the agent located evidence. Never invent work in progress. "
+                       "Authorship and date context: " + json.dumps(author_context) + ". Use only issue-shareable "
                        "facts supported by the discussion or linked work. Give the concrete next action and owner. "
                        "Separate completed work from proposals. Omit customer identifiers, account details, logs, "
                        "private notes and unsupported deadlines. If there is insufficient safe evidence, return an "

@@ -81,6 +81,7 @@ function OverdueRow({row, draft, onEdit, edited}) {
             <label>
                 {edited ? 'Your edited draft' : 'Proposed comment'}
                 <textarea
+                    placeholder="What have you decided, started, or finished on this issue?"
                     value={draft}
                     onChange={e => {
                         setCopyStatus('');
@@ -206,7 +207,7 @@ export default function WorkdayOverdue() {
                         {loading
                             ? ' Checking GitHub and Workday…'
                             : report &&
-                              ` Checked ${report.at.toLocaleTimeString()} · ${report.rows.length} drafts · ${_.filter(report.rows, 'updatedToday').length} already updated today`}
+                              ` Checked ${report.at.toLocaleTimeString()} · ${report.rows.length} issues · ${_.filter(report.rows, row => !!row.draft).length} suggested drafts · ${_.filter(report.rows, 'updatedToday').length} already updated today`}
                     </span>
                     {error && <p role="alert">{error}</p>}
                     {report && (
