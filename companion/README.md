@@ -217,4 +217,6 @@ If a local PR implementation moves its test out of the originally reported file,
 
 For a corrected product patch after a failed or blocked result, include the previous `replaces_patch_sha256` and the recipe’s sorted `snapshot_paths`. This form supports the same added fixture and one modified regular PHP source file under `lib/`. The controller must approve the whole corrected tree and both file paths. Both registrations and their results stay in the fixture history.
 
+A mixed support-tool recipe can instead list one modified caller and one new helper directly under `_support/`, together with its new integration fixture. The companion checks all three paths and the exact controller-reviewed tree before admission.
+
 An enabled PR VM queue picks up the registered test after its usual ownership, hold and revision checks. Repeating the registration keeps the same queue item and receipt.

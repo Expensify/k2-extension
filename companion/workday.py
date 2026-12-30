@@ -17,6 +17,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import workday_vm_controller
 from pathlib import Path
 
+VM_UNREGISTERED_INPUTS = "The checkout has unregistered inputs."
 PR_URL = re.compile(r"https://github\.com/Expensify/([A-Za-z0-9][\w.-]{0,99})/pull/([1-9]\d{0,8})", re.ASCII)
 ISSUE_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/issues/\d+$", re.I)
 FISTBUMP = re.compile(r"^\s*(?:\[[^\]\n]+\]\s*)*(?:fist[ -]?bumps?\s*(?:[:–—-]|$)|\[fist[ -]?bumps?\])", re.I)
@@ -1533,6 +1534,9 @@ class Workday:
                               (run_id, fixture, identity["patch_sha256"])).fetchone():
                     raise ValueError("A newer registration already superseded this patch.")
                 db.execute("DELETE FROM pr_vm_wait WHERE run_id=? AND fixture=?", (run_id, fixture))
+            if not existing:
+                db.execute("""DELETE FROM pr_vm_wait WHERE run_id=? AND fixture=? AND detail=?""",
+                           (run_id, fixture, VM_UNREGISTERED_INPUTS))
             db.execute("""INSERT OR IGNORE INTO pr_vm_fixtures
                 (run_id,fixture,head,patch_sha256,fixture_sha256,snapshot_tree,snapshot_paths)
                 VALUES (?,?,?,?,?,?,?)""", (run_id, fixture, head, identity["patch_sha256"], identity["fixture_sha256"],
@@ -1701,8 +1705,10 @@ class Workday:
         # Local holds are re-evaluated without calling GitHub on each poll.
         next_check = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5)).isoformat()
         with self._connect() as db:
-            db.execute("INSERT OR REPLACE INTO pr_vm_wait VALUES (?,?,?,?)",
-                       (task["run_id"], task["fixture"], detail, next_check))
+            db.execute("""INSERT OR REPLACE INTO pr_vm_wait SELECT ?,?,?,? WHERE ? != ? OR NOT EXISTS
+                (SELECT 1 FROM pr_vm_fixtures WHERE run_id=? AND fixture=?)""",
+                (task["run_id"], task["fixture"], detail, next_check, detail, VM_UNREGISTERED_INPUTS,
+                 task["run_id"], task["fixture"]))
 
     def vm_tick(self, controller, read_evidence):
         """Drive one admission or reconcile one active job. A restart always polls first."""
@@ -1866,7 +1872,7 @@ class Workday:
                     raise ValueError("The added fixture differs from its reviewed revision.")
                 return identity["patch_sha256"], identity["fixture_sha256"]
             if git("ls-files", "--others", "--exclude-standard", "-z"):
-                raise ValueError("The checkout has unregistered inputs.")
+                raise ValueError(VM_UNREGISTERED_INPUTS)
             diff = git("diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD")
             return hashlib.sha256(diff).hexdigest(), hashlib.sha256(path.read_bytes()).hexdigest()
         except (OSError, subprocess.SubprocessError) as error:

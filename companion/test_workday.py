@@ -116,6 +116,7 @@ class WorkdayTest(unittest.TestCase):
             db.execute("UPDATE runs SET result_json=? WHERE id=?", (report,step["run_id"]))
         self.workday.set_vm_queue_paused(False)
         self.assertEqual(self.workday.pr_steps()["vm_queue"]["tasks"], [])
+        self.workday._vm_defer(body, "The checkout has unregistered inputs.")
         identity = {"patch_sha256":"1"*64, "fixture_sha256":"2"*64, "snapshot_tree":"3"*40}
         with mock.patch("workday.workday_vm_controller.qualify_new_fixture", side_effect=ValueError("no recipe")):
             with self.assertRaisesRegex(ValueError, "no recipe"):
@@ -128,8 +129,11 @@ class WorkdayTest(unittest.TestCase):
         with mock.patch("workday.workday_vm_controller.qualify_new_fixture", return_value={**identity,"patch_sha256":"4"*64}):
             with self.assertRaisesRegex(ValueError, "previous failed or blocked"):
                 self.workday.register_vm_fixture(body)
+        # A stale concurrent check cannot recreate the pre-registration wait.
+        self.workday._vm_defer(body, "The checkout has unregistered inputs.")
         resumed = Workday(self.workday.state_dir)
         queued, = resumed.pr_steps()["vm_queue"]["tasks"]
+        self.assertNotIn("retry_at", queued)
         self.assertEqual(queued["fixture"], fixture)
         with resumed._connect() as db:
             self.assertEqual(db.execute("SELECT result_json FROM runs WHERE id=?", (step["run_id"],)).fetchone()[0], report)

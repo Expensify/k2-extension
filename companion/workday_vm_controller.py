@@ -132,18 +132,29 @@ def new_fixture_evidence(task):
 def _new_fixture(task, tree, fixture):
     head = task["head"]
     paths = task.get("snapshot_paths", [fixture])
-    source = None
-    if paths != [fixture]:
-        if (not isinstance(paths, list) or len(paths) != 2 or paths[0] != fixture
-                or not isinstance(paths[1], str) or not re.fullmatch(r"lib/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.php", paths[1])):
-            raise ValueError("Expected an added fixture and one reviewed PHP source path.")
-        source = paths[1]
-        if not _git(tree, "ls-tree", head, "--", source).startswith(b"100644 blob "):
-            raise ValueError("The reviewed source must be a tracked regular file.")
-    modified = (b"M\0" + source.encode() + b"\0") if source else b""
-    if (_git(tree, "ls-files", "--others", "--exclude-standard", "-z") != fixture.encode() + b"\0"
+    if not isinstance(paths, list) or not all(isinstance(name, str) for name in paths) or paths != sorted(set(paths)) or fixture not in paths:
+        raise ValueError("Expected a sorted manifest of unique reviewed file paths including the fixture.")
+    sources = [name for name in paths if name != fixture]
+    support_pair = len(sources) == 2 and all(re.fullmatch(r"_support/[A-Za-z0-9_]+\.php", name) for name in sources)
+    if sources and not support_pair and (len(sources) != 1 or not re.fullmatch(r"lib/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.php", sources[0])):
+        raise ValueError("Unsupported reviewed PHP source manifest.")
+    added = [fixture]
+    modified = []
+    for name in sources:
+        entry = _git(tree, "ls-tree", head, "--", name)
+        if entry.startswith(b"100644 blob "):
+            modified.append(name)
+        elif support_pair and not entry:
+            added.append(name)
+        else:
+            raise ValueError("Expected a tracked regular source file or the reviewed new support helper.")
+    if support_pair and len(modified) != 1:
+        raise ValueError("A support fixture requires one new helper and one modified caller.")
+    untracked = b"".join(name.encode() + b"\0" for name in sorted(added))
+    changed = b"".join(b"M\0" + name.encode() + b"\0" for name in modified)
+    if (_git(tree, "ls-files", "--others", "--exclude-standard", "-z") != untracked
             or _git(tree, "diff", "--name-only", "-z", "--cached", head)
-            or _git(tree, "diff", "--name-status", "--no-renames", "-z") != modified
+            or _git(tree, "diff", "--name-status", "--no-renames", "-z") != changed
             or _git(tree, "ls-tree", head, "--", fixture)):
         raise ValueError("The local changes must match the complete reviewed fixture manifest.")
     contents = {}

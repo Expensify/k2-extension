@@ -372,3 +372,45 @@ class ControllerBridgeTest(unittest.TestCase):
         (self.tree/self.fixture).write_text("extra change\n")
         with self.assertRaises(ValueError):
             vm.new_fixture_evidence(task)
+
+    def test_support_fixture_requires_the_exact_new_helper_and_tracked_caller(self):
+        (self.tree/self.fixture).write_text("base\n")
+        caller = "_support/_emailtest.php"
+        helper = "_support/EmailTestPreview.php"
+        fixture = "_tests/integration/support/EmailTestPreviewTest.php"
+        (self.tree/caller).parent.mkdir()
+        (self.tree/caller).write_text("old caller\n")
+        vm._git(self.tree, "add", caller)
+        vm._git(self.tree, "-c", "user.name=Test", "-c", "user.email=t@example.org", "-c", "commit.gpgsign=false",
+                "commit", "-qm", "tracked caller")
+        (self.tree/fixture).parent.mkdir()
+        contents = {caller:"new caller\n", helper:"new helper\n", fixture:"new test\n"}
+        for filename, data in contents.items():
+            (self.tree/filename).write_text(data)
+        task = {**self.task, "fixture":fixture, "head":vm._git(self.tree, "rev-parse", "HEAD").decode().strip(),
+                "snapshot_paths":sorted(contents)}
+        identity = vm.new_fixture_evidence(task)
+        sha = vm._snapshot({**task, **identity}, identity["snapshot_tree"])
+        for filename, data in contents.items():
+            self.assertEqual(vm._git(self.tree, "show", sha+":"+filename), data.encode())
+        self.assertEqual(vm._git(self.tree, "diff-tree", "--name-status", "-r", "--no-commit-id", sha).decode().splitlines(),
+                         ["A\t"+helper, "M\t"+caller, "A\t"+fixture])
+        for paths in ([fixture, caller, helper], [fixture, helper], [helper, caller, fixture, self.fixture],
+                      ["../escape.php", caller, fixture], [helper, "_support/missing.php", fixture]):
+            with self.subTest(paths=paths), self.assertRaises(ValueError):
+                vm.new_fixture_evidence({**task, "snapshot_paths":paths})
+        with patch.object(vm, "_rpc", return_value={"supported":True, "protocol_version":1, "prepare_instance_id":"primary",
+                "snapshot_tree":identity["snapshot_tree"], "test_resource_slot":2, "chatgpt_mode":"mock",
+                "snapshot_paths":[caller, fixture]}), self.assertRaisesRegex(ValueError, "matching reviewed"):
+            vm.qualify_new_fixture(task)
+        (self.tree/self.fixture).write_text("other edit\n")
+        with self.assertRaises(ValueError):
+            vm.new_fixture_evidence(task)
+        (self.tree/self.fixture).write_text("base\n")
+        (self.tree/helper).chmod(0o755)
+        with self.assertRaises(ValueError):
+            vm.new_fixture_evidence(task)
+        (self.tree/helper).unlink()
+        (self.tree/helper).symlink_to(self.tree/caller)
+        with self.assertRaises(ValueError):
+            vm.new_fixture_evidence(task)
