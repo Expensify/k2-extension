@@ -209,3 +209,10 @@ Answering a worker request in this pilot saves the response; it does not resume 
 ```bash
 cd companion && python3 -m unittest test_k2_todo
 ```
+
+
+### Registering a new focused PR fixture
+
+If a local PR implementation moves its test out of the originally reported file, submit its `url`, `head`, `run_id`, and new `fixture` path to `POST /api/workday/vm-queue/register-fixture` with the local companion header. The worker report stays in history. Registration accepts a single new non-executable test file from the current saved Web-Expensify worktree. The local controller must already recognize the head, fixture path and both content digests and return the exact Git tree for the isolated mock test. The companion computes the added-file diff in a temporary Git index and object directory.
+
+An enabled PR VM queue picks up the registered test after its usual ownership, hold and revision checks. Repeating the registration keeps the same queue item and receipt.

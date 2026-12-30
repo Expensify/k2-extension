@@ -14,6 +14,7 @@ import subprocess
 import threading
 import uuid
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import workday_vm_controller
 from pathlib import Path
 
 PR_URL = re.compile(r"https://github\.com/Expensify/([A-Za-z0-9][\w.-]{0,99})/pull/([1-9]\d{0,8})", re.ASCII)
@@ -250,6 +251,10 @@ class Workday:
             db.execute("""CREATE TABLE IF NOT EXISTS pr_steps (
                 url TEXT NOT NULL, head TEXT NOT NULL, step TEXT NOT NULL, issue_url TEXT, status TEXT NOT NULL,
                 evidence_json TEXT, run_id TEXT UNIQUE, PRIMARY KEY(url,head))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS pr_vm_fixtures (
+                run_id TEXT NOT NULL, fixture TEXT NOT NULL, head TEXT NOT NULL,
+                patch_sha256 TEXT NOT NULL, fixture_sha256 TEXT NOT NULL, snapshot_tree TEXT NOT NULL,
+                PRIMARY KEY(run_id,fixture))""")
             db.execute("""CREATE TABLE IF NOT EXISTS pr_vm_receipts (
                 run_id TEXT NOT NULL, fixture TEXT NOT NULL, head TEXT NOT NULL,
                 patch_sha256 TEXT NOT NULL, fixture_sha256 TEXT NOT NULL,
@@ -1477,6 +1482,35 @@ class Workday:
                        (url, head, step.strip(), issue_url))
         return self.pr_steps()
 
+    def register_vm_fixture(self, body):
+        """Attach a controller-reviewed added test to the current implementation handoff."""
+        run_id, url, head, fixture = (body.get(k) for k in ("run_id", "url", "head", "fixture"))
+        if not all(isinstance(value, str) for value in (run_id, url, head, fixture)):
+            raise ValueError("Choose a saved PR run, revision and fixture.")
+        with self._connect() as db:
+            step = db.execute("""SELECT p.run_id,p.head,p.issue_url,r.worktree_path,r.status,r.result_json
+                FROM pr_steps p LEFT JOIN runs r ON r.id=p.run_id WHERE p.url=? ORDER BY p.rowid DESC LIMIT 1""",
+                              (url,)).fetchone()
+        if (not url.startswith("https://github.com/Expensify/Web-Expensify/pull/") or not step or
+                step["run_id"] != run_id or step["head"] != head or step["status"] != "complete" or
+                json.loads(step["result_json"] or "{}").get("implementation_status") != "blocked"):
+            raise ValueError("Choose the current completed PR implementation handoff.")
+        identity = workday_vm_controller.qualify_new_fixture(dict(step, fixture=fixture))
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            current = db.execute("SELECT run_id FROM pr_steps WHERE url=? ORDER BY rowid DESC LIMIT 1", (url,)).fetchone()
+            if not current or current["run_id"] != run_id:
+                raise ValueError("The PR handoff changed.")
+            if step["issue_url"]:
+                self._require_unparked(db, step["issue_url"])
+            existing = db.execute("""SELECT patch_sha256,fixture_sha256,snapshot_tree FROM pr_vm_fixtures
+                WHERE run_id=? AND fixture=?""", (run_id, fixture)).fetchone()
+            if existing and dict(existing) != identity:
+                raise ValueError("This handoff already has a different registered fixture revision.")
+            db.execute("INSERT OR IGNORE INTO pr_vm_fixtures VALUES (?,?,?,?,?,?)",
+                       (run_id, fixture, head, identity["patch_sha256"], identity["fixture_sha256"], identity["snapshot_tree"]))
+        return {"registered": True, "run_id": run_id, "fixture": fixture, **identity}
+
     def pr_steps(self):
         with self._connect() as db:
             rows = db.execute("""SELECT p.*,r.status AS run_status,r.result_json,r.summary,r.error,r.worktree_path,r.session_id
@@ -1515,6 +1549,9 @@ class Workday:
             receipts = {}
             for row in db.execute("SELECT * FROM pr_vm_receipts ORDER BY checked_at"):
                 receipts.setdefault((row["run_id"], row["fixture"]), []).append(dict(row))
+            registered = {}
+            for row in db.execute("SELECT run_id,head,fixture FROM pr_vm_fixtures"):
+                registered.setdefault((row["run_id"], row["head"]), set()).add(row["fixture"])
         latest = set()
         for step in steps:
             if step["url"] in latest:
@@ -1523,7 +1560,7 @@ class Workday:
             if (not step["url"].startswith("https://github.com/Expensify/Web-Expensify/pull/")
                     or step["run_status"] != "complete" or step["status"] != "blocked"):
                 continue
-            for fixture in step["_vm_fixtures"]:
+            for fixture in sorted(set(step["_vm_fixtures"]) | registered.get((step["run_id"], step["head"]), set())):
                 task = {"run_id": step["run_id"], "url": step["url"], "head": step["head"],
                         "fixture": fixture, "status": "Waiting for VM runner", "receipt": None}
                 previous = receipts.get((step["run_id"], fixture), [])
@@ -1783,10 +1820,16 @@ class Workday:
         try:
             if git("rev-parse", "HEAD").decode().strip() != step["head"]:
                 raise ValueError("The checkout revision changed.")
-            # This pilot can attest a tracked patch. An untracked file could
-            # affect the test while being absent from git diff.
+            with self._connect() as db:
+                registration = db.execute("""SELECT patch_sha256,fixture_sha256,snapshot_tree FROM pr_vm_fixtures
+                    WHERE run_id=? AND fixture=? AND head=?""", (step["run_id"], fixture, step["head"])).fetchone()
+            if registration:
+                identity = workday_vm_controller.new_fixture_evidence({**step, "fixture": fixture})
+                if identity != dict(registration):
+                    raise ValueError("The added fixture differs from its reviewed revision.")
+                return identity["patch_sha256"], identity["fixture_sha256"]
             if git("ls-files", "--others", "--exclude-standard", "-z"):
-                raise ValueError("The checkout has untracked inputs.")
+                raise ValueError("The checkout has unregistered inputs.")
             diff = git("diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD")
             return hashlib.sha256(diff).hexdigest(), hashlib.sha256(path.read_bytes()).hexdigest()
         except (OSError, subprocess.SubprocessError) as error:

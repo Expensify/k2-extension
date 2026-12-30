@@ -103,12 +103,11 @@ def prepare(task):
 
 
 def _git(tree, *args, data=None, env=None):
-    return subprocess.run(["git", "-C", str(tree), *args], input=data, stdout=subprocess.PIPE,
+    return subprocess.run(["git", "--no-optional-locks", "-C", str(tree), *args], input=data, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, env=env, timeout=40, check=True).stdout
 
 
-def _snapshot(task, expected_tree=None):
-    """Build one commit object from verified bytes. No branch, checkout or shared index writes."""
+def _fixture_checkout(task):
     tree = _state_dir() / "worktrees" / "Web-Expensify" / str(uuid.UUID(task["run_id"]))
     fixture = task["fixture"]
     if not re.fullmatch(r"_tests/integration/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+Test\.php", fixture):
@@ -121,17 +120,72 @@ def _snapshot(task, expected_tree=None):
         raise ValueError("wrong object store")
     if _git(tree, "rev-parse", "HEAD").decode().strip() != task["head"]:
         raise ValueError("revision changed")
+    return tree, fixture, path
+
+
+def new_fixture_evidence(task):
+    """Fingerprint one added test without writing to the worktree, shared index, or shared object store."""
+    identity, _ = _new_fixture(task["head"], *_fixture_checkout(task))
+    return identity
+
+
+def _new_fixture(head, tree, fixture, path):
+    if (_git(tree, "ls-files", "--others", "--exclude-standard", "-z") != fixture.encode() + b"\0"
+            or _git(tree, "diff", "--name-only", "-z", "--cached", "HEAD")
+            or _git(tree, "diff", "--name-only", "-z")
+            or _git(tree, "ls-tree", "HEAD", "--", fixture)):
+        raise ValueError("Expected exactly one new fixture and no other changes.")
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as handle:
+        mode = os.fstat(handle.fileno()).st_mode
+        if not stat.S_ISREG(mode) or mode & 0o111:
+            raise ValueError("The new fixture must be a regular non-executable file.")
+        data = handle.read()
+    with tempfile.TemporaryDirectory() as directory:
+        objects = Path(directory) / "objects"
+        objects.mkdir()
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(directory) / "index"),
+               "GIT_OBJECT_DIRECTORY": str(objects), "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(_root() / "Web-Expensify/.git/objects")}
+        _git(tree, "read-tree", head, env=env)
+        blob = _git(tree, "hash-object", "-w", "--stdin", data=data, env=env).decode().strip()
+        _git(tree, "update-index", "--add", "--cacheinfo", f"100644,{blob},{fixture}", env=env)
+        diff = _git(tree, "-c", "core.abbrev=40", "diff", "--cached", "--binary", "--full-index", "--no-ext-diff",
+                    "--no-textconv", "--no-renames", "--no-color", "--src-prefix=a/", "--dst-prefix=b/",
+                    head, "--", fixture, env=env)
+        return {"snapshot_tree": _git(tree, "write-tree", env=env).decode().strip(),
+                "patch_sha256": hashlib.sha256(diff).hexdigest(), "fixture_sha256": hashlib.sha256(data).hexdigest()}, data
+
+
+def qualify_new_fixture(task):
+    try:
+        identity = new_fixture_evidence(task)
+        recipe = _recipe({**task, **identity})
+    except (ControllerError, OSError, subprocess.SubprocessError) as error:
+        raise ValueError("Could not verify the new fixture with the local controller.") from error
+    if (recipe.get("supported") is not True or recipe.get("protocol_version") != 1 or
+            recipe.get("snapshot_tree") != identity["snapshot_tree"] or recipe.get("test_resource_slot") != 2 or
+            recipe.get("chatgpt_mode") != "mock"):
+        raise ValueError("The controller has no matching reviewed recipe for this exact new fixture.")
+    return identity
+
+
+def _snapshot(task, expected_tree=None):
+    """Build one commit object from verified bytes. No branch, checkout or shared index writes."""
+    tree, fixture, path = _fixture_checkout(task)
     if _git(tree, "ls-files", "--others", "--exclude-standard", "-z"):
-        raise ValueError("untracked inputs")
-    data = path.read_bytes()
-    diff = _git(tree, "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD")
-    if (hashlib.sha256(data).hexdigest() != task["fixture_sha256"] or
-            hashlib.sha256(diff).hexdigest() != task["patch_sha256"] or
-            _git(tree, "diff", "--name-only", "-z", "HEAD") != fixture.encode() + b"\0"):
-        raise ValueError("patch changed or includes additional files")
-    entry = _git(tree, "ls-tree", "HEAD", "--", fixture)
-    if not entry.startswith(b"100644 blob ") or entry.split(b"\t", 1)[1].rstrip(b"\n") != fixture.encode():
-        raise ValueError("test is not a tracked regular file")
+        identity, data = _new_fixture(task["head"], tree, fixture, path)
+        if (not expected_tree or expected_tree != identity["snapshot_tree"]
+                or any(task[key] != identity[key] for key in ("patch_sha256", "fixture_sha256"))):
+            raise ValueError("new fixture differs from reviewed recipe")
+    else:
+        data = path.read_bytes()
+        diff = _git(tree, "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD")
+        if (hashlib.sha256(data).hexdigest() != task["fixture_sha256"] or
+                hashlib.sha256(diff).hexdigest() != task["patch_sha256"] or
+                _git(tree, "diff", "--name-only", "-z", "HEAD") != fixture.encode() + b"\0"):
+            raise ValueError("patch changed or includes additional files")
+        entry = _git(tree, "ls-tree", "HEAD", "--", fixture)
+        if not entry.startswith(b"100644 blob ") or entry.split(b"\t", 1)[1].rstrip(b"\n") != fixture.encode():
+            raise ValueError("test is not a tracked regular file")
     blob = _git(tree, "hash-object", "-w", "--stdin", data=data).decode().strip()
     with tempfile.TemporaryDirectory() as directory:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(directory) / "index"),
@@ -139,7 +193,7 @@ def _snapshot(task, expected_tree=None):
                "GIT_AUTHOR_EMAIL": "workday@localhost", "GIT_COMMITTER_EMAIL": "workday@localhost",
                "GIT_AUTHOR_DATE": "2000-01-01T00:00:00Z", "GIT_COMMITTER_DATE": "2000-01-01T00:00:00Z"}
         _git(tree, "read-tree", task["head"], env=env)
-        _git(tree, "update-index", "--cacheinfo", f"100644,{blob},{fixture}", env=env)
+        _git(tree, "update-index", "--add", "--cacheinfo", f"100644,{blob},{fixture}", env=env)
         tree_id = _git(tree, "write-tree", env=env).decode().strip()
         if expected_tree is not None and tree_id != expected_tree:
             raise ValueError("local snapshot differs from reviewed tree")

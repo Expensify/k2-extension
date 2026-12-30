@@ -285,3 +285,53 @@ class ControllerBridgeTest(unittest.TestCase):
             self.assertEqual(vm.poll(self.task), receipt)
             self.assertEqual(self.calls.count("vm_release"), 1)
             self.assertEqual(self.calls.count("web_start"), 1)
+
+    def test_new_fixture_qualifies_exactly_one_added_file_and_builds_reviewed_tree(self):
+        tracked = self.tree / self.fixture
+        tracked.write_text("base\n")
+        added = tracked.with_name("AddedTest.php")
+        added.write_text("approved new test\n")
+        fixture = added.relative_to(self.tree).as_posix()
+        task = {**self.task, "fixture":fixture}
+        identity = vm.new_fixture_evidence(task)
+        self.assertEqual(identity["fixture_sha256"], hashlib.sha256(added.read_bytes()).hexdigest())
+        self.assertEqual(vm._git(self.tree, "diff", "--cached"), b"")
+        digest = vm._git(self.tree, "hash-object", fixture).decode().strip()
+        diff = (f"diff --git a/{fixture} b/{fixture}\nnew file mode 100644\n"
+                f"index {'0' * 40}..{digest}\n--- /dev/null\n+++ b/{fixture}\n@@ -0,0 +1 @@\n+approved new test\n")
+        self.assertEqual(identity["patch_sha256"], hashlib.sha256(diff.encode()).hexdigest())
+        recipe = {"supported":True, "protocol_version":1, "prepare_instance_id":"primary",
+                  "test_resource_slot":2, "chatgpt_mode":"mock", "snapshot_tree":identity["snapshot_tree"]}
+        with patch.object(vm, "_rpc", return_value={**recipe, "snapshot_tree":"c"*40}), self.assertRaisesRegex(ValueError, "no matching"):
+            vm.qualify_new_fixture(task)
+        with patch.object(vm, "_rpc", return_value=recipe) as rpc:
+            self.assertEqual(vm.qualify_new_fixture(task), identity)
+            self.assertEqual(rpc.call_args.args[1]["patch_sha256"], identity["patch_sha256"])
+        snapshot = vm._snapshot({**task, **identity}, identity["snapshot_tree"])
+        self.assertEqual(vm._git(self.web, "rev-parse", snapshot + "^{tree}").decode().strip(), identity["snapshot_tree"])
+        self.assertEqual(vm._git(self.web, "diff-tree", "--no-commit-id", "--name-status", "-r", snapshot),
+                         ("A\t" + fixture + "\n").encode())
+        self.assertEqual(vm._git(self.tree, "ls-files", "--others", "--exclude-standard"), (fixture + "\n").encode())
+        added.write_text("changed test\n")
+        with self.assertRaises(ValueError):
+            vm._snapshot({**task, **identity}, identity["snapshot_tree"])
+        other = added.with_name("Other.php")
+        other.write_text("extra")
+        with self.assertRaises(ValueError):
+            vm.new_fixture_evidence(task)
+        other.unlink()
+        tracked.write_text("additional tracked edit")
+        with self.assertRaises(ValueError):
+            vm.new_fixture_evidence(task)
+        vm._git(self.tree, "add", self.fixture)
+        tracked.write_text("base\n")
+        with self.assertRaises(ValueError):
+            vm.new_fixture_evidence(task)
+        vm._git(self.tree, "restore", "--staged", self.fixture)
+        added.chmod(0o755)
+        with self.assertRaises(ValueError):
+            vm.new_fixture_evidence(task)
+        added.unlink()
+        added.symlink_to(tracked)
+        with self.assertRaises(ValueError):
+            vm.new_fixture_evidence(task)

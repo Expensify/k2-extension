@@ -436,6 +436,8 @@ class ServerTest(CompanionTestCase):
         k2_todo.update_session(SESSION, seen=True, client="vscode", cwd="/repo")
         self.assertEqual([chat["session"] for chat in call("/api/chats", headers=header)[1]["chats"]], [SESSION])
         self.assertEqual(call("/api/workday/status", headers=header)[1]["run"], None)
+        self.assertEqual(call("/api/workday/vm-queue/register-fixture", {})[0], 403)
+        self.assertEqual(call("/api/workday/vm-queue/register-fixture", {}, header)[0], 400)
         self.assertEqual(call("/api/workday/vm-queue/retest", {})[0], 403)
         self.assertEqual(call("/api/workday/vm-queue/retest", {}, header)[0], 400)
         with mock.patch.object(k2_todo.get_workday(), "queue_vm_retest", return_value={"vm_queue":{"enabled":False}}) as queue_retest:

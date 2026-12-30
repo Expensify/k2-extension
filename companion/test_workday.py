@@ -106,6 +106,43 @@ class WorkdayTest(unittest.TestCase):
         return {"url": url,"head": head,"mine": True,"draft": True,"state": "OPEN",
                 "reviewers":[],"held":False,"ci":"SUCCESS","title":"Draft"}
 
+    def test_registered_fixture_dispatches_automatically_and_keeps_original_report(self):
+        pr = self._pending_vm_step(31)
+        step = self.workday.pr_steps()["steps"][0]
+        fixture = "_tests/integration/notifications/MovedTest.php"
+        body = {"run_id":step["run_id"], "url":step["url"], "head":step["head"], "fixture":fixture}
+        with self.workday._connect() as db:
+            report = json.dumps({"implementation_status":"blocked", "changed_files":["_tests/integration/notifications/Helper.php"]})
+            db.execute("UPDATE runs SET result_json=? WHERE id=?", (report,step["run_id"]))
+        self.workday.set_vm_queue_paused(False)
+        self.assertEqual(self.workday.pr_steps()["vm_queue"]["tasks"], [])
+        identity = {"patch_sha256":"1"*64, "fixture_sha256":"2"*64, "snapshot_tree":"3"*40}
+        with mock.patch("workday.workday_vm_controller.qualify_new_fixture", side_effect=ValueError("no recipe")):
+            with self.assertRaisesRegex(ValueError, "no recipe"):
+                self.workday.register_vm_fixture(body)
+        with mock.patch("workday.workday_vm_controller.qualify_new_fixture", return_value=identity):
+            with self.assertRaisesRegex(ValueError, "current"):
+                self.workday.register_vm_fixture({**body,"head":"wrong"})
+            self.workday.register_vm_fixture(body)
+            self.workday.register_vm_fixture(body)
+        with mock.patch("workday.workday_vm_controller.qualify_new_fixture", return_value={**identity,"patch_sha256":"4"*64}):
+            with self.assertRaisesRegex(ValueError, "different"):
+                self.workday.register_vm_fixture(body)
+        resumed = Workday(self.workday.state_dir)
+        queued, = resumed.pr_steps()["vm_queue"]["tasks"]
+        self.assertEqual(queued["fixture"], fixture)
+        with resumed._connect() as db:
+            self.assertEqual(db.execute("SELECT result_json FROM runs WHERE id=?", (step["run_id"],)).fetchone()[0], report)
+        controller = mock.Mock()
+        controller.prepare.return_value = {"state":"ready"}
+        controller.start.return_value = {"state":"running","job_id":"new-fixture"}
+        controller.poll.side_effect = lambda task: {**task,"restored":True,"state":"passed","detail":"Verified"}
+        with mock.patch.object(Workday, "_vm_source_identity", return_value=(identity["patch_sha256"],identity["fixture_sha256"])):
+            for _ in range(3):
+                resumed.vm_tick(controller, lambda *_: pr)
+            controller.start.assert_called_once()
+            self.assertEqual(resumed.pr_steps()["vm_queue"]["tasks"][0]["status"], "Passed")
+
     def test_vm_dispatch_is_serial_and_idle_until_enabled(self):
         first, second = [self._pending_vm_step(n) for n in (11,12)]
         evidence = {e["url"]:e for e in (first,second)}
