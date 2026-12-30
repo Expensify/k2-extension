@@ -266,6 +266,8 @@ class Workday:
                 db.execute("""INSERT INTO pr_vm_fixtures(run_id,fixture,head,patch_sha256,fixture_sha256,snapshot_tree)
                     SELECT run_id,fixture,head,patch_sha256,fixture_sha256,snapshot_tree FROM pr_vm_fixtures_legacy""")
                 db.execute("DROP TABLE pr_vm_fixtures_legacy")
+            if "test_case" not in columns:
+                db.execute("ALTER TABLE pr_vm_fixtures ADD COLUMN test_case TEXT")
             db.execute("""CREATE TABLE IF NOT EXISTS pr_vm_receipts (
                 run_id TEXT NOT NULL, fixture TEXT NOT NULL, head TEXT NOT NULL,
                 patch_sha256 TEXT NOT NULL, fixture_sha256 TEXT NOT NULL,
@@ -1507,7 +1509,22 @@ class Workday:
                 json.loads(step["result_json"] or "{}").get("implementation_status") != "blocked"):
             raise ValueError("Choose the current completed PR implementation handoff.")
         paths = body.get("snapshot_paths", [fixture])
-        identity = workday_vm_controller.qualify_new_fixture(dict(step, fixture=fixture, snapshot_paths=paths))
+        task = dict(step, fixture=fixture, snapshot_paths=paths)
+        extends = body.get("extends_passed_patch_sha256")
+        if extends is not None:
+            if (not isinstance(extends, str) or not re.fullmatch(r"[a-f0-9]{64}", extends)
+                    or not isinstance(body.get("test_case"), str) or body.get("replaces_patch_sha256") is not None):
+                raise ValueError("Name the previous passing patch and the new PHPUnit case.")
+            task["test_case"] = body["test_case"]
+        identity = workday_vm_controller.qualify_new_fixture(task)
+        if extends is not None:
+            with self._connect() as db:
+                params = (run_id, fixture, extends)
+                parent = db.execute("SELECT * FROM pr_vm_fixtures WHERE run_id=? AND fixture=? AND patch_sha256=?", params).fetchone()
+                receipt = db.execute("SELECT * FROM pr_vm_receipts WHERE run_id=? AND fixture=? AND patch_sha256=?", params).fetchone()
+            if (not parent or parent["fixture_sha256"] == identity["fixture_sha256"] or not receipt):
+                raise ValueError("The new case needs a changed test and its prior registered VM pass.")
+            prior_case = workday_vm_controller.verify_extended_coverage(task, parent, receipt, identity)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             current = db.execute("SELECT run_id FROM pr_steps WHERE url=? ORDER BY rowid DESC LIMIT 1", (url,)).fetchone()
@@ -1517,10 +1534,20 @@ class Workday:
                 self._require_unparked(db, step["issue_url"])
             existing = db.execute("""SELECT * FROM pr_vm_fixtures WHERE run_id=? AND fixture=?
                 ORDER BY rowid DESC LIMIT 1""", (run_id, fixture)).fetchone()
+            if extends is not None:
+                if (not existing or existing["patch_sha256"] not in (extends, identity["patch_sha256"]) or
+                        (existing["patch_sha256"] == identity["patch_sha256"] and existing["test_case"] != task["test_case"])):
+                    raise ValueError("The passing registration has been superseded.")
+                confirmed = db.execute("""SELECT 1 FROM pr_vm_receipts WHERE run_id=? AND fixture=? AND patch_sha256=?
+                    AND status='passed' AND request_id=? AND job_id=?""", (*params, receipt["request_id"], receipt["job_id"])).fetchone()
+                if not confirmed or parent["test_case"] not in (None, prior_case):
+                    raise ValueError("The prior passing receipt changed.")
+                db.execute("""UPDATE pr_vm_fixtures SET test_case=? WHERE run_id=? AND fixture=? AND patch_sha256=?
+                    AND test_case IS NULL""", (prior_case, *params))
             if existing and existing["patch_sha256"] != identity["patch_sha256"]:
                 terminal = db.execute("""SELECT status FROM pr_vm_receipts WHERE run_id=? AND fixture=?
                     AND patch_sha256=?""", (run_id, fixture, existing["patch_sha256"])).fetchone()
-                if (body.get("replaces_patch_sha256") != existing["patch_sha256"] or
+                if extends is None and (body.get("replaces_patch_sha256") != existing["patch_sha256"] or
                         existing["fixture_sha256"] != identity["fixture_sha256"] or
                         not terminal or terminal["status"] not in ("failed", "blocked")):
                     raise ValueError("A corrected registration must name the previous failed or blocked patch and keep its test.")
@@ -1538,9 +1565,9 @@ class Workday:
                 db.execute("""DELETE FROM pr_vm_wait WHERE run_id=? AND fixture=? AND detail=?""",
                            (run_id, fixture, VM_UNREGISTERED_INPUTS))
             db.execute("""INSERT OR IGNORE INTO pr_vm_fixtures
-                (run_id,fixture,head,patch_sha256,fixture_sha256,snapshot_tree,snapshot_paths)
-                VALUES (?,?,?,?,?,?,?)""", (run_id, fixture, head, identity["patch_sha256"], identity["fixture_sha256"],
-                                            identity["snapshot_tree"], json.dumps(paths)))
+                (run_id,fixture,head,patch_sha256,fixture_sha256,snapshot_tree,snapshot_paths,test_case)
+                VALUES (?,?,?,?,?,?,?,?)""", (run_id, fixture, head, identity["patch_sha256"], identity["fixture_sha256"],
+                                            identity["snapshot_tree"], json.dumps(paths), task.get("test_case")))
         return {"registered": True, "run_id": run_id, "fixture": fixture, **identity}
 
     def pr_steps(self):
@@ -1582,8 +1609,11 @@ class Workday:
             for row in db.execute("SELECT * FROM pr_vm_receipts ORDER BY checked_at"):
                 receipts.setdefault((row["run_id"], row["fixture"]), []).append(dict(row))
             registered = {}
-            for row in db.execute("SELECT run_id,head,fixture FROM pr_vm_fixtures"):
+            cases = {}
+            for row in db.execute("SELECT run_id,head,fixture,patch_sha256,test_case FROM pr_vm_fixtures"):
                 registered.setdefault((row["run_id"], row["head"]), set()).add(row["fixture"])
+                if row["test_case"]:
+                    cases[(row["run_id"], row["fixture"], row["patch_sha256"])] = row["test_case"]
         latest = set()
         for step in steps:
             if step["url"] in latest:
@@ -1603,6 +1633,10 @@ class Workday:
                     for receipt in previous:
                         checks = retests.get((step["run_id"], fixture, receipt["patch_sha256"]), [])
                         prior_results.extend(check for check in checks if check["status"] != "queued")
+                    for item in prior_results:
+                        case = cases.get((step["run_id"], fixture, item["patch_sha256"]))
+                        if case and item["request_id"]:
+                            item["test_case"] = case
                     task["test_history"] = sorted(prior_results, key=lambda r: r["checked_at"])
                     try:
                         patch, content = self._vm_source_identity(step, fixture)
@@ -1611,6 +1645,9 @@ class Workday:
                     except ValueError:
                         match = None
                         patch = None
+                    case = cases.get((step["run_id"], fixture, patch))
+                    if case:
+                        task["test_case"] = case
                     if match:
                         attempts = retests.get((step["run_id"], fixture, patch), [])
                         history = [match] + [r for r in attempts if r["status"] != "queued"]
@@ -1745,6 +1782,8 @@ class Workday:
                     if (patch, content) != (row["receipt"]["patch_sha256"], row["receipt"]["fixture_sha256"]):
                         continue
                     task["retest_id"] = request_id = row["retest_id"]
+                if row.get("test_case"):
+                    task["test_case"] = row["test_case"]
                 task.update(request_id=request_id, patch_sha256=patch, fixture_sha256=content,
                             worktree_path=step["worktree_path"],
                             workspace_root=str(Path(os.environ.get("K2_WORKDAY_ROOT", Path.home() / "Expensidev")).resolve()))
@@ -1810,7 +1849,7 @@ class Workday:
         state = reply.get("state")
         detail = str(reply.get("detail") or "Waiting for the VM controller.")[:1000]
         terminal = state in ("passed", "failed", "blocked")
-        if terminal and (reply.get("restored") is not True or any(reply.get(key) != task[key] for key in
+        if terminal and (reply.get("restored") is not True or reply.get("test_case") != task.get("test_case") or any(reply.get(key) != task[key] for key in
                 ("request_id", "head", "fixture", "patch_sha256", "fixture_sha256"))):
             terminal = False
             state = "unknown"
@@ -1903,6 +1942,9 @@ class Workday:
             raise ValueError("The tested patch differs from the current checkout.")
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            if db.execute("""SELECT 1 FROM pr_vm_fixtures WHERE run_id=? AND fixture=? AND patch_sha256=?
+                          AND test_case IS NOT NULL""", (task["run_id"], task["fixture"], patch)).fetchone():
+                raise ValueError("A case-specific test needs its own verified VM job result.")
             if db.execute("SELECT 1 FROM pr_vm_retests WHERE run_id=? AND fixture=? AND patch_sha256=?",
                           (task["run_id"], task["fixture"], patch)).fetchone():
                 raise ValueError("This fixture has a retest history. Queue a new retest to record another result.")

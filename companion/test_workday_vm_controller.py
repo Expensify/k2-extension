@@ -414,3 +414,34 @@ class ControllerBridgeTest(unittest.TestCase):
         (self.tree/helper).symlink_to(self.tree/caller)
         with self.assertRaises(ValueError):
             vm.new_fixture_evidence(task)
+
+    def test_expanded_case_preserves_previous_class_and_verified_controller_evidence(self):
+        (self.tree/self.fixture).write_text("base\n")
+        fixture = "_tests/integration/ExtraTest.php"
+        path = self.tree/fixture
+        original = b"<?php\nclass ExtraTest {\n    public function testOriginal() { expected(); }\n}\n"
+        path.write_bytes(original)
+        common = {**self.task,"fixture":fixture,"snapshot_paths":[fixture]}
+        old = vm.new_fixture_evidence(common)
+        snapshot = vm._snapshot({**common,**old},old["snapshot_tree"])
+        self.assertTrue(snapshot)
+        previous = {**old, "head":common["head"], "snapshot_paths":None}
+        receipt = {**common, **old, "job_id":self.job, "status":"passed"}
+        journal = {**vm._identity(receipt), "job_id":self.job, "case":"ExtraTest::testOriginal",
+                   "phase":"done", "commit":snapshot, "outcome":{"state":"passed"}}
+        vm._save(vm._journal(receipt), journal)
+        changed = original[:-2] + b"    public function testAdditional() { anotherCheck(); }\n}\n"
+        path.write_bytes(changed)
+        task = {**common, "test_case":"ExtraTest::testAdditional"}
+        fresh = vm.new_fixture_evidence(task)
+        self.assertEqual(vm.verify_extended_coverage(task,previous,receipt,fresh),journal["case"])
+        with self.assertRaisesRegex(ValueError,"different PHPUnit"):
+            vm.verify_extended_coverage({**task,"test_case":journal["case"]},previous,receipt,fresh)
+        with self.assertRaisesRegex(ValueError,"saved controller job"):
+            vm.verify_extended_coverage(task,previous,{**receipt,"job_id":"different"},fresh)
+        path.write_bytes(changed.replace(b"expected();",b"omitted();"))
+        with self.assertRaisesRegex(ValueError,"preserve"):
+            vm.verify_extended_coverage(task,previous,receipt,vm.new_fixture_evidence(task))
+        with patch.object(vm,"_rpc",return_value={"prepare_instance_id":"primary", "test_case":journal["case"]}):
+            with self.assertRaisesRegex(vm.ControllerError,"registered PHPUnit case"):
+                vm._recipe({**task,**fresh})

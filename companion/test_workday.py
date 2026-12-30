@@ -193,6 +193,56 @@ class WorkdayTest(unittest.TestCase):
             with worker._connect() as db:
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM pr_vm_fixtures WHERE run_id=?", (run_id,)).fetchone()[0], 2)
 
+    def test_expanded_passed_fixture_runs_its_distinct_case_once_and_keeps_both_results(self):
+        pr = self._pending_vm_step(33)
+        worker = self.workday
+        step, = worker.pr_steps()["steps"]
+        fixture = "_tests/integration/notifications/ExampleTest.php"
+        common = {"run_id":step["run_id"], "url":step["url"], "head":step["head"], "fixture":fixture}
+        first = dict(patch_sha256="1"*64, fixture_sha256="2"*64, snapshot_tree="3"*40)
+        second = dict(patch_sha256="4"*64, fixture_sha256="5"*64, snapshot_tree="6"*40)
+        old_case, new_case = "ExampleTest::testOriginal", "ExampleTest::testAdditional"
+        expansion = {**common, "extends_passed_patch_sha256":first["patch_sha256"], "test_case":new_case}
+        with mock.patch("workday.workday_vm_controller.qualify_new_fixture", return_value=first):
+            worker.register_vm_fixture(common)
+        with worker._connect() as db:
+            db.execute("""INSERT INTO pr_vm_receipts(run_id,fixture,head,patch_sha256,fixture_sha256,status,detail,checked_at,request_id,job_id)
+                       VALUES(?,?,?,?,?,'passed','First case passed','2026-01-01','first-request','first-job')""",
+                       (step["run_id"],fixture,step["head"],first["patch_sha256"],first["fixture_sha256"]))
+        with mock.patch("workday.workday_vm_controller.qualify_new_fixture", return_value=second):
+            with self.assertRaises(ValueError):
+                worker.register_vm_fixture(common)
+            with mock.patch("workday.workday_vm_controller.verify_extended_coverage", return_value=old_case):
+                worker.register_vm_fixture(expansion)
+                worker.register_vm_fixture(expansion)
+        worker = Workday(worker.state_dir)
+        controller = mock.Mock()
+        controller.prepare.return_value = {"state":"ready"}
+        controller.start.return_value = {"state":"running","job_id":"second-job"}
+        def result(task):
+            return {**task, "state":"passed", "restored":True, "test_case":old_case}
+        with mock.patch.object(Workday,"_vm_source_identity",return_value=(second["patch_sha256"],second["fixture_sha256"])):
+            worker.set_vm_queue_paused(False)
+            row, = worker.pr_steps()["vm_queue"]["tasks"]
+            self.assertIsNone(row["receipt"])
+            self.assertEqual(row["test_case"],new_case)
+            self.assertEqual(row["test_history"][0]["test_case"],old_case)
+            with self.assertRaisesRegex(ValueError,"own verified VM"):
+                worker.record_vm_result({**common, **second, "status":"passed","detail":"Previous case passed"})
+            worker.vm_tick(controller, lambda *_: pr)
+            self.assertEqual(controller.start.call_args.args[0]["test_case"], new_case)
+            controller.poll.side_effect = result
+            worker.vm_tick(controller, lambda *_: pr)
+            self.assertEqual(worker.pr_steps()["vm_queue"]["active"]["state"], "unknown")
+            controller.poll.side_effect = lambda task: {**result(task), "test_case":new_case}
+            worker.vm_tick(controller, lambda *_: pr)
+            worker.vm_tick(controller, lambda *_: pr)
+            controller.start.assert_called_once()
+            row, = worker.pr_steps()["vm_queue"]["tasks"]
+            self.assertEqual([(x["test_case"], x["job_id"]) for x in row["test_history"]],
+                             [(old_case,"first-job"),(new_case,"second-job")])
+            self.assertEqual(row["status"],"Passed")
+
     def test_vm_dispatch_is_serial_and_idle_until_enabled(self):
         first, second = [self._pending_vm_step(n) for n in (11,12)]
         evidence = {e["url"]:e for e in (first,second)}

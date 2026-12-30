@@ -66,7 +66,10 @@ def _answer(state, detail, **fields):
 
 
 def _identity(task):
-    return {key: task[key] for key in ("request_id", "head", "fixture", "patch_sha256", "fixture_sha256")}
+    identity = {key: task[key] for key in ("request_id", "head", "fixture", "patch_sha256", "fixture_sha256")}
+    if task.get("test_case"):
+        identity["test_case"] = task["test_case"]
+    return identity
 
 
 WORKDAY_INSTANCES = ("primary", "workday2")
@@ -89,6 +92,8 @@ def _recipe(task):
         "patch_sha256": task["patch_sha256"], "fixture_sha256": task["fixture_sha256"],
     })
     _candidates(recipe)
+    if task.get("test_case") and recipe.get("test_case") != task["test_case"]:
+        raise ControllerError("The controller recipe does not match the registered PHPUnit case.")
     return recipe
 
 
@@ -199,6 +204,51 @@ def qualify_new_fixture(task):
             recipe.get("snapshot_paths", [task["fixture"]]) != task.get("snapshot_paths", [task["fixture"]])):
         raise ValueError("The controller has no matching reviewed recipe for this exact new fixture.")
     return identity
+
+
+def verify_extended_coverage(task, previous, receipt, identity):
+    """Require a distinct reviewed PHPUnit method appended to the exact previously tested class."""
+    if not receipt or receipt["status"] != "passed" or not receipt["job_id"] or not receipt["request_id"]:
+        raise ValueError("Expanded coverage needs a verified VM pass for the original patch.")
+    fixture = task["fixture"]
+    test_class = Path(fixture).stem
+    match = re.fullmatch(re.escape(test_class) + r"::(test[A-Za-z0-9_]+)", str(task.get("test_case", "")))
+    if not match:
+        raise ValueError("Specify the new PHPUnit method in the existing test class.")
+    try:
+        journal = json.loads(_journal(receipt).read_text())
+        if (journal.get("phase") != "done" or journal.get("job_id") != receipt["job_id"] or
+                any(journal.get(k) != receipt[k] for k in ("request_id", "head", "fixture", "patch_sha256", "fixture_sha256")) or
+                journal.get("outcome", {}).get("state") != "passed"):
+            raise ValueError("The original VM pass does not match its saved controller job.")
+        old_case = journal.get("case")
+        if (not isinstance(old_case, str) or not re.fullmatch(re.escape(test_class) + r"::test[A-Za-z0-9_]+", old_case)
+                or old_case == task["test_case"]):
+            raise ValueError("Expanded coverage must select a different PHPUnit method.")
+        tree, _ = _fixture_checkout(task)
+        commit = journal.get("commit")
+        if (not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit)
+                or _git(tree, "rev-parse", commit + "^{tree}").decode().strip() != previous["snapshot_tree"]):
+            raise ValueError("The previous controller job ran a different source tree.")
+        paths = json.loads(previous["snapshot_paths"]) if previous["snapshot_paths"] else [fixture]
+        if task["snapshot_paths"] != paths or previous["head"] != task["head"]:
+            raise ValueError("Expanded coverage must keep the previously reviewed manifest and PR revision.")
+        checked, files = _new_fixture(task, tree, fixture)
+        if checked != identity:
+            raise ValueError("The reviewed patch changed during registration.")
+        original = _git(tree, "show", previous["snapshot_tree"] + ":" + fixture)
+        # The new controller-reviewed product tree may differ. Preserve all previous test assertions.
+        updated = files[fixture]
+        if (hashlib.sha256(original).hexdigest() != receipt["fixture_sha256"] or not original.endswith(b"}\n") or
+                not updated.startswith(original[:-2]) or not updated.endswith(b"}\n")):
+            raise ValueError("Expanded coverage must preserve the entire previously tested class.")
+        addition = updated[len(original)-2:-2].strip()
+        signature = b"public function " + match[1].encode() + b"("
+        if not addition.startswith(signature) or signature in original:
+            raise ValueError("The selected method was not appended to the previous test class.")
+        return old_case
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
+        raise ValueError("Could not verify the previous passing snapshot and controller receipt.") from error
 
 
 def _snapshot(task, expected_tree=None):

@@ -269,6 +269,8 @@ class WorkdayPullRequests extends React.Component {
                                                                         receipt.patch_sha256
                                                                     }
                                                                 >
+                                                                    {receipt.test_case &&
+                                                                        `${receipt.test_case} · `}
                                                                     {receipt.status} ·{' '}
                                                                     {new Date(
                                                                         receipt.checked_at,
