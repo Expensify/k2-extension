@@ -1450,6 +1450,9 @@ class WorkdayTest(unittest.TestCase):
         fake_codex = self.root / "fake-code-worker"
         fake_codex.write_text(f"#!{sys.executable}\nimport json, sys\n"
                               "assert '--ignore-user-config' in sys.argv\n"
+                              "assert '--web-search' not in sys.argv and '--no-subagents' not in sys.argv\n"
+                              "overrides = [v for k, v in zip(sys.argv, sys.argv[1:]) if k == '-c']\n"
+                              "assert 'web_search=\"disabled\"' in overrides and 'features.multi_agent=false' in overrides\n"
                               "assert sys.argv[sys.argv.index('--sandbox') + 1] == 'workspace-write'\n"
                               "prompt = sys.stdin.read()\nassert 'Prior evidence:' in prompt\n"
                               f"for event in {events!r}: print(json.dumps(event))\n")

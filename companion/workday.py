@@ -2636,9 +2636,7 @@ class Workday:
                        "outcomes leave both fields empty. Never post or close anything.\n")
         schema_path.write_text(json.dumps(schema))
         command = [codex, "-a", "never", "exec", "--json", "--output-schema", str(schema_path), "--sandbox", "workspace-write" if implementation else "read-only", "-c", "model_reasoning_effort=low", "-m", model, "-C", str(root), "-"]
-        if implementation:
-            command[4:4] = ["--ignore-user-config", "--web-search", "disabled", "--no-subagents"]
-        elif evidence_check:
+        if implementation or evidence_check:
             command[4:4] = ["--ignore-user-config", "-c", 'web_search="disabled"', "-c", "features.multi_agent=false"]
         if not (root / ".git").exists():
             command.insert(4, "--skip-git-repo-check")
