@@ -120,39 +120,60 @@ def _fixture_checkout(task):
         raise ValueError("wrong object store")
     if _git(tree, "rev-parse", "HEAD").decode().strip() != task["head"]:
         raise ValueError("revision changed")
-    return tree, fixture, path
+    return tree, fixture
 
 
 def new_fixture_evidence(task):
     """Fingerprint one added test without writing to the worktree, shared index, or shared object store."""
-    identity, _ = _new_fixture(task["head"], *_fixture_checkout(task))
+    identity, _ = _new_fixture(task, *_fixture_checkout(task))
     return identity
 
 
-def _new_fixture(head, tree, fixture, path):
+def _new_fixture(task, tree, fixture):
+    head = task["head"]
+    paths = task.get("snapshot_paths", [fixture])
+    source = None
+    if paths != [fixture]:
+        if (not isinstance(paths, list) or len(paths) != 2 or paths[0] != fixture
+                or not isinstance(paths[1], str) or not re.fullmatch(r"lib/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.php", paths[1])):
+            raise ValueError("Expected an added fixture and one reviewed PHP source path.")
+        source = paths[1]
+        if not _git(tree, "ls-tree", head, "--", source).startswith(b"100644 blob "):
+            raise ValueError("The reviewed source must be a tracked regular file.")
+    modified = (b"M\0" + source.encode() + b"\0") if source else b""
     if (_git(tree, "ls-files", "--others", "--exclude-standard", "-z") != fixture.encode() + b"\0"
-            or _git(tree, "diff", "--name-only", "-z", "--cached", "HEAD")
-            or _git(tree, "diff", "--name-only", "-z")
-            or _git(tree, "ls-tree", "HEAD", "--", fixture)):
-        raise ValueError("Expected exactly one new fixture and no other changes.")
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as handle:
-        mode = os.fstat(handle.fileno()).st_mode
-        if not stat.S_ISREG(mode) or mode & 0o111:
-            raise ValueError("The new fixture must be a regular non-executable file.")
-        data = handle.read()
+            or _git(tree, "diff", "--name-only", "-z", "--cached", head)
+            or _git(tree, "diff", "--name-status", "--no-renames", "-z") != modified
+            or _git(tree, "ls-tree", head, "--", fixture)):
+        raise ValueError("The local changes must match the complete reviewed fixture manifest.")
+    contents = {}
+    for name in paths:
+        file_path = tree / name
+        if file_path.resolve() != file_path:
+            raise ValueError("Reviewed paths must be inside the checkout without symlinks.")
+        with os.fdopen(os.open(file_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as handle:
+            mode = os.fstat(handle.fileno()).st_mode
+            if not stat.S_ISREG(mode) or mode & 0o111:
+                raise ValueError("Reviewed files must be regular non-executable files.")
+            contents[name] = handle.read()
     with tempfile.TemporaryDirectory() as directory:
         objects = Path(directory) / "objects"
         objects.mkdir()
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(directory) / "index"),
                "GIT_OBJECT_DIRECTORY": str(objects), "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(_root() / "Web-Expensify/.git/objects")}
         _git(tree, "read-tree", head, env=env)
-        blob = _git(tree, "hash-object", "-w", "--stdin", data=data, env=env).decode().strip()
-        _git(tree, "update-index", "--add", "--cacheinfo", f"100644,{blob},{fixture}", env=env)
+        _stage_files(tree, env, contents)
         diff = _git(tree, "-c", "core.abbrev=40", "diff", "--cached", "--binary", "--full-index", "--no-ext-diff",
                     "--no-textconv", "--no-renames", "--no-color", "--src-prefix=a/", "--dst-prefix=b/",
-                    head, "--", fixture, env=env)
+                    head, "--", *paths, env=env)
         return {"snapshot_tree": _git(tree, "write-tree", env=env).decode().strip(),
-                "patch_sha256": hashlib.sha256(diff).hexdigest(), "fixture_sha256": hashlib.sha256(data).hexdigest()}, data
+                "patch_sha256": hashlib.sha256(diff).hexdigest(), "fixture_sha256": hashlib.sha256(contents[fixture]).hexdigest()}, contents
+
+
+def _stage_files(tree, env, contents):
+    for name, data in contents.items():
+        blob = _git(tree, "hash-object", "-w", "--stdin", data=data, env=env).decode().strip()
+        _git(tree, "update-index", "--add", "--cacheinfo", f"100644,{blob},{name}", env=env)
 
 
 def qualify_new_fixture(task):
@@ -163,21 +184,22 @@ def qualify_new_fixture(task):
         raise ValueError("Could not verify the new fixture with the local controller.") from error
     if (recipe.get("supported") is not True or recipe.get("protocol_version") != 1 or
             recipe.get("snapshot_tree") != identity["snapshot_tree"] or recipe.get("test_resource_slot") != 2 or
-            recipe.get("chatgpt_mode") != "mock"):
+            recipe.get("chatgpt_mode") != "mock" or
+            recipe.get("snapshot_paths", [task["fixture"]]) != task.get("snapshot_paths", [task["fixture"]])):
         raise ValueError("The controller has no matching reviewed recipe for this exact new fixture.")
     return identity
 
 
 def _snapshot(task, expected_tree=None):
     """Build one commit object from verified bytes. No branch, checkout or shared index writes."""
-    tree, fixture, path = _fixture_checkout(task)
+    tree, fixture = _fixture_checkout(task)
     if _git(tree, "ls-files", "--others", "--exclude-standard", "-z"):
-        identity, data = _new_fixture(task["head"], tree, fixture, path)
+        identity, contents = _new_fixture(task, tree, fixture)
         if (not expected_tree or expected_tree != identity["snapshot_tree"]
                 or any(task[key] != identity[key] for key in ("patch_sha256", "fixture_sha256"))):
             raise ValueError("new fixture differs from reviewed recipe")
     else:
-        data = path.read_bytes()
+        data = (tree / fixture).read_bytes()
         diff = _git(tree, "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD")
         if (hashlib.sha256(data).hexdigest() != task["fixture_sha256"] or
                 hashlib.sha256(diff).hexdigest() != task["patch_sha256"] or
@@ -186,14 +208,14 @@ def _snapshot(task, expected_tree=None):
         entry = _git(tree, "ls-tree", "HEAD", "--", fixture)
         if not entry.startswith(b"100644 blob ") or entry.split(b"\t", 1)[1].rstrip(b"\n") != fixture.encode():
             raise ValueError("test is not a tracked regular file")
-    blob = _git(tree, "hash-object", "-w", "--stdin", data=data).decode().strip()
+        contents = {fixture: data}
     with tempfile.TemporaryDirectory() as directory:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(directory) / "index"),
                "GIT_AUTHOR_NAME": "K2 Workday", "GIT_COMMITTER_NAME": "K2 Workday",
                "GIT_AUTHOR_EMAIL": "workday@localhost", "GIT_COMMITTER_EMAIL": "workday@localhost",
                "GIT_AUTHOR_DATE": "2000-01-01T00:00:00Z", "GIT_COMMITTER_DATE": "2000-01-01T00:00:00Z"}
         _git(tree, "read-tree", task["head"], env=env)
-        _git(tree, "update-index", "--add", "--cacheinfo", f"100644,{blob},{fixture}", env=env)
+        _stage_files(tree, env, contents)
         tree_id = _git(tree, "write-tree", env=env).decode().strip()
         if expected_tree is not None and tree_id != expected_tree:
             raise ValueError("local snapshot differs from reviewed tree")
@@ -305,7 +327,8 @@ def start(task):
         if not available:
             return _answer("unavailable", "Waiting for a healthy, unreserved Workday VM.")
         instance = available[0]
-        sha = _snapshot(task, recipe["snapshot_tree"])
+        # The recipe's manifest is authoritative on each admission, including after a restart.
+        sha = _snapshot({**task, "snapshot_paths": recipe.get("snapshot_paths", [task["fixture"]])}, recipe["snapshot_tree"])
         preparation = _rpc("web_prepare_commits", {"expected_web_shas": [sha], "instance_id": instance})
         commits = preparation.get("commits")
         if (preparation.get("prepared") is not True or not isinstance(commits, list) or len(commits) != 1

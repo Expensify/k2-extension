@@ -251,10 +251,20 @@ class Workday:
             db.execute("""CREATE TABLE IF NOT EXISTS pr_steps (
                 url TEXT NOT NULL, head TEXT NOT NULL, step TEXT NOT NULL, issue_url TEXT, status TEXT NOT NULL,
                 evidence_json TEXT, run_id TEXT UNIQUE, PRIMARY KEY(url,head))""")
+            # Upgrade the original per-fixture key atomically; each reviewed patch now has its own registration.
+            db.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(pr_vm_fixtures)")}
+            migrate_fixtures = bool(columns and "snapshot_paths" not in columns)
+            if migrate_fixtures:
+                db.execute("ALTER TABLE pr_vm_fixtures RENAME TO pr_vm_fixtures_legacy")
             db.execute("""CREATE TABLE IF NOT EXISTS pr_vm_fixtures (
                 run_id TEXT NOT NULL, fixture TEXT NOT NULL, head TEXT NOT NULL,
                 patch_sha256 TEXT NOT NULL, fixture_sha256 TEXT NOT NULL, snapshot_tree TEXT NOT NULL,
-                PRIMARY KEY(run_id,fixture))""")
+                snapshot_paths TEXT, PRIMARY KEY(run_id,fixture,patch_sha256))""")
+            if migrate_fixtures:
+                db.execute("""INSERT INTO pr_vm_fixtures(run_id,fixture,head,patch_sha256,fixture_sha256,snapshot_tree)
+                    SELECT run_id,fixture,head,patch_sha256,fixture_sha256,snapshot_tree FROM pr_vm_fixtures_legacy""")
+                db.execute("DROP TABLE pr_vm_fixtures_legacy")
             db.execute("""CREATE TABLE IF NOT EXISTS pr_vm_receipts (
                 run_id TEXT NOT NULL, fixture TEXT NOT NULL, head TEXT NOT NULL,
                 patch_sha256 TEXT NOT NULL, fixture_sha256 TEXT NOT NULL,
@@ -1495,7 +1505,8 @@ class Workday:
                 step["run_id"] != run_id or step["head"] != head or step["status"] != "complete" or
                 json.loads(step["result_json"] or "{}").get("implementation_status") != "blocked"):
             raise ValueError("Choose the current completed PR implementation handoff.")
-        identity = workday_vm_controller.qualify_new_fixture(dict(step, fixture=fixture))
+        paths = body.get("snapshot_paths", [fixture])
+        identity = workday_vm_controller.qualify_new_fixture(dict(step, fixture=fixture, snapshot_paths=paths))
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             current = db.execute("SELECT run_id FROM pr_steps WHERE url=? ORDER BY rowid DESC LIMIT 1", (url,)).fetchone()
@@ -1503,12 +1514,29 @@ class Workday:
                 raise ValueError("The PR handoff changed.")
             if step["issue_url"]:
                 self._require_unparked(db, step["issue_url"])
-            existing = db.execute("""SELECT patch_sha256,fixture_sha256,snapshot_tree FROM pr_vm_fixtures
-                WHERE run_id=? AND fixture=?""", (run_id, fixture)).fetchone()
-            if existing and dict(existing) != identity:
-                raise ValueError("This handoff already has a different registered fixture revision.")
-            db.execute("INSERT OR IGNORE INTO pr_vm_fixtures VALUES (?,?,?,?,?,?)",
-                       (run_id, fixture, head, identity["patch_sha256"], identity["fixture_sha256"], identity["snapshot_tree"]))
+            existing = db.execute("""SELECT * FROM pr_vm_fixtures WHERE run_id=? AND fixture=?
+                ORDER BY rowid DESC LIMIT 1""", (run_id, fixture)).fetchone()
+            if existing and existing["patch_sha256"] != identity["patch_sha256"]:
+                terminal = db.execute("""SELECT status FROM pr_vm_receipts WHERE run_id=? AND fixture=?
+                    AND patch_sha256=?""", (run_id, fixture, existing["patch_sha256"])).fetchone()
+                if (body.get("replaces_patch_sha256") != existing["patch_sha256"] or
+                        existing["fixture_sha256"] != identity["fixture_sha256"] or
+                        not terminal or terminal["status"] not in ("failed", "blocked")):
+                    raise ValueError("A corrected registration must name the previous failed or blocked patch and keep its test.")
+                active = self._vm_active(db)
+                if ((active and (active["run_id"], active["fixture"]) == (run_id, fixture)) or
+                        db.execute("""SELECT 1 FROM pr_vm_retests WHERE run_id=?
+                        AND fixture=? AND patch_sha256=? AND status='queued'""",
+                        (run_id, fixture, existing["patch_sha256"])).fetchone()):
+                    raise ValueError("Wait for the current VM test or queued retest to finish.")
+                if db.execute("""SELECT 1 FROM pr_vm_fixtures WHERE run_id=? AND fixture=? AND patch_sha256=?""",
+                              (run_id, fixture, identity["patch_sha256"])).fetchone():
+                    raise ValueError("A newer registration already superseded this patch.")
+                db.execute("DELETE FROM pr_vm_wait WHERE run_id=? AND fixture=?", (run_id, fixture))
+            db.execute("""INSERT OR IGNORE INTO pr_vm_fixtures
+                (run_id,fixture,head,patch_sha256,fixture_sha256,snapshot_tree,snapshot_paths)
+                VALUES (?,?,?,?,?,?,?)""", (run_id, fixture, head, identity["patch_sha256"], identity["fixture_sha256"],
+                                            identity["snapshot_tree"], json.dumps(paths)))
         return {"registered": True, "run_id": run_id, "fixture": fixture, **identity}
 
     def pr_steps(self):
@@ -1560,23 +1588,30 @@ class Workday:
             if (not step["url"].startswith("https://github.com/Expensify/Web-Expensify/pull/")
                     or step["run_status"] != "complete" or step["status"] != "blocked"):
                 continue
-            for fixture in sorted(set(step["_vm_fixtures"]) | registered.get((step["run_id"], step["head"]), set())):
+            registered_paths = registered.get((step["run_id"], step["head"]), set())
+            for fixture in sorted(set(step["_vm_fixtures"]) | registered_paths):
                 task = {"run_id": step["run_id"], "url": step["url"], "head": step["head"],
                         "fixture": fixture, "status": "Waiting for VM runner", "receipt": None}
                 previous = receipts.get((step["run_id"], fixture), [])
                 if previous:
+                    # Keep results for earlier reviewed revisions visible while a corrected patch queues.
+                    prior_results = list(previous)
+                    for receipt in previous:
+                        checks = retests.get((step["run_id"], fixture, receipt["patch_sha256"]), [])
+                        prior_results.extend(check for check in checks if check["status"] != "queued")
+                    task["test_history"] = sorted(prior_results, key=lambda r: r["checked_at"])
                     try:
                         patch, content = self._vm_source_identity(step, fixture)
                         match = next((receipt for receipt in previous if receipt["patch_sha256"] == patch
                                       and receipt["fixture_sha256"] == content and receipt["head"] == step["head"]), None)
                     except ValueError:
                         match = None
+                        patch = None
                     if match:
                         attempts = retests.get((step["run_id"], fixture, patch), [])
                         history = [match] + [r for r in attempts if r["status"] != "queued"]
                         latest_receipt = history[-1]
-                        task.update(status=latest_receipt["status"].capitalize(), receipt=latest_receipt,
-                                    test_history=history)
+                        task.update(status=latest_receipt["status"].capitalize(), receipt=latest_receipt)
                         if attempts and attempts[-1]["status"] == "queued":
                             if attempts[-1]["issue_url"] == step["issue_url"]:
                                 task.update(retest_id=attempts[-1]["request_id"], status="Retest queued")
@@ -1588,7 +1623,7 @@ class Workday:
                             task["retest_action"] = {k:task[k] for k in ("run_id", "url", "head", "fixture")}
                             task["retest_action"].update(issue_url=step["issue_url"], basis=basis,
                                                          patch_sha256=patch, fixture_sha256=content)
-                    else:
+                    elif not patch or fixture not in registered_paths:
                         task["status"] = "Patch changed or unavailable"
                 if step["issue_url"] in parked and (not task["receipt"] or task.get("retest_id")):
                     task["status"] = "Parked"
@@ -1821,11 +1856,13 @@ class Workday:
             if git("rev-parse", "HEAD").decode().strip() != step["head"]:
                 raise ValueError("The checkout revision changed.")
             with self._connect() as db:
-                registration = db.execute("""SELECT patch_sha256,fixture_sha256,snapshot_tree FROM pr_vm_fixtures
-                    WHERE run_id=? AND fixture=? AND head=?""", (step["run_id"], fixture, step["head"])).fetchone()
+                registration = db.execute("""SELECT patch_sha256,fixture_sha256,snapshot_tree,snapshot_paths FROM pr_vm_fixtures
+                    WHERE run_id=? AND fixture=? AND head=? ORDER BY rowid DESC LIMIT 1""",
+                    (step["run_id"], fixture, step["head"])).fetchone()
             if registration:
-                identity = workday_vm_controller.new_fixture_evidence({**step, "fixture": fixture})
-                if identity != dict(registration):
+                paths = json.loads(registration["snapshot_paths"]) if registration["snapshot_paths"] else [fixture]
+                identity = workday_vm_controller.new_fixture_evidence({**step, "fixture": fixture, "snapshot_paths": paths})
+                if any(identity[key] != registration[key] for key in ("patch_sha256", "fixture_sha256", "snapshot_tree")):
                     raise ValueError("The added fixture differs from its reviewed revision.")
                 return identity["patch_sha256"], identity["fixture_sha256"]
             if git("ls-files", "--others", "--exclude-standard", "-z"):

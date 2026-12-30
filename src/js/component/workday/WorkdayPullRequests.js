@@ -254,28 +254,31 @@ class WorkdayPullRequests extends React.Component {
                                                     ).toLocaleString()}
                                                 </p>
                                             )}
-                                            {task.test_history && task.test_history.length > 1 && (
-                                                <details>
-                                                    <summary>
-                                                        Test history ({task.test_history.length})
-                                                    </summary>
-                                                    <ol>
-                                                        {_.map(task.test_history, receipt => (
-                                                            <li
-                                                                key={
-                                                                    receipt.request_id || 'original'
-                                                                }
-                                                            >
-                                                                {receipt.status} ·{' '}
-                                                                {new Date(
-                                                                    receipt.checked_at,
-                                                                ).toLocaleString()}{' '}
-                                                                · {receipt.detail}
-                                                            </li>
-                                                        ))}
-                                                    </ol>
-                                                </details>
-                                            )}
+                                            {task.test_history &&
+                                                (task.test_history.length > 1 || !task.receipt) && (
+                                                    <details>
+                                                        <summary>
+                                                            Test history ({task.test_history.length}
+                                                            )
+                                                        </summary>
+                                                        <ol>
+                                                            {_.map(task.test_history, receipt => (
+                                                                <li
+                                                                    key={
+                                                                        receipt.request_id ||
+                                                                        receipt.patch_sha256
+                                                                    }
+                                                                >
+                                                                    {receipt.status} ·{' '}
+                                                                    {new Date(
+                                                                        receipt.checked_at,
+                                                                    ).toLocaleString()}{' '}
+                                                                    · {receipt.detail}
+                                                                </li>
+                                                            ))}
+                                                        </ol>
+                                                    </details>
+                                                )}
                                         </li>
                                     ))}
                                 </ol>

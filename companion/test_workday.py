@@ -126,7 +126,7 @@ class WorkdayTest(unittest.TestCase):
             self.workday.register_vm_fixture(body)
             self.workday.register_vm_fixture(body)
         with mock.patch("workday.workday_vm_controller.qualify_new_fixture", return_value={**identity,"patch_sha256":"4"*64}):
-            with self.assertRaisesRegex(ValueError, "different"):
+            with self.assertRaisesRegex(ValueError, "previous failed or blocked"):
                 self.workday.register_vm_fixture(body)
         resumed = Workday(self.workday.state_dir)
         queued, = resumed.pr_steps()["vm_queue"]["tasks"]
@@ -142,6 +142,52 @@ class WorkdayTest(unittest.TestCase):
                 resumed.vm_tick(controller, lambda *_: pr)
             controller.start.assert_called_once()
             self.assertEqual(resumed.pr_steps()["vm_queue"]["tasks"][0]["status"], "Passed")
+
+    def test_corrected_registration_migrates_prior_result_and_runs_new_patch_once(self):
+        pr = self._pending_vm_step(32)
+        step, = self.workday.pr_steps()["steps"]
+        run_id = step["run_id"]
+        fixture = "_tests/integration/notifications/ExampleTest.php"
+        original = {"patch_sha256":"1"*64, "fixture_sha256":"2"*64, "snapshot_tree":"3"*40}
+        corrected = {**original,"patch_sha256":"4"*64,"snapshot_tree":"5"*40}
+        click = {"url":step["url"], "run_id":run_id, "head":step["head"], "fixture":fixture,
+                 "snapshot_paths":[fixture, "lib/Notification/Standard.php"], "replaces_patch_sha256":original["patch_sha256"]}
+        with self.workday._connect() as db:
+            db.execute("DROP TABLE pr_vm_fixtures")
+            db.execute("""CREATE TABLE pr_vm_fixtures(run_id,fixture,head,patch_sha256,fixture_sha256,snapshot_tree,
+                           PRIMARY KEY(run_id,fixture))""")
+            db.execute("INSERT INTO pr_vm_fixtures VALUES(?,?,?,?,?,?)",
+                       (run_id,fixture,step["head"],original["patch_sha256"],original["fixture_sha256"],original["snapshot_tree"]))
+            db.execute("""INSERT INTO pr_vm_receipts(run_id,fixture,head,patch_sha256,fixture_sha256,status,detail,checked_at)
+                       VALUES(?,?,?,?,?,'blocked','Earlier harness blocked','2026-01-01')""",
+                       (run_id,fixture,step["head"],original["patch_sha256"],original["fixture_sha256"]))
+        worker = Workday(self.workday.state_dir)
+        worker.set_vm_queue_paused(False)
+        controller = mock.Mock()
+        controller.prepare.return_value = {"state":"ready"}
+        controller.start.return_value = {"state":"running", "job_id":"corrected"}
+        controller.poll.side_effect = lambda task: {**task, "restored":True, "state":"passed", "detail":"Test passed"}
+        with mock.patch("workday.workday_vm_controller.qualify_new_fixture", return_value=corrected):
+            with self.assertRaisesRegex(ValueError, "previous failed or blocked"):
+                worker.register_vm_fixture({**click,"replaces_patch_sha256":"stale"})
+            with mock.patch.object(Workday, "_vm_source_identity", side_effect=ValueError("unregistered")):
+                worker.vm_tick(controller, lambda *_: pr)
+                controller.prepare.assert_not_called()
+            worker.register_vm_fixture(click)
+            worker.register_vm_fixture(click)
+        with mock.patch.object(Workday, "_vm_source_identity", return_value=(corrected["patch_sha256"],corrected["fixture_sha256"])):
+            worker = Workday(self.workday.state_dir)
+            queued, = worker.pr_steps()["vm_queue"]["tasks"]
+            self.assertIsNone(queued["receipt"])
+            self.assertEqual(queued["test_history"][0]["status"], "blocked")
+            for _ in range(3):
+                worker.vm_tick(controller, lambda *_: pr)
+            controller.start.assert_called_once()
+            finished, = worker.pr_steps()["vm_queue"]["tasks"]
+            self.assertEqual([r["status"] for r in finished["test_history"]], ["blocked","passed"])
+            self.assertEqual(finished["receipt"]["patch_sha256"], corrected["patch_sha256"])
+            with worker._connect() as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM pr_vm_fixtures WHERE run_id=?", (run_id,)).fetchone()[0], 2)
 
     def test_vm_dispatch_is_serial_and_idle_until_enabled(self):
         first, second = [self._pending_vm_step(n) for n in (11,12)]

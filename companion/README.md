@@ -215,4 +215,6 @@ cd companion && python3 -m unittest test_k2_todo
 
 If a local PR implementation moves its test out of the originally reported file, submit its `url`, `head`, `run_id`, and new `fixture` path to `POST /api/workday/vm-queue/register-fixture` with the local companion header. The worker report stays in history. Registration accepts a single new non-executable test file from the current saved Web-Expensify worktree. The local controller must already recognize the head, fixture path and both content digests and return the exact Git tree for the isolated mock test. The companion computes the added-file diff in a temporary Git index and object directory.
 
+For a corrected product patch after a failed or blocked result, include the previous `replaces_patch_sha256` and the recipe’s sorted `snapshot_paths`. This form supports the same added fixture and one modified regular PHP source file under `lib/`. The controller must approve the whole corrected tree and both file paths. Both registrations and their results stay in the fixture history.
+
 An enabled PR VM queue picks up the registered test after its usual ownership, hold and revision checks. Repeating the registration keeps the same queue item and receipt.

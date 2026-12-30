@@ -335,3 +335,40 @@ class ControllerBridgeTest(unittest.TestCase):
         added.symlink_to(tracked)
         with self.assertRaises(ValueError):
             vm.new_fixture_evidence(task)
+
+    def test_reviewed_product_edit_and_unchanged_new_fixture_are_pinned_together(self):
+        (self.tree / self.fixture).write_text("base\n")
+        source = "lib/Notification/Standard.php"
+        path = self.tree / source
+        path.parent.mkdir(parents=True)
+        path.write_text("original product\n")
+        vm._git(self.tree, "add", source)
+        vm._git(self.tree, "-c", "user.name=Test", "-c", "user.email=t@example.org", "-c", "commit.gpgsign=false",
+                "commit", "-qm", "product baseline")
+        fixture = "_tests/integration/AddedTest.php"
+        (self.tree / fixture).write_text("original regression test\n")
+        task = {**self.task, "fixture":fixture, "head":vm._git(self.tree, "rev-parse", "HEAD").decode().strip()}
+        old = vm.new_fixture_evidence(task)
+        path.write_text("corrected product\n")
+        with self.assertRaises(ValueError):
+            vm.new_fixture_evidence(task)
+        task["snapshot_paths"] = [fixture, source]
+        identity = vm.new_fixture_evidence(task)
+        self.assertEqual(identity["fixture_sha256"], old["fixture_sha256"])
+        self.assertNotEqual(identity["patch_sha256"], old["patch_sha256"])
+        recipe = {"supported":True, "protocol_version":1, "prepare_instance_id":"primary",
+                  "snapshot_tree":identity["snapshot_tree"], "test_resource_slot":2, "chatgpt_mode":"mock"}
+        with patch.object(vm, "_rpc", return_value=recipe), self.assertRaisesRegex(ValueError, "matching reviewed"):
+            vm.qualify_new_fixture(task)
+        with patch.object(vm, "_rpc", return_value={**recipe, "snapshot_paths":task["snapshot_paths"]}):
+            self.assertEqual(vm.qualify_new_fixture(task), identity)
+        snapshot = vm._snapshot({**task, **identity}, identity["snapshot_tree"])
+        self.assertEqual(vm._git(self.tree, "show", snapshot+":"+source), b"corrected product\n")
+        self.assertEqual(vm._git(self.tree, "show", snapshot+":"+fixture), b"original regression test\n")
+        self.assertEqual(vm._git(self.tree, "diff-tree","-r","--name-only","--no-commit-id",snapshot).decode().splitlines(),
+                         [fixture,source])
+        with self.assertRaises(ValueError):
+            vm._snapshot({**task, **identity}, old["snapshot_tree"])
+        (self.tree/self.fixture).write_text("extra change\n")
+        with self.assertRaises(ValueError):
+            vm.new_fixture_evidence(task)
