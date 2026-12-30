@@ -25,7 +25,7 @@ class WorkdayPullRequests extends React.Component {
                 !this.props.open ||
                 this.polling ||
                 this.scanning ||
-                (!(queue && (queue.enabled || queue.active)) &&
+                (!(queue && (queue.enabled || queue.active || _.some(queue.tasks, 'retest_id'))) &&
                     !_.some(this.state.steps, step => step.status === 'running'))
             ) {
                 return;
